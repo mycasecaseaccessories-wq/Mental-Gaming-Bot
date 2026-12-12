@@ -30,6 +30,9 @@ const productSchema = new mongoose.Schema(
     stockWarningThreshold: { type: Number, default: 5 },
     warrantyDays:          { type: Number, default: 0, min: 0, comment: '0 = no warranty' },
     warrantyNote:          { type: String, default: '' },
+    accountSource:         { type: String, default: '', trim: true, comment: 'e.g. Own mail, ready-made account, redeem link, email invitation' },
+    planDuration:          { type: String, default: '', trim: true, comment: 'Customer-facing plan duration, e.g. 1 Month, 1 Year, 3 Years' },
+    accountType:           { type: String, default: '', trim: true, comment: 'Customer-facing account type or plan variant' },
     waitingTime:           { type: String, default: '', trim: true, comment: 'Optional customer-facing fulfilment estimate, e.g. Instant, 5 minutes, 1-3 hours' },
     refundPolicy: {
       type: String,
