@@ -415,50 +415,60 @@ module.exports = function registerApiManagement(bot) {
     }
   }
 
-  async function showAnnounceCategory(ctx, category) {
+  // Keep Telegram inline keyboards small and paginate large product catalogs.
+  const ANNOUNCE_PAGE_SIZE = 8;
+
+  async function showAnnounceCategory(ctx, category, requestedPage = null) {
+    const type = category === 'shop' ? 'shop' : 'account';
+    const pageKey = type === 'shop' ? 'announceShopPage' : 'announceAccountPage';
+    const page = Math.max(0, Number(requestedPage ?? ctx.session[pageKey] ?? 0) || 0);
     const selected = new Set((ctx.session.announceSelected || []).map((item) => `${item.type}:${item.id}`));
-    if (category === 'shop') {
-      const products = await Product.find({ isActive: true })
-        .sort({ updatedAt: -1 })
-        .select('name finalPrice')
-        .lean();
-      if (!products.length) return ctx.reply('❌ Active Shop Product မရှိသေးပါ။');
+    const isShop = type === 'shop';
+    const Model = isShop ? Product : AccountProduct;
+    const query = { isActive: true };
+    const total = await Model.countDocuments(query);
+    if (!total) return ctx.reply(isShop ? '❌ Active Shop Product မရှိသေးပါ။' : '❌ Active Premium Account မရှိသေးပါ။');
 
-      const rows = products.map((p) => {
-        const key = `shop:${p._id}`;
-        return [Markup.button.callback(`${selected.has(key) ? '✅' : '☐'} ${p.name} — ${Number(p.finalPrice || 0).toLocaleString()} KS`, `ann_toggle:shop:${p._id}`)];
-      });
-      if (selected.size) rows.push([Markup.button.callback(`📢 Announce Selected (${selected.size})`, 'ann_bulk_confirm')]);
-      rows.push([Markup.button.callback('✅ Select All in Shop', 'ann_select_all:shop')]);
-      rows.push([Markup.button.callback('🧹 Clear Selection', 'ann_clear_selection')]);
-      rows.push([Markup.button.callback('↩️ Product အမျိုးအစားများ', 'ann_categories')]);
-      rows.push([Markup.button.callback('❌ မလုပ်တော့ပါ', 'ann_cancel')]);
+    const totalPages = Math.max(1, Math.ceil(total / ANNOUNCE_PAGE_SIZE));
+    const currentPage = Math.min(page, totalPages - 1);
+    ctx.session[pageKey] = currentPage;
 
-      return ctx.reply(
-        `🛒 *Shop Products*\n\nActive Shop Product အားလုံး (${products.length} ခု) — ကြေညာမယ့် product ကို ရွေးပါ:`,
-        { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) }
-      );
-    }
+    const products = isShop
+      ? await Product.find(query).sort({ updatedAt: -1 }).skip(currentPage * ANNOUNCE_PAGE_SIZE).limit(ANNOUNCE_PAGE_SIZE).select('name finalPrice').lean()
+      : await AccountProduct.find(query).sort({ displayOrder: 1, serviceName: 1 }).skip(currentPage * ANNOUNCE_PAGE_SIZE).limit(ANNOUNCE_PAGE_SIZE).select('serviceName planLabel price discountPercent emoji').lean();
 
-    const accountProducts = await AccountProduct.find({ isActive: true })
-      .sort({ displayOrder: 1, serviceName: 1 })
-      .select('serviceName planLabel price discountPercent emoji')
-      .lean();
-    if (!accountProducts.length) return ctx.reply('❌ Active Premium Account မရှိသေးပါ။');
-
-    const rows = accountProducts.map((p) => {
+    const rows = products.map((p) => {
+      const id = String(p._id);
+      const key = `${type}:${id}`;
+      if (isShop) {
+        return [Markup.button.callback(
+          `${selected.has(key) ? '✅' : '☐'} ${String(p.name || 'Product').slice(0, 38)} — ${Number(p.finalPrice || 0).toLocaleString()} KS`,
+          `ann_toggle:shop:${id}`
+        )];
+      }
       const finalPrice = Math.max(0, Math.round(Number(p.price || 0) * (1 - Number(p.discountPercent || 0) / 100)));
-      const key = `account:${p._id}`;
-      return [Markup.button.callback(`${selected.has(key) ? '✅' : '☐'} ${p.emoji || '🔐'} ${p.serviceName} — ${p.planLabel} (${finalPrice.toLocaleString()} KS)`, `ann_toggle:account:${p._id}`)];
+      return [Markup.button.callback(
+        `${selected.has(key) ? '✅' : '☐'} ${p.emoji || '🔐'} ${String(p.serviceName || 'Account').slice(0, 24)} — ${String(p.planLabel || '').slice(0, 16)} (${finalPrice.toLocaleString()} KS)`,
+        `ann_toggle:account:${id}`
+      )];
     });
+
+    if (totalPages > 1) {
+      const nav = [];
+      if (currentPage > 0) nav.push(Markup.button.callback('⬅️ Previous', `ann_page:${type}:${currentPage - 1}`));
+      nav.push(Markup.button.callback(`${currentPage + 1}/${totalPages}`, 'ann_noop'));
+      if (currentPage + 1 < totalPages) nav.push(Markup.button.callback('Next ➡️', `ann_page:${type}:${currentPage + 1}`));
+      rows.push(nav);
+    }
     if (selected.size) rows.push([Markup.button.callback(`📢 Announce Selected (${selected.size})`, 'ann_bulk_confirm')]);
-    rows.push([Markup.button.callback('✅ Select All in Premium Accounts', 'ann_select_all:account')]);
+    rows.push([Markup.button.callback(isShop ? '✅ Select All in Shop' : '✅ Select All in Premium Accounts', `ann_select_all:${type}`)]);
     rows.push([Markup.button.callback('🧹 Clear Selection', 'ann_clear_selection')]);
     rows.push([Markup.button.callback('↩️ Product အမျိုးအစားများ', 'ann_categories')]);
     rows.push([Markup.button.callback('❌ မလုပ်တော့ပါ', 'ann_cancel')]);
 
+    const title = isShop ? '🛒 *Shop Products*' : '🔐 *Premium Accounts*';
     return ctx.reply(
-      `🔐 *Premium Accounts*\n\nActive Premium Account အားလုံး (${accountProducts.length} ခု) — ကြေညာမယ့် product ကို ရွေးပါ:`,
+      `${title}\n\nActive ${isShop ? 'Shop Product' : 'Premium Account'}: ${total} ခု · Page ${currentPage + 1}/${totalPages}\nရွေးထားသည်: ${selected.size} ခု\n\nကြေညာမယ့် product ကို ရွေးပါ:`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) }
     );
   }
@@ -722,6 +732,14 @@ module.exports = function registerApiManagement(bot) {
       : ['History မရှိသေးပါ။'];
     await ctx.answerCbQuery();
     return ctx.reply(`📜 *Announcement History*\n\n${lines.join('\n')}`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('📅 Schedule Manager', 'ann_schedule_menu'), Markup.button.callback('↩️ Announce', 'ann_categories')]]) });
+  });
+
+  bot.action(/^ann_page:(shop|account):(\d+)$/, requireRole('MANAGER'), async (ctx) => {
+    await ctx.answerCbQuery();
+    const type = ctx.match[1];
+    const page = Number(ctx.match[2]);
+    try { await ctx.deleteMessage(); } catch {}
+    return showAnnounceCategory(ctx, type, page);
   });
 
   bot.action(/^ann_toggle:(shop|account):([a-f0-9]{24})$/, requireRole('MANAGER'), async (ctx) => {
