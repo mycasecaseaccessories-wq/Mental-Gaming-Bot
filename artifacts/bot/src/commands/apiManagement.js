@@ -736,7 +736,7 @@ module.exports = function registerApiManagement(bot) {
     return ctx.reply(`📜 *Announcement History*\n\n${lines.join('\n')}`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('📅 Schedule Manager', 'ann_schedule_menu'), Markup.button.callback('↩️ Announce', 'ann_categories')]]) });
   });
 
-  bot.action(/^ann_page:(shop|account):(\\d+)$/, requireRole('MANAGER'), async (ctx) => {
+  bot.action(/^ann_page:(shop|account):(\d+)$/, requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery();
     const type = ctx.match[1];
     const page = Number(ctx.match[2]);
