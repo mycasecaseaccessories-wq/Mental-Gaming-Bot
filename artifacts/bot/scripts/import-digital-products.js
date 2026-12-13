@@ -6,7 +6,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { connectDB, disconnectDB } = require('../src/database');
+const mongoose = require('mongoose');
+const { config } = require('../config/settings');
 const Catalog = require('../src/models/Catalog');
 const Product = require('../src/models/Product');
 
@@ -25,7 +26,8 @@ function warrantyDays(note = '') {
 }
 
 async function main() {
-  await connectDB();
+  await mongoose.connect(config.db.uri, { serverSelectionTimeoutMS: 10000, connectTimeoutMS: 10000 });
+  console.log('[DB] Connected to MongoDB (importer isolated; no application index sync).');
   const rootName = payload.catalog || 'Digital Products';
   const rootExisting = await Catalog.findOne({ name: rootName });
   const root = rootExisting || (apply
@@ -114,5 +116,5 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await disconnectDB().catch(() => {});
+    await mongoose.disconnect().catch(() => {});
   });
