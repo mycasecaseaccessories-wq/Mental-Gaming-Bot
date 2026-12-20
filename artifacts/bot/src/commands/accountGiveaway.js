@@ -339,7 +339,7 @@ async function buildPicker(kind, mode) {
     // Exclude shop products that already have a giveaway.
     const taken = (await AccountGiveaway.distinct('shopProductId')).filter(Boolean);
     const filter = { isActive: true };
-    if (mode === 'new') filter._id = { $nin: taken };
+    if (mode === 'new' || isDuplicate) filter._id = { $nin: taken };
     const products = await Product.find(filter).sort({ sortOrder: 1, name: 1 }).limit(50);
     hasAny = products.length > 0;
     rows = products.map((p) => [
