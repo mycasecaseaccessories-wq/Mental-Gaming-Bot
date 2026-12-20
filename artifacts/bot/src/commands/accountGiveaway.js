@@ -329,7 +329,8 @@ function buildKindPicker() {
  */
 async function buildPicker(kind, mode) {
   const isRepick = mode.startsWith('repick:');
-  const gaId = isRepick ? mode.split(':')[1] : null;
+  const isDuplicate = mode.startsWith('duplicate:');
+  const gaId = (isRepick || isDuplicate) ? mode.split(':')[1] : null;
 
   let rows = [];
   let hasAny = false;
@@ -344,7 +345,7 @@ async function buildPicker(kind, mode) {
     rows = products.map((p) => [
       Markup.button.callback(
         `🛍 ${p.name}`,
-        isRepick ? `accga_setshop:${gaId}:${p._id}` : `accga_pickshop:${p._id}`
+        isRepick ? `accga_setshop:${gaId}:${p._id}` : isDuplicate ? `accga_pickdup:${gaId}:shop:${p._id}` : `accga_pickshop:${p._id}`
       ),
     ]);
   } else {
@@ -357,7 +358,7 @@ async function buildPicker(kind, mode) {
     rows = products.map((p) => [
       Markup.button.callback(
         `${p.emoji} ${p.serviceName} — ${p.planLabel}`,
-        isRepick ? `accga_setprod:${gaId}:${p._id}` : `accga_pick:${p._id}`
+        isRepick ? `accga_setprod:${gaId}:${p._id}` : isDuplicate ? `accga_pickdup:${gaId}:account:${p._id}` : `accga_pick:${p._id}`
       ),
     ]);
   }
@@ -367,7 +368,9 @@ async function buildPicker(kind, mode) {
   const kindLabel = kind === 'shop' ? '🛍 Shop product' : '🔐 Account product';
   const text = isRepick
     ? `♻️ *Product ပြောင်းရန်* — အခမဲ့ပေးမယ့် ${kindLabel} အသစ် ရွေးပါ:`
-    : hasAny
+    : isDuplicate
+      ? `📋 *Giveaway Copy* — မူရင်း product မဟုတ်တဲ့ ${kindLabel} အသစ် ရွေးပါ:`
+      : hasAny
       ? `➕ *${kindLabel} ရွေးပါ* — အခမဲ့ ဝေမယ့် product:\n_(Giveaway ရှိပြီးသား product တွေ မပြပါ။)_`
       : `_ထည့်လို့ရတဲ့ ${kindLabel} မကျန်တော့ပါ (အားလုံး giveaway ရှိပြီးသား သို့ inactive)။_`;
 
@@ -1057,10 +1060,31 @@ module.exports = function registerAccountGiveaway(bot) {
   bot.action(/^accga_duplicate:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
     const source = await AccountGiveaway.findById(ctx.match[1]);
     if (!source) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
+    await ctx.answerCbQuery();
+    const { text, keyboard } = await buildPicker(source.kind || 'account', `duplicate:${source._id}`);
+    await editOrReply(ctx, text, keyboard);
+  });
+
+  bot.action(/^accga_pickdup:([a-f0-9]{24}):(account|shop):([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    const [, sourceId, kind, productId] = ctx.match;
+    const source = await AccountGiveaway.findById(sourceId);
+    if (!source) return ctx.answerCbQuery('❌ မူရင်း Giveaway မတွေ့ပါ', { show_alert: true });
+    if (kind === 'account') {
+      const product = await AccountProduct.findById(productId);
+      if (!product) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
+      if (await AccountGiveaway.exists({ productId: product._id })) return ctx.answerCbQuery('❌ ဒီ product မှာ Giveaway ရှိပြီးသားပါ', { show_alert: true });
+    } else {
+      const product = await Product.findById(productId);
+      if (!product) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
+      if (await AccountGiveaway.exists({ shopProductId: product._id })) return ctx.answerCbQuery('❌ ဒီ product မှာ Giveaway ရှိပြီးသားပါ', { show_alert: true });
+    }
     const data = source.toObject();
     delete data._id;
     delete data.createdAt;
     delete data.updatedAt;
+    data.kind = kind;
+    data.productId = kind === 'account' ? productId : undefined;
+    data.shopProductId = kind === 'shop' ? productId : undefined;
     data.isActive = false;
     data.claimedCount = 0;
     data.announcementChannelId = null;
@@ -1070,7 +1094,7 @@ module.exports = function registerAccountGiveaway(bot) {
     data.deleteAt = null;
     data.createdBy = ctx.from.id;
     const clone = await AccountGiveaway.create(data);
-    await auditLog(ctx.from.id, 'DUPLICATE_GIVEAWAY', clone._id.toString(), 'Admin', { sourceGiveawayId: source._id.toString() });
+    await auditLog(ctx.from.id, 'DUPLICATE_GIVEAWAY', clone._id.toString(), 'Admin', { sourceGiveawayId: source._id.toString(), productId });
     await ctx.answerCbQuery('📋 Copy ဖန်တီးပြီး');
     const detail = await buildGaDetail(clone._id);
     await editOrReply(ctx, detail.text, detail.keyboard);
