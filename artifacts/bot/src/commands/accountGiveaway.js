@@ -1076,15 +1076,19 @@ module.exports = function registerAccountGiveaway(bot) {
       return next();
     }
     ctx.session.accGaSearch = null;
-    const raw = ctx.message.text.trim();
-    const query = raw.replace(/^@/, '');
-    const user = /^\\d+$/.test(query)
-      ? await User.findOne({ telegramId: Number(query) }).select('telegramId username firstName').lean()
-      : await User.findOne({ username: new RegExp('^' + query.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\    if (nav.length) rows.push(nav);
-    rows.push([Markup.button.callback('📊 Stats', `accga_stats:${gaId}`), Markup.button.callback('🔙 Giveaway', `accga_view:${gaId}`)]);
-    await editOrReply(ctx, `👥 *Giveaway Participants*\\nTotal: ${total} • Page ${page + 1}\\n\\n${lines.join('\\n')}`, Markup.inlineKeyboard(rows));
-  });') + '
-
+    const query = ctx.message.text.trim().replace(/^@/, '');
+    let user = null;
+    if (/^\d+$/.test(query)) {
+      user = await User.findOne({ telegramId: Number(query) }).select('telegramId username firstName').lean();
+    } else {
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      user = await User.findOne({ username: new RegExp('^' + escaped + '$', 'i') }).select('telegramId username firstName').lean();
+    }
+    if (!user) return ctx.reply('❌ User မတွေ့ပါ။');
+    const claim = await AccountGiveawayClaim.findOne({ giveawayId: search.giveawayId, telegramId: user.telegramId }).lean();
+    if (!claim) return ctx.reply('ℹ️ ဒီ user က ဒီ Giveaway ကို မရယူထားပါ။');
+    return ctx.reply(`✅ *Claim တွေ့ပါပြီ*\n👤 ${user.username ? '@' + user.username : user.firstName || 'User'}\n🆔 \`${user.telegramId}\`\n🕒 ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`, { parse_mode: 'Markdown' });
+  });
   bot.action(/^accga_end:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
     const ga = await AccountGiveaway.findById(ctx.match[1]);
     if (!ga) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
