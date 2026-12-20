@@ -1029,11 +1029,11 @@ module.exports = function registerAccountGiveaway(bot) {
     ]);
     if (!total) return editOrReply(ctx, '👥 ရယူသူ မရှိသေးပါ။', Markup.inlineKeyboard([[Markup.button.callback('🔙 Giveaway', `accga_view:${gaId}`)]]));
     const ids = claims.map((x) => x.telegramId);
-    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username firstName').lean();
+    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username first_name').lean();
     const byId = new Map(users.map((u) => [String(u.telegramId), u]));
     const lines = claims.map((claim, i) => {
       const u = byId.get(String(claim.telegramId));
-      const name = u?.username ? '@' + u.username : (u?.firstName || 'User');
+      const name = u?.username ? '@' + u.username : (u?.first_name || 'User');
       return `${page * pageSize + i + 1}. ${esc(name)} — \`${claim.telegramId}\` — ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`;
     });
     const rows = [];
@@ -1056,12 +1056,12 @@ module.exports = function registerAccountGiveaway(bot) {
     await ctx.answerCbQuery();
     const claims = await AccountGiveawayClaim.find({ giveawayId: ctx.match[1] }).sort({ createdAt: 1 }).lean();
     const ids = claims.map((x) => x.telegramId);
-    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username firstName').lean();
+    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username first_name').lean();
     const byId = new Map(users.map((u) => [String(u.telegramId), u]));
     const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = ['telegram_id,username,first_name,claimed_at', ...claims.map((claim) => {
       const user = byId.get(String(claim.telegramId)) || {};
-      return [claim.telegramId, user.username || '', user.firstName || '', new Date(claim.createdAt).toISOString()].map(quote).join(',');
+      return [claim.telegramId, user.username || '', user.first_name || '', new Date(claim.createdAt).toISOString()].map(quote).join(',');
     })].join('\\n');
     const file = Buffer.from('\\uFEFF' + csv, 'utf8');
     await ctx.replyWithDocument({ source: file, filename: `giveaway-${ctx.match[1]}-participants.csv` }, { caption: `📥 Participants: ${claims.length}` });
@@ -1079,15 +1079,15 @@ module.exports = function registerAccountGiveaway(bot) {
     const query = ctx.message.text.trim().replace(/^@/, '');
     let user = null;
     if (/^\d+$/.test(query)) {
-      user = await User.findOne({ telegramId: Number(query) }).select('telegramId username firstName').lean();
+      user = await User.findOne({ telegramId: Number(query) }).select('telegramId username first_name').lean();
     } else {
       const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      user = await User.findOne({ username: new RegExp('^' + escaped + '$', 'i') }).select('telegramId username firstName').lean();
+      user = await User.findOne({ username: new RegExp('^' + escaped + '$', 'i') }).select('telegramId username first_name').lean();
     }
     if (!user) return ctx.reply('❌ User မတွေ့ပါ။');
     const claim = await AccountGiveawayClaim.findOne({ giveawayId: search.giveawayId, telegramId: user.telegramId }).lean();
     if (!claim) return ctx.reply('ℹ️ ဒီ user က ဒီ Giveaway ကို မရယူထားပါ။');
-    return ctx.reply(`✅ *Claim တွေ့ပါပြီ*\n👤 ${user.username ? '@' + user.username : user.firstName || 'User'}\n🆔 \`${user.telegramId}\`\n🕒 ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`, { parse_mode: 'Markdown' });
+    return ctx.reply(`✅ *Claim တွေ့ပါပြီ*\n👤 ${user.username ? '@' + user.username : user.first_name || 'User'}\n🆔 \`${user.telegramId}\`\n🕒 ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`, { parse_mode: 'Markdown' });
   });
   bot.action(/^accga_end:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
     const ga = await AccountGiveaway.findById(ctx.match[1]);
