@@ -118,7 +118,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         { campaignId: camp._id, telegramId: referrer.telegramId, participants: { $elemMatch: { refereeId: referee._id, status: 'pending' } } },
         { $set: { 'participants.$.status': 'qualified', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': null } }
       );
-      if (transition && !transition.modifiedCount && !transition.nModified) return null;
+      if (transition && (transition.modifiedCount === 0 || transition.nModified === 0)) return null;
     }
 
     // Ensure entry exists (idempotent upsert)
