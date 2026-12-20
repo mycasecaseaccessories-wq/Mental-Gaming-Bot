@@ -641,7 +641,8 @@ function startCronJobs(telegram) {
     }
   };
   runAnnouncementRecoveryTick();
-  backgroundTimers.push(setInterval(runAnnouncementRecoveryTick, 60_000));
+  // Poll frequently so recurring announcements are picked up promptly even if a cron minute is missed.
+  backgroundTimers.push(setInterval(runAnnouncementRecoveryTick, 15_000));
 
   // 09:00 MMT = 02:30 UTC — premium account expiry reminders
   scheduledJobs.push(
@@ -668,7 +669,7 @@ function startCronJobs(telegram) {
     cron.schedule('50 2 1 * *', () => sendMonthlyRevenueReport(telegram), { timezone: 'UTC' })
   );
 
-  console.log(`[CronService] ✅ 13 cron jobs scheduled (Archive/Promo/Screenshots/Cache/Backup/ChannelPosts/AnnounceAutomation/Giveaways/AccountExpiry/Birthday/Winback/Leaderboard/MonthlyReport)`);
+  console.log(`[CronService] ✅ ${scheduledJobs.length} cron jobs scheduled (including announcement automation)`);
 }
 
 function stopCronJobs() {
