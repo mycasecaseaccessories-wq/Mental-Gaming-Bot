@@ -78,11 +78,11 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         refereeId: referee ? referee.telegramId : null, topupAmount, minRequired: camp.minRefereeTopup,
       });
       if (participantFilter) {
-      await RefCampaignEntry.updateOne(
-        { ...participantFilter, 'participants.status': 'pending' },
-        { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `topup_min_${camp.minRefereeTopup}` } }
-      );
-    }
+        await RefCampaignEntry.updateOne(
+          { campaignId: camp._id, telegramId: referrer.telegramId, participants: { $elemMatch: { refereeId: referee._id, status: 'pending' } } },
+          { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `topup_min_${camp.minRefereeTopup}` } }
+        );
+      }
       return null;
     }
 
@@ -103,7 +103,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         });
         if (participantFilter) {
           await RefCampaignEntry.updateOne(
-            { ...participantFilter, 'participants.status': 'pending' },
+            { campaignId: camp._id, telegramId: referrer.telegramId, participants: { $elemMatch: { refereeId: referee._id, status: 'pending' } } },
             { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `account_age_${camp.minRefereeAgeDays}` } }
           );
         }
@@ -115,7 +115,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
       // A referee can trigger multiple top-up callbacks. Only the first
       // pending -> qualified transition is allowed to increment campaign stats.
       const transition = await RefCampaignEntry.updateOne(
-        { ...participantFilter, 'participants.status': 'pending' },
+        { campaignId: camp._id, telegramId: referrer.telegramId, participants: { $elemMatch: { refereeId: referee._id, status: 'pending' } } },
         { $set: { 'participants.$.status': 'qualified', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': null } }
       );
       if (!transition.modifiedCount && !transition.nModified) return null;
