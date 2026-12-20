@@ -213,7 +213,7 @@ async function runSchedule(schedule, token, telegram) {
     return { selected: targets.length, channelSent, userSent, failed };
   } catch (err) {
     await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'failed', completedAt: new Date(), error: err.message, channelSent, userSent, failed } });
-    await releaseSchedule(schedule._id, token, { failedCount: (schedule.failedCount || 0) + 1, nextRunAt: nextRunAt(schedule) });
+    await releaseSchedule(schedule._id, token, { failedCount: (schedule.failedCount || 0) + 1, nextRunAt: retryRunAt(schedule, (schedule.failedCount || 0) + 1) });
     throw err;
   }
 }
