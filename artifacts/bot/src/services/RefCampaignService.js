@@ -25,14 +25,28 @@ async function registerPendingReferralForCampaigns(referrer, referee) {
   if (!referrer || !referee) return;
   const campaigns = await RefCampaign.getActiveMany();
   for (const camp of campaigns) {
-    await RefCampaignEntry.updateOne(
-      { campaignId: camp._id, telegramId: referrer.telegramId },
-      {
-        $setOnInsert: { userId: referrer._id, countedRefs: 0, totalRefs: 0, rewardsClaimed: 0 },
-        $addToSet: { participants: { refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date() } },
-      },
-      { upsert: true }
-    );
+    const entryFilter = { campaignId: camp._id, telegramId: referrer.telegramId };
+    const participantMissing = {
+      ...entryFilter,
+      participants: { $not: { $elemMatch: { refereeId: referee._id } } },
+    };
+    try {
+      await RefCampaignEntry.updateOne(
+        participantMissing,
+        {
+          $setOnInsert: { userId: referrer._id, countedRefs: 0, totalRefs: 0, rewardsClaimed: 0 },
+          $push: { participants: { refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date() } },
+        },
+        { upsert: true }
+      );
+    } catch (err) {
+      // A concurrent referral registration may create the unique campaign/user
+      // entry first. Re-read/update without upsert; never duplicate the referee.
+      if (err?.code !== 11000) throw err;
+      await RefCampaignEntry.updateOne(participantMissing, {
+        $push: { participants: { refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date() } },
+      });
+    }
   }
 }
 
@@ -63,7 +77,12 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
       await auditLog(referrer.telegramId, 'REF_CAMPAIGN_TOPUP_REJECT', camp._id.toString(), 'System', {
         refereeId: referee ? referee.telegramId : null, topupAmount, minRequired: camp.minRefereeTopup,
       });
-      if (participantFilter) await RefCampaignEntry.updateOne(participantFilter, { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `topup_min_${camp.minRefereeTopup}` } });
+      if (participantFilter) {
+      await RefCampaignEntry.updateOne(
+        { ...participantFilter, 'participants.status': 'pending' },
+        { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `topup_min_${camp.minRefereeTopup}` } }
+      );
+    }
       return null;
     }
 
@@ -82,12 +101,25 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         await auditLog(referrer.telegramId, 'REF_CAMPAIGN_AGE_REJECT', camp._id.toString(), 'System', {
           refereeId: referee.telegramId, estAgeDays: ageDays, minRequired: camp.minRefereeAgeDays,
         });
-        if (participantFilter) await RefCampaignEntry.updateOne(participantFilter, { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `account_age_${camp.minRefereeAgeDays}` } });
+        if (participantFilter) {
+          await RefCampaignEntry.updateOne(
+            { ...participantFilter, 'participants.status': 'pending' },
+            { $set: { 'participants.$.status': 'rejected', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': `account_age_${camp.minRefereeAgeDays}` } }
+          );
+        }
         return null;
       }
     }
 
-    if (participantFilter) await RefCampaignEntry.updateOne(participantFilter, { $set: { 'participants.$.status': 'qualified', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': null } });
+    if (participantFilter) {
+      // A referee can trigger multiple top-up callbacks. Only the first
+      // pending -> qualified transition is allowed to increment campaign stats.
+      const transition = await RefCampaignEntry.updateOne(
+        { ...participantFilter, 'participants.status': 'pending' },
+        { $set: { 'participants.$.status': 'qualified', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': null } }
+      );
+      if (!transition.modifiedCount && !transition.nModified) return null;
+    }
 
     // Ensure entry exists (idempotent upsert)
     await RefCampaignEntry.updateOne(
