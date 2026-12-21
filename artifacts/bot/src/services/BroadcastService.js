@@ -465,17 +465,82 @@ function groupedProductKeyboard(products) {
   ]));
 }
 
+/**
+ * Compact category rotation post: show only a short price list and let users
+ * open the full category in the bot or Mini App. Never include descriptions,
+ * checkout fields, or every product in the announcement body.
+ */
+function formatCompactCategoryAnnouncement(products, categoryLabel, limit = 5, style = 'new') {
+  const active = (products || []).filter(Boolean);
+  const lines = active.slice(0, limit).map((product) => {
+    const name = String(product.name || 'Product').replace(/[\r\n]/g, ' ').slice(0, 48);
+    const regularPrice = Number(product.finalPrice || 0);
+    const salePrice = Number(product.flashSalePrice || 0);
+    if (style === 'flash' && salePrice > 0) {
+      return `• ${name} — ~~${regularPrice.toLocaleString()} Ks~~ → *${salePrice.toLocaleString()} Ks*`;
+    }
+    return `• ${name} — ${regularPrice.toLocaleString()} Ks`;
+  });
+  const more = active.length > limit ? `\n… နှင့် အခြား ${active.length - limit} မျိုး` : '';
+  return [
+    `📂 ${String(categoryLabel || 'Products').slice(0, 70)}`,
+    '',
+    style === 'flash' ? '⚡ Flash Sale ဈေးနှုန်းများ' : '📋 Product ဈေးနှုန်းအကျဉ်း',
+    lines.length ? lines.join('\n') + more : 'လက်ရှိ Product မရှိသေးပါ။',
+    '',
+    `📦 စုစုပေါင်း ${active.length} မျိုး`,
+    '🛒 ဝယ်ယူရန် အောက်က Category ကိုနှိပ်ပါ။',
+    '🏪 Mental Gaming Store',
+  ].join('\n');
+}
+
+function miniAppCategoryUrl(catalogId, categoryLabel) {
+  const base = process.env.MINI_APP_URL || 'https://mental-gaming-store.vercel.app/';
+  try {
+    const url = new URL(base);
+    url.pathname = '/shop';
+    if (catalogId) url.searchParams.set('categoryId', String(catalogId));
+    if (categoryLabel) url.searchParams.set('category', String(categoryLabel));
+    return url.toString();
+  } catch (_) {
+    return base;
+  }
+}
+
+async function compactCategoryKeyboards(categoryLabel) {
+  const catalog = await Catalog.findOne({
+    isActive: true,
+    name: categoryLabel,
+    $or: [{ parentCategory: null }, { parentCategory: { $exists: false } }],
+  }).select('_id name').lean().catch(() => null);
+  const categoryButton = catalog
+    ? Markup.button.callback('📂 Bot ထဲမှာ Category ကြည့်ရန်', `announce_cat:${catalog._id}`)
+    : Markup.button.callback('📂 Bot ထဲမှာ Categories ကြည့်ရန်', 'store_shop');
+  const channelKeyboard = Markup.inlineKeyboard([[categoryButton]]);
+  const userRows = [[categoryButton]];
+  userRows.push([Markup.button.webApp('🛍 Mini App မှာ ကြည့်ရန်', miniAppCategoryUrl(catalog?._id, categoryLabel))]);
+  return {
+    channelKeyboard,
+    userKeyboard: Markup.inlineKeyboard(userRows),
+  };
+}
+
 /** Send a single grouped message for a category or multi-product selection. */
 async function announceProductsEverywhere(products, style, telegram, options = {}) {
   const selected = (products || []).filter((p) => p && p.isActive !== false && (style !== 'flash' || Number(p.flashSalePrice) > 0));
   const eligible = await Promise.all(selected.map(withMainCategory));
   if (!eligible.length) return { channelOk: false, channelError: 'ကြော်ငြာရန် product မရှိပါ။', sent: 0, failed: 0, selectedCount: 0 };
-  const text = formatGroupedProductAnnouncement(eligible, style);
-  const keyboard = groupedProductKeyboard(eligible);
-  const channelMsg = options.destination === 'users' ? null : await sendToChannel(telegram, text, null, { ...keyboard });
+  const compactCategory = options.compactCategory === true;
+  const text = compactCategory
+    ? formatCompactCategoryAnnouncement(eligible, options.categoryName || categoryName(eligible[0]), 5, style)
+    : formatGroupedProductAnnouncement(eligible, style);
+  const keyboards = compactCategory
+    ? await compactCategoryKeyboards(options.categoryName || categoryName(eligible[0]))
+    : { channelKeyboard: groupedProductKeyboard(eligible), userKeyboard: groupedProductKeyboard(eligible) };
+  const channelMsg = options.destination === 'users' ? null : await sendToChannel(telegram, text, null, { ...keyboards.channelKeyboard });
   const { sent, failed } = options.destination === 'channel'
     ? { sent: 0, failed: 0 }
-    : await broadcastToUsers(telegram, text, { ...keyboard }, { ...options, trackDeliveries: Number(options.retentionSeconds) > 0 });
+    : await broadcastToUsers(telegram, text, { ...keyboards.userKeyboard }, { ...options, trackDeliveries: Number(options.retentionSeconds) > 0 });
   return {
     channelOk: !!channelMsg,
     channelError: channelMsg ? null : (await validateAnnouncementChannel(telegram)).message,
@@ -610,6 +675,7 @@ module.exports = {
   announceProductEverywhere,
   announceProductsEverywhere,
   formatGroupedProductAnnouncement,
+  formatCompactCategoryAnnouncement,
   groupedProductKeyboard,
   announceAccountProductEverywhere,
   broadcastToUsers,

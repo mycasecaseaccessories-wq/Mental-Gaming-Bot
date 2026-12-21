@@ -175,6 +175,8 @@ async function runSchedule(schedule, token, telegram) {
     if (schedule.targetType === 'category' || schedule.targetType === 'all_categories') {
       const result = await BroadcastService.announceProductsEverywhere(targets, schedule.style === 'flash' ? 'flash' : 'new', telegram, {
         scheduleId: schedule._id, runId: run._id, retentionSeconds: schedule.retentionSeconds, destination: schedule.destination,
+        compactCategory: schedule.targetType === 'all_categories',
+        categoryName: rotationCategory || effectiveSchedule.category || effectiveSchedule.categories?.[0] || null,
       });
       channelSent += result.channelOk ? 1 : 0;
       userSent += result.sent || 0;
@@ -213,9 +215,21 @@ async function runSchedule(schedule, token, telegram) {
     return { selected: targets.length, channelSent, userSent, failed };
   } catch (err) {
     await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'failed', completedAt: new Date(), error: err.message, channelSent, userSent, failed } });
-    await releaseSchedule(schedule._id, token, { failedCount: (schedule.failedCount || 0) + 1, nextRunAt: nextRunAt(schedule) });
+    await releaseSchedule(schedule._id, token, { failedCount: (schedule.failedCount || 0) + 1, nextRunAt: retryRunAt(schedule, (schedule.failedCount || 0) + 1) });
     throw err;
   }
+}
+
+function retryRunAt(schedule, failedCount = 1, from = new Date()) {
+  // A failed run must release its lease and become eligible again. Use a
+  // bounded exponential backoff instead of leaving a claimed schedule stuck
+  // until the stale-claim timeout (or retrying a one-time schedule in a tight
+  // loop because its original runAt is already in the past).
+  const attempt = Math.max(1, Number(failedCount) || 1);
+  const delayMinutes = schedule.frequency === 'once'
+    ? 5
+    : Math.min(60, 2 ** Math.min(attempt - 1, 6));
+  return new Date(from.getTime() + delayMinutes * 60_000);
 }
 
 async function runDueSchedules(telegram) {
@@ -227,15 +241,45 @@ async function runDueSchedules(telegram) {
       { nextRunAt: null, frequency: { $ne: 'once' } },
       { nextRunAt: { $exists: false }, frequency: { $ne: 'once' } },
     ],
-  }).limit(50).lean();
-  const summary = { considered: candidates.length, completed: 0, skipped: 0, failed: 0 };
+  }).sort({ nextRunAt: 1, _id: 1 }).limit(50).lean();
+
+  const summary = { considered: candidates.length, claimed: 0, completed: 0, skipped: 0, failed: 0 };
   for (const candidate of candidates) {
-    const claimed = await claimSchedule(candidate);
+    let claimed;
+    try {
+      claimed = await claimSchedule(candidate);
+    } catch (err) {
+      summary.failed += 1;
+      console.error('[AnnouncementAutomation] schedule claim failed:', candidate._id, err.message);
+      continue;
+    }
     if (!claimed) continue;
+    summary.claimed += 1;
+
     try {
       const result = await runSchedule(claimed.schedule, claimed.token, telegram);
-      if (result.skipped) summary.skipped += 1; else summary.completed += 1;
-    } catch (err) { summary.failed += 1; console.error('[AnnouncementAutomation] schedule failed:', err.message); }
+      if (result.skipped) summary.skipped += 1;
+      else summary.completed += 1;
+    } catch (err) {
+      summary.failed += 1;
+      console.error('[AnnouncementAutomation] schedule failed:', candidate._id, err.message);
+
+      // runSchedule handles failures after a run record is created. Errors
+      // while resolving categories/products or creating that record happen
+      // earlier, so release the lease here as a final safety net. The token
+      // condition makes this a no-op if runSchedule already released it.
+      const failedCount = Number(claimed.schedule.failedCount || 0) + 1;
+      await AnnouncementSchedule.updateOne(
+        { _id: claimed.schedule._id, claimToken: claimed.token },
+        {
+          $set: { nextRunAt: retryRunAt(claimed.schedule, failedCount) },
+          $inc: { failedCount: 1 },
+          $unset: { claimedAt: 1, claimToken: 1 },
+        }
+      ).catch((releaseError) => {
+        console.error('[AnnouncementAutomation] failed to release schedule claim:', candidate._id, releaseError.message);
+      });
+    }
   }
   return summary;
 }
@@ -284,4 +328,4 @@ async function cleanupDeliveries(telegram) {
   return { considered: due.length, deleted: deleted + alreadyGone, failed };
 }
 
-module.exports = { localParts, nextRunAt, resolveTargets, runDueSchedules, cleanupDeliveries, getRotationCategories };
+module.exports = { localParts, nextRunAt, retryRunAt, resolveTargets, runDueSchedules, cleanupDeliveries, getRotationCategories };

@@ -25,6 +25,7 @@ concurrency:
 env:
   NODE_VERSION: '22'
   PNPM_VERSION: '11.20.0'
+  # Lockfile is regenerated and audited on every dependency security change.
 
 jobs:
   quality:

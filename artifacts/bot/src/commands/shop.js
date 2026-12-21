@@ -221,6 +221,15 @@ Nav.registerDynamic({
 });
 
 module.exports = function registerShop(bot) {
+  // Compact announcement category button → open the full category inside the bot.
+  // This reuses the existing shop/catalog renderer, so stock, product details,
+  // pagination/navigation and checkout remain on the established path.
+  bot.action(/^announce_cat:([a-f0-9]{24})$/i, async (ctx) => {
+    await ctx.answerCbQuery();
+    Nav.clearHistory(ctx);
+    await Nav.navigate(ctx, `cat:${ctx.match[1]}`);
+  });
+
   // Store hub → Shop entry
   bot.action('store_shop', async (ctx) => {
     await ctx.answerCbQuery();
