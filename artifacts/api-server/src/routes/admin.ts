@@ -269,17 +269,25 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
       return;
     }
 
+    const terminal = ["Cancelled", "Refunded"];
+    if (terminal.includes(order.status) && status !== order.status) {
+      res.status(409).json({ error: "A cancelled or refunded order cannot be reopened" });
+      return;
+    }
     const historyEntry = { status, at: new Date(), byAdminId: req.tgUser!.id, note: note ?? "" };
-    await orders.updateOne(
-      { _id: order._id },
+    const changed = await orders.updateOne(
+      { _id: order._id, status: order.status },
       { $set: { status }, $push: { statusHistory: historyEntry } as never },
     );
+    if (changed.modifiedCount !== 1) {
+      res.status(409).json({ error: "Order was updated by another admin; refresh and retry" });
+      return;
+    }
 
     // Restore stock when an order first transitions to a terminal state, to
     // match the bot's OrderService.cancelAndRefund (mini-app data parity). The
     // `!terminal.includes(order.status)` guard prevents double-restoring if an
     // admin re-applies Cancelled/Refunded.
-    const terminal = ["Cancelled", "Refunded"];
     if (terminal.includes(status) && !terminal.includes(order.status)) {
       const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number };
       if (oExt.productId) {
