@@ -33,9 +33,20 @@ if [ "$node_is_supported" != "1" ]; then
   command -v corepack >/dev/null 2>&1 && corepack enable
 fi
 
-if ! command -v pnpm >/dev/null 2>&1; then
-  command -v corepack >/dev/null 2>&1 || { echo "❌ pnpm မတွေ့ပါ။ Node.js 22/corepack ကို enable လုပ်ပါ။"; exit 1; }
-  corepack prepare pnpm@10.34.5 --activate
+# Keep VPS installs aligned with the pnpm version used by CI and the lockfile.
+if ! command -v pnpm >/dev/null 2>&1 || [ "$(pnpm --version)" != "11.20.0" ]; then
+  if command -v corepack >/dev/null 2>&1; then
+    corepack prepare pnpm@11.20.0 --activate
+  elif command -v npm >/dev/null 2>&1; then
+    npm install --global pnpm@11.20.0
+  else
+    echo "❌ pnpm 11.20.0 ကို install လုပ်ရန် corepack သို့မဟုတ် npm မတွေ့ပါ။" >&2
+    exit 1
+  fi
+fi
+if [ "$(pnpm --version)" != "11.20.0" ]; then
+  echo "❌ pnpm 11.20.0 မရရှိပါ။ Current: $(pnpm --version)" >&2
+  exit 1
 fi
 
 echo "==> [1/5] Latest code ဆွဲနေသည် (git pull)..."
