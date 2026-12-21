@@ -87,6 +87,12 @@ interface ProductAdminDoc {
   description?: string;
   catalogId?: ObjectId | null;
   sortOrder?: number;
+  accountSource?: string;
+  planDuration?: string;
+  accountType?: string;
+  warrantyDays?: number;
+  warrantyNote?: string;
+  waitingTime?: string;
 }
 
 // ── Admin auth middleware ─────────────────────────────────────────────────────
@@ -337,6 +343,9 @@ async function listAdminProducts(req: Request, res: Response): Promise<void> {
         stockCount: p.stockCount, isActive: p.isActive, status: p.status ?? (p.isActive ? "active" : "hidden"),
         imageUrl: p.imageUrl ?? null, description: p.description ?? "", sortOrder: p.sortOrder ?? 0,
         catalogId: p.catalogId?.toString() ?? null,
+        accountSource: p.accountSource ?? "", planDuration: p.planDuration ?? "",
+        accountType: p.accountType ?? "", warrantyDays: p.warrantyDays ?? 0,
+        warrantyNote: p.warrantyNote ?? "", waitingTime: p.waitingTime ?? "",
       })),
       total, page, pages: Math.max(1, Math.ceil(total / limit)),
     });
@@ -418,6 +427,12 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
       imageUrl: imageUrl || null,
       catalogId,
       description, sortOrder,
+      accountSource: String(body["accountSource"] ?? "").trim().slice(0, 160),
+      planDuration: String(body["planDuration"] ?? "").trim().slice(0, 100),
+      accountType: String(body["accountType"] ?? "").trim().slice(0, 160),
+      warrantyDays: Math.max(0, Math.min(3650, Number(body["warrantyDays"] ?? 0))),
+      warrantyNote: String(body["warrantyNote"] ?? "").trim().slice(0, 200),
+      waitingTime: String(body["waitingTime"] ?? "").trim().slice(0, 100),
     } satisfies Omit<ProductAdminDoc, "_id">;
     const products = await getCollection<ProductAdminDoc>("products");
     const result = await products.insertOne(doc as ProductAdminDoc);
@@ -484,6 +499,19 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     if (body["isActive"] !== undefined) {
       if (typeof body["isActive"] !== "boolean") { res.status(400).json({ error: "Invalid active state" }); return; }
       update.isActive = body["isActive"];
+    }
+    for (const key of ["accountSource", "planDuration", "accountType", "warrantyNote", "waitingTime"]) {
+      if (body[key] === undefined) continue;
+      const max = key === "planDuration" || key === "waitingTime" ? 100 : 200;
+      if (typeof body[key] !== "string" || String(body[key]).length > max) {
+        res.status(400).json({ error: `Invalid ${key}` }); return;
+      }
+      update[key] = String(body[key]).trim();
+    }
+    if (body["warrantyDays"] !== undefined) {
+      const days = Number(body["warrantyDays"]);
+      if (!Number.isInteger(days) || days < 0 || days > 3650) { res.status(400).json({ error: "Invalid warrantyDays" }); return; }
+      update.warrantyDays = days;
     }
     if (!Object.keys(update).length) { res.status(400).json({ error: "No fields to update" }); return; }
     if (update.status === "hidden") update.isActive = false;
