@@ -175,6 +175,8 @@ async function runSchedule(schedule, token, telegram) {
     if (schedule.targetType === 'category' || schedule.targetType === 'all_categories') {
       const result = await BroadcastService.announceProductsEverywhere(targets, schedule.style === 'flash' ? 'flash' : 'new', telegram, {
         scheduleId: schedule._id, runId: run._id, retentionSeconds: schedule.retentionSeconds, destination: schedule.destination,
+        compactCategory: schedule.targetType === 'all_categories',
+        categoryName: rotationCategory || effectiveSchedule.category || effectiveSchedule.categories?.[0] || null,
       });
       channelSent += result.channelOk ? 1 : 0;
       userSent += result.sent || 0;
