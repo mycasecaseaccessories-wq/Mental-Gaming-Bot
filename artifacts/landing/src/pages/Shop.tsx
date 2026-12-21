@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Search, ArrowLeft, ChevronRight } from "lucide-react";
@@ -44,6 +44,25 @@ export default function ShopPage() {
     queryFn: () => api.get<{ catalogs: Catalog[] }>("/catalogs"),
     staleTime: 5 * 60 * 1000,
   });
+
+  // Announcement deep links can open a selected category directly. Resolve
+  // against the live root catalog response so the storefront never relies on
+  // stale category names or hard-coded IDs.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedId = params.get("categoryId");
+    const requestedName = params.get("category");
+    if (!requestedId && !requestedName) return;
+
+    const match = rootQ.data?.catalogs?.find((catalog) =>
+      requestedId
+        ? catalog.id === requestedId
+        : catalog.name.toLowerCase() === requestedName!.trim().toLowerCase()
+    );
+    if (match) {
+      setNav({ view: "catalog", catalogId: match.id, catalogName: match.name });
+    }
+  }, [rootQ.data?.catalogs]);
 
   // Catalog detail (sub-catalogs + products) when drilling in
   const selectedId = nav.view === "catalog" ? nav.catalogId : null;
