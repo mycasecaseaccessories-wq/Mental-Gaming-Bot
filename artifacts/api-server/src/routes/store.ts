@@ -79,6 +79,12 @@ interface ProductDoc {
   description: string;
   catalogId?: ObjectId | null;
   sortOrder?: number;
+  accountSource?: string;
+  planDuration?: string;
+  accountType?: string;
+  warrantyDays?: number;
+  warrantyNote?: string;
+  waitingTime?: string;
   checkoutFieldsOverride?: CheckoutFieldDef[] | null;
 }
 
@@ -227,6 +233,12 @@ function publicProduct(p: ProductDoc) {
     inStock: p.stockCount === -1 || p.stockCount > 0,
     imageUrl: safePublicImageUrl(p.imageUrl),
     description: p.description,
+    accountSource: p.accountSource ?? "",
+    planDuration: p.planDuration ?? "",
+    accountType: p.accountType ?? "",
+    warrantyDays: p.warrantyDays ?? 0,
+    warrantyNote: p.warrantyNote ?? "",
+    waitingTime: p.waitingTime ?? "",
     catalogId: p.catalogId?.toString() ?? null,
     sortOrder: p.sortOrder ?? 0,
     checkoutFields: p.checkoutFieldsOverride ?? null,
