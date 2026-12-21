@@ -606,14 +606,6 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
       return;
     }
 
-    const originalTxId = tx.txId;
-    const dupKey = `${originalTxId}_approved`;
-    const dup = await txs.findOne({ txId: dupKey });
-    if (dup) {
-      res.status(409).json({ error: "Already approved" });
-      return;
-    }
-
     const user = await users.findOne({ _id: tx.userId });
     if (!user) {
       res.status(404).json({ error: "User not found" });
@@ -623,39 +615,35 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
     const amountKS = tx.amount;
     const rate = COIN_BONUS_RATE[user.membershipTier] ?? COIN_BONUS_RATE["Silver"]!;
     const bonusCoins = Math.floor(amountKS * rate);
-    const newBalance = user.balanceKS + amountKS;
-    const newCoin = user.balanceCoin + bonusCoins;
-    const newTotalDeposited = (user.totalDeposited ?? 0) + amountKS;
-    const newTier = calcTier(newTotalDeposited);
+    const dupKey = `${tx.txId ?? tx._id.toString()}_approved`;
 
-    await txs.updateOne(
-      { _id: tx._id },
+    // Claim the pending ledger row exactly once before changing the wallet.
+    // Concurrent approvals can no longer both credit the same top-up.
+    const claimed = await txs.updateOne(
+      { _id: tx._id, type: "Topup", status: "Pending" },
       {
         $set: {
           status: "Completed",
           processedBy: adminTid,
-          balanceAfter: newBalance,
           note: "Approved by admin (Mini App)",
           txId: dupKey,
         },
       },
     );
+    if (claimed.modifiedCount !== 1) {
+      res.status(409).json({ error: "Already approved or no longer pending" });
+      return;
+    }
 
+    // Use atomic increments so simultaneous deposits cannot overwrite each
+    // other's balance changes with stale values read above.
     await users.updateOne(
       { _id: user._id },
-      {
-        $set: {
-          balanceKS: newBalance,
-          balanceCoin: newCoin,
-          totalDeposited: newTotalDeposited,
-          membershipTier: newTier,
-        },
-      },
+      { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
     );
-
-    // The pending document is the top-up ledger entry. Do not insert a second
-    // completed Topup here: that made wallet history and analytics count one
-    // approval twice (the bot follows the same single-ledger convention).
+    const updatedUser = await users.findOne({ _id: user._id });
+    const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
+    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
 
     res.json({ ok: true, amountKS, bonusCoins, newTier });
   } catch (err) {
