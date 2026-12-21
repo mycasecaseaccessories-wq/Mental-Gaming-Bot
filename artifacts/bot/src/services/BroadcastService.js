@@ -470,23 +470,28 @@ function groupedProductKeyboard(products) {
  * open the full category in the bot or Mini App. Never include descriptions,
  * checkout fields, or every product in the announcement body.
  */
-function formatCompactCategoryAnnouncement(products, categoryLabel, limit = 5) {
+function formatCompactCategoryAnnouncement(products, categoryLabel, limit = 5, style = 'new') {
   const active = (products || []).filter(Boolean);
   const lines = active.slice(0, limit).map((product) => {
-    const amount = Number(product.finalPrice || 0);
-    return `• ${String(product.name || 'Product').replace(/[\r\n]/g, ' ').slice(0, 48)} — ${amount.toLocaleString()} Ks`;
+    const name = String(product.name || 'Product').replace(/[\\r\\n]/g, ' ').slice(0, 48);
+    const regularPrice = Number(product.finalPrice || 0);
+    const salePrice = Number(product.flashSalePrice || 0);
+    if (style === 'flash' && salePrice > 0) {
+      return `• ${name} — ~~${regularPrice.toLocaleString()} Ks~~ → *${salePrice.toLocaleString()} Ks*`;
+    }
+    return `• ${name} — ${regularPrice.toLocaleString()} Ks`;
   });
-  const more = active.length > limit ? `\n… နှင့် အခြား ${active.length - limit} မျိုး` : '';
+  const more = active.length > limit ? `\\n… နှင့် အခြား ${active.length - limit} မျိုး` : '';
   return [
     `📂 ${String(categoryLabel || 'Products').slice(0, 70)}`,
     '',
-    '🔥 လူကြိုက်များတဲ့ Product များ',
-    lines.length ? lines.join('\n') + more : 'လက်ရှိ Product မရှိသေးပါ။',
+    style === 'flash' ? '⚡ Flash Sale ဈေးနှုန်းများ' : '📋 Product ဈေးနှုန်းအကျဉ်း',
+    lines.length ? lines.join('\\n') + more : 'လက်ရှိ Product မရှိသေးပါ။',
     '',
     `📦 စုစုပေါင်း ${active.length} မျိုး`,
     '🛒 ဝယ်ယူရန် အောက်က Category ကိုနှိပ်ပါ။',
     '🏪 Mental Gaming Store',
-  ].join('\n');
+  ].join('\\n');
 }
 
 function miniAppCategoryUrl(catalogId, categoryLabel) {
@@ -526,7 +531,7 @@ async function announceProductsEverywhere(products, style, telegram, options = {
   if (!eligible.length) return { channelOk: false, channelError: 'ကြော်ငြာရန် product မရှိပါ။', sent: 0, failed: 0, selectedCount: 0 };
   const compactCategory = options.compactCategory === true;
   const text = compactCategory
-    ? formatCompactCategoryAnnouncement(eligible, options.categoryName || categoryName(eligible[0]))
+    ? formatCompactCategoryAnnouncement(eligible, options.categoryName || categoryName(eligible[0]), 5, style)
     : formatGroupedProductAnnouncement(eligible, style);
   const keyboards = compactCategory
     ? await compactCategoryKeyboards(options.categoryName || categoryName(eligible[0]))
