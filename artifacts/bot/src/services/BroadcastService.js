@@ -674,6 +674,7 @@ module.exports = {
   announceProductEverywhere,
   announceProductsEverywhere,
   formatGroupedProductAnnouncement,
+  formatCompactCategoryAnnouncement,
   groupedProductKeyboard,
   announceAccountProductEverywhere,
   broadcastToUsers,
