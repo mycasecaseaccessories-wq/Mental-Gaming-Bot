@@ -415,8 +415,7 @@ module.exports = function registerApiManagement(bot) {
     }
   }
 
-  // Keep Telegram inline keyboards small: Telegram limits a message to 100 buttons.
-  // Pagination also prevents oversized callback payloads/messages when the catalog grows.
+  // Keep Telegram inline keyboards small and paginate large product catalogs.
   const ANNOUNCE_PAGE_SIZE = 8;
 
   async function showAnnounceCategory(ctx, category, requestedPage = null) {
@@ -454,7 +453,6 @@ module.exports = function registerApiManagement(bot) {
       )];
     });
 
-    // Page controls are deliberately compact and use short callback data.
     if (totalPages > 1) {
       const nav = [];
       if (currentPage > 0) nav.push(Markup.button.callback('⬅️ Previous', `ann_page:${type}:${currentPage - 1}`));
