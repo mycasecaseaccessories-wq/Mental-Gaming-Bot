@@ -473,7 +473,7 @@ function groupedProductKeyboard(products) {
 function formatCompactCategoryAnnouncement(products, categoryLabel, limit = 5, style = 'new') {
   const active = (products || []).filter(Boolean);
   const lines = active.slice(0, limit).map((product) => {
-    const name = String(product.name || 'Product').replace(/[\\r\\n]/g, ' ').slice(0, 48);
+    const name = String(product.name || 'Product').replace(/[\r\n]/g, ' ').slice(0, 48);
     const regularPrice = Number(product.finalPrice || 0);
     const salePrice = Number(product.flashSalePrice || 0);
     if (style === 'flash' && salePrice > 0) {
@@ -481,17 +481,17 @@ function formatCompactCategoryAnnouncement(products, categoryLabel, limit = 5, s
     }
     return `• ${name} — ${regularPrice.toLocaleString()} Ks`;
   });
-  const more = active.length > limit ? `\\n… နှင့် အခြား ${active.length - limit} မျိုး` : '';
+  const more = active.length > limit ? `\n… နှင့် အခြား ${active.length - limit} မျိုး` : '';
   return [
     `📂 ${String(categoryLabel || 'Products').slice(0, 70)}`,
     '',
     style === 'flash' ? '⚡ Flash Sale ဈေးနှုန်းများ' : '📋 Product ဈေးနှုန်းအကျဉ်း',
-    lines.length ? lines.join('\\n') + more : 'လက်ရှိ Product မရှိသေးပါ။',
+    lines.length ? lines.join('\n') + more : 'လက်ရှိ Product မရှိသေးပါ။',
     '',
     `📦 စုစုပေါင်း ${active.length} မျိုး`,
     '🛒 ဝယ်ယူရန် အောက်က Category ကိုနှိပ်ပါ။',
     '🏪 Mental Gaming Store',
-  ].join('\\n');
+  ].join('\n');
 }
 
 function miniAppCategoryUrl(catalogId, categoryLabel) {
