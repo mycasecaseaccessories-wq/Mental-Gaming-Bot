@@ -1010,15 +1010,15 @@ module.exports = function registerAccountGiveaway(bot) {
         { $sort: { _id: -1 } }, { $limit: 7 },
       ]),
     ]);
-    const byDay = uniqueDays.length ? uniqueDays.map((x) => `• ${x._id}: ${x.count}`).join('\\n') : '• မရှိသေးပါ';
-    const text = `📊 *Giveaway Stats*\\n\\n🎁 ${esc(gaMeta(ga).title)}\\n🟢 Status: ${ga.isActive ? 'Active' : 'Inactive'}\\n👥 Total claims: *${total}*\\n🎯 Configured quota: ${ga.maxClaims || 'Unlimited'}\\n📦 Current stock: ${stockText(await gaStock(ga))}\\n🕒 Last claim: ${latest[0] ? new Date(latest[0].createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' }) : '—'}\\n\\n*Last 7 active claim dates (MMT)*\\n${byDay}`;
+    const byDay = uniqueDays.length ? uniqueDays.map((x) => `• ${x._id}: ${x.count}`).join('\n') : '• မရှိသေးပါ';
+    const text = `📊 *Giveaway Stats*\n\n🎁 ${esc(gaMeta(ga).title)}\n🟢 Status: ${ga.isActive ? 'Active' : 'Inactive'}\n👥 Total claims: *${total}*\n🎯 Configured quota: ${ga.maxClaims || 'Unlimited'}\n📦 Current stock: ${stockText(await gaStock(ga))}\n🕒 Last claim: ${latest[0] ? new Date(latest[0].createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' }) : '—'}\n\n*Last 7 active claim dates (MMT)*\n${byDay}`;
     await editOrReply(ctx, text, Markup.inlineKeyboard([
       [Markup.button.callback('👥 ရယူသူများ', `accga_people:${ga._id}:0`)],
       [Markup.button.callback('🔙 Giveaway', `accga_view:${ga._id}`)],
     ]));
   });
 
-  bot.action(/^accga_people:([a-f0-9]{24}):(\\d+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^accga_people:([a-f0-9]{24}):(\d+)$/, adminOnly(), async (ctx) => {
     await ctx.answerCbQuery();
     const gaId = ctx.match[1];
     const page = Math.max(0, Number(ctx.match[2]) || 0);
@@ -1043,7 +1043,7 @@ module.exports = function registerAccountGiveaway(bot) {
     if (nav.length) rows.push(nav);
     rows.push([Markup.button.callback('🔎 Search User', `accga_search:${gaId}`), Markup.button.callback('📥 Export CSV', `accga_export:${gaId}`)]);
     rows.push([Markup.button.callback('📊 Stats', `accga_stats:${gaId}`), Markup.button.callback('🔙 Giveaway', `accga_view:${gaId}`)]);
-    await editOrReply(ctx, `👥 *Giveaway Participants*\\nTotal: ${total} • Page ${page + 1}\\n\\n${lines.join('\\n')}`, Markup.inlineKeyboard(rows));
+    await editOrReply(ctx, `👥 *Giveaway Participants*\nTotal: ${total} • Page ${page + 1}\n\n${lines.join('\n')}`, Markup.inlineKeyboard(rows));
   });
 
   bot.action(/^accga_search:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
@@ -1062,8 +1062,8 @@ module.exports = function registerAccountGiveaway(bot) {
     const csv = ['telegram_id,username,first_name,claimed_at', ...claims.map((claim) => {
       const user = byId.get(String(claim.telegramId)) || {};
       return [claim.telegramId, user.username || '', user.first_name || '', new Date(claim.createdAt).toISOString()].map(quote).join(',');
-    })].join('\\n');
-    const file = Buffer.from('\\uFEFF' + csv, 'utf8');
+    })].join('\n');
+    const file = Buffer.from('\uFEFF' + csv, 'utf8');
     await ctx.replyWithDocument({ source: file, filename: `giveaway-${ctx.match[1]}-participants.csv` }, { caption: `📥 Participants: ${claims.length}` });
   });
 
