@@ -498,6 +498,7 @@ function miniAppCategoryUrl(catalogId, categoryLabel) {
   const base = process.env.MINI_APP_URL || 'https://mental-gaming-store.vercel.app/';
   try {
     const url = new URL(base);
+    url.pathname = '/shop';
     if (catalogId) url.searchParams.set('categoryId', String(catalogId));
     if (categoryLabel) url.searchParams.set('category', String(categoryLabel));
     return url.toString();
