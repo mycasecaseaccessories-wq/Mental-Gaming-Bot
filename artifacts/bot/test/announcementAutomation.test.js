@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { nextRunAt } = require('../src/services/AnnouncementAutomationService');
+const { nextRunAt, retryRunAt } = require('../src/services/AnnouncementAutomationService');
 
 test('once schedules keep their configured runAt time', () => {
   const runAt = new Date('2030-01-02T03:04:05.000Z');
@@ -56,4 +56,16 @@ test('weekly schedules honor the selected MMT weekday', () => {
     nextRunAt({ frequency: 'weekly', weekdays: [5], localHour: 9, localMinute: 0 }, from).toISOString(),
     '2030-01-04T02:30:00.000Z',
   );
+});
+
+test('failed recurring schedules use bounded exponential retry backoff', () => {
+  const from = new Date('2030-01-02T03:04:05.000Z');
+  assert.equal(retryRunAt({ frequency: 'hourly' }, 1, from).getTime(), from.getTime() + 60_000);
+  assert.equal(retryRunAt({ frequency: 'hourly' }, 2, from).getTime(), from.getTime() + 2 * 60_000);
+  assert.equal(retryRunAt({ frequency: 'hourly' }, 20, from).getTime(), from.getTime() + 60 * 60_000);
+});
+
+test('failed one-time schedules do not retry in a tight loop', () => {
+  const from = new Date('2030-01-02T03:04:05.000Z');
+  assert.equal(retryRunAt({ frequency: 'once' }, 1, from).getTime(), from.getTime() + 5 * 60_000);
 });

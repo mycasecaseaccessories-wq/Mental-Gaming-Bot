@@ -329,7 +329,8 @@ function buildKindPicker() {
  */
 async function buildPicker(kind, mode) {
   const isRepick = mode.startsWith('repick:');
-  const gaId = isRepick ? mode.split(':')[1] : null;
+  const isDuplicate = mode.startsWith('duplicate:');
+  const gaId = (isRepick || isDuplicate) ? mode.split(':')[1] : null;
 
   let rows = [];
   let hasAny = false;
@@ -338,13 +339,13 @@ async function buildPicker(kind, mode) {
     // Exclude shop products that already have a giveaway.
     const taken = (await AccountGiveaway.distinct('shopProductId')).filter(Boolean);
     const filter = { isActive: true };
-    if (mode === 'new') filter._id = { $nin: taken };
+    if (mode === 'new' || isDuplicate) filter._id = { $nin: taken };
     const products = await Product.find(filter).sort({ sortOrder: 1, name: 1 }).limit(50);
     hasAny = products.length > 0;
     rows = products.map((p) => [
       Markup.button.callback(
         `🛍 ${p.name}`,
-        isRepick ? `accga_setshop:${gaId}:${p._id}` : `accga_pickshop:${p._id}`
+        isRepick ? `accga_setshop:${gaId}:${p._id}` : isDuplicate ? `accga_pickdup:${gaId}:shop:${p._id}` : `accga_pickshop:${p._id}`
       ),
     ]);
   } else {
@@ -357,7 +358,7 @@ async function buildPicker(kind, mode) {
     rows = products.map((p) => [
       Markup.button.callback(
         `${p.emoji} ${p.serviceName} — ${p.planLabel}`,
-        isRepick ? `accga_setprod:${gaId}:${p._id}` : `accga_pick:${p._id}`
+        isRepick ? `accga_setprod:${gaId}:${p._id}` : isDuplicate ? `accga_pickdup:${gaId}:account:${p._id}` : `accga_pick:${p._id}`
       ),
     ]);
   }
@@ -367,7 +368,9 @@ async function buildPicker(kind, mode) {
   const kindLabel = kind === 'shop' ? '🛍 Shop product' : '🔐 Account product';
   const text = isRepick
     ? `♻️ *Product ပြောင်းရန်* — အခမဲ့ပေးမယ့် ${kindLabel} အသစ် ရွေးပါ:`
-    : hasAny
+    : isDuplicate
+      ? `📋 *Giveaway Copy* — မူရင်း product မဟုတ်တဲ့ ${kindLabel} အသစ် ရွေးပါ:`
+      : hasAny
       ? `➕ *${kindLabel} ရွေးပါ* — အခမဲ့ ဝေမယ့် product:\n_(Giveaway ရှိပြီးသား product တွေ မပြပါ။)_`
       : `_ထည့်လို့ရတဲ့ ${kindLabel} မကျန်တော့ပါ (အားလုံး giveaway ရှိပြီးသား သို့ inactive)။_`;
 
@@ -450,6 +453,14 @@ async function buildGaDetail(gaId) {
       Markup.button.callback(`🛒 ဝယ်ဖူးမှ: ${ga.requirePurchase ? 'ON' : 'OFF'}`, `accga_purch:${id}`),
     ],
     [Markup.button.callback(`📣 Channels (${requiredChannelsOf(ga).length})`, `accga_chan:${id}`)],
+    [
+      Markup.button.callback('📊 စာရင်း / Stats', `accga_stats:${id}`),
+      Markup.button.callback('👥 ရယူသူများ', `accga_people:${id}:0`),
+    ],
+    [
+      Markup.button.callback('📋 Copy Giveaway', `accga_duplicate:${id}`),
+      Markup.button.callback('⏹ အဆုံးသတ်', `accga_end:${id}`),
+    ],
     [
       Markup.button.callback('♻️ Product ပြောင်း', `accga_repick:${id}`),
       Markup.button.callback('🗑 ဖျက်', `accga_del:${id}`),
@@ -982,6 +993,154 @@ module.exports = function registerAccountGiveaway(bot) {
       await ctx.answerCbQuery('ℹ️ ဒီ product အတွက် giveaway ရှိပြီးသားပါ');
     }
     const detail = await buildGaDetail(ga._id);
+    await editOrReply(ctx, detail.text, detail.keyboard);
+  });
+
+  // Giveaway reporting and participant administration.
+  bot.action(/^accga_stats:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    await ctx.answerCbQuery();
+    const ga = await AccountGiveaway.findById(ctx.match[1]).populate('productId').populate('shopProductId');
+    if (!ga || !gaMeta(ga)) return editOrReply(ctx, '❌ Giveaway မတွေ့ပါ');
+    const [total, latest, uniqueDays] = await Promise.all([
+      AccountGiveawayClaim.countDocuments({ giveawayId: ga._id }),
+      AccountGiveawayClaim.find({ giveawayId: ga._id }).sort({ createdAt: -1 }).limit(1).lean(),
+      AccountGiveawayClaim.aggregate([
+        { $match: { giveawayId: ga._id } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Yangon' } }, count: { $sum: 1 } } },
+        { $sort: { _id: -1 } }, { $limit: 7 },
+      ]),
+    ]);
+    const byDay = uniqueDays.length ? uniqueDays.map((x) => `• ${x._id}: ${x.count}`).join('\n') : '• မရှိသေးပါ';
+    const text = `📊 *Giveaway Stats*\n\n🎁 ${esc(gaMeta(ga).title)}\n🟢 Status: ${ga.isActive ? 'Active' : 'Inactive'}\n👥 Total claims: *${total}*\n🎯 Configured quota: ${ga.maxClaims || 'Unlimited'}\n📦 Current stock: ${stockText(await gaStock(ga))}\n🕒 Last claim: ${latest[0] ? new Date(latest[0].createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' }) : '—'}\n\n*Last 7 active claim dates (MMT)*\n${byDay}`;
+    await editOrReply(ctx, text, Markup.inlineKeyboard([
+      [Markup.button.callback('👥 ရယူသူများ', `accga_people:${ga._id}:0`)],
+      [Markup.button.callback('🔙 Giveaway', `accga_view:${ga._id}`)],
+    ]));
+  });
+
+  bot.action(/^accga_people:([a-f0-9]{24}):(\d+)$/, adminOnly(), async (ctx) => {
+    await ctx.answerCbQuery();
+    const gaId = ctx.match[1];
+    const page = Math.max(0, Number(ctx.match[2]) || 0);
+    const pageSize = 10;
+    const [claims, total] = await Promise.all([
+      AccountGiveawayClaim.find({ giveawayId: gaId }).sort({ createdAt: -1 }).skip(page * pageSize).limit(pageSize).lean(),
+      AccountGiveawayClaim.countDocuments({ giveawayId: gaId }),
+    ]);
+    if (!total) return editOrReply(ctx, '👥 ရယူသူ မရှိသေးပါ။', Markup.inlineKeyboard([[Markup.button.callback('🔙 Giveaway', `accga_view:${gaId}`)]]));
+    const ids = claims.map((x) => x.telegramId);
+    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username first_name').lean();
+    const byId = new Map(users.map((u) => [String(u.telegramId), u]));
+    const lines = claims.map((claim, i) => {
+      const u = byId.get(String(claim.telegramId));
+      const name = u?.username ? '@' + u.username : (u?.first_name || 'User');
+      return `${page * pageSize + i + 1}. ${esc(name)} — \`${claim.telegramId}\` — ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`;
+    });
+    const rows = [];
+    const nav = [];
+    if (page > 0) nav.push(Markup.button.callback('⬅️ Previous', `accga_people:${gaId}:${page - 1}`));
+    if ((page + 1) * pageSize < total) nav.push(Markup.button.callback('Next ➡️', `accga_people:${gaId}:${page + 1}`));
+    if (nav.length) rows.push(nav);
+    rows.push([Markup.button.callback('🔎 Search User', `accga_search:${gaId}`), Markup.button.callback('📥 Export CSV', `accga_export:${gaId}`)]);
+    rows.push([Markup.button.callback('📊 Stats', `accga_stats:${gaId}`), Markup.button.callback('🔙 Giveaway', `accga_view:${gaId}`)]);
+    await editOrReply(ctx, `👥 *Giveaway Participants*\nTotal: ${total} • Page ${page + 1}\n\n${lines.join('\n')}`, Markup.inlineKeyboard(rows));
+  });
+
+  bot.action(/^accga_search:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    await ctx.answerCbQuery();
+    const prompt = await ctx.reply('🔎 ရှာမည့် Telegram User ID သို့မဟုတ် @username ကို ရိုက်ပါ။', Markup.forceReply());
+    ctx.session.accGaSearch = { giveawayId: ctx.match[1], promptId: prompt.message_id };
+  });
+
+  bot.action(/^accga_export:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    await ctx.answerCbQuery();
+    const claims = await AccountGiveawayClaim.find({ giveawayId: ctx.match[1] }).sort({ createdAt: 1 }).lean();
+    const ids = claims.map((x) => x.telegramId);
+    const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username first_name').lean();
+    const byId = new Map(users.map((u) => [String(u.telegramId), u]));
+    const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = ['telegram_id,username,first_name,claimed_at', ...claims.map((claim) => {
+      const user = byId.get(String(claim.telegramId)) || {};
+      return [claim.telegramId, user.username || '', user.first_name || '', new Date(claim.createdAt).toISOString()].map(quote).join(',');
+    })].join('\n');
+    const file = Buffer.from('\uFEFF' + csv, 'utf8');
+    await ctx.replyWithDocument({ source: file, filename: `giveaway-${ctx.match[1]}-participants.csv` }, { caption: `📥 Participants: ${claims.length}` });
+  });
+
+  bot.on('text', async (ctx, next) => {
+    const search = ctx.session?.accGaSearch;
+    if (!search) return next();
+    if (!(await isAnyAdmin(ctx.from?.id))) return next();
+    if (ctx.message.reply_to_message?.message_id !== search.promptId) {
+      ctx.session.accGaSearch = null;
+      return next();
+    }
+    ctx.session.accGaSearch = null;
+    const query = ctx.message.text.trim().replace(/^@/, '');
+    let user = null;
+    if (/^\d+$/.test(query)) {
+      user = await User.findOne({ telegramId: Number(query) }).select('telegramId username first_name').lean();
+    } else {
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      user = await User.findOne({ username: new RegExp('^' + escaped + '$', 'i') }).select('telegramId username first_name').lean();
+    }
+    if (!user) return ctx.reply('❌ User မတွေ့ပါ။');
+    const claim = await AccountGiveawayClaim.findOne({ giveawayId: search.giveawayId, telegramId: user.telegramId }).lean();
+    if (!claim) return ctx.reply('ℹ️ ဒီ user က ဒီ Giveaway ကို မရယူထားပါ။');
+    return ctx.reply(`✅ *Claim တွေ့ပါပြီ*\n👤 ${user.username ? '@' + user.username : user.first_name || 'User'}\n🆔 \`${user.telegramId}\`\n🕒 ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`, { parse_mode: 'Markdown' });
+  });
+  bot.action(/^accga_end:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    const ga = await AccountGiveaway.findById(ctx.match[1]);
+    if (!ga) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
+    ga.isActive = false;
+    ga.endAt = new Date();
+    await ga.save();
+    await auditLog(ctx.from.id, 'END_GIVEAWAY', ga._id.toString(), 'Admin', { claimedCount: ga.claimedCount });
+    await ctx.answerCbQuery('⏹ Giveaway အဆုံးသတ်ပြီး');
+    const detail = await buildGaDetail(ga._id);
+    await editOrReply(ctx, detail.text, detail.keyboard);
+  });
+
+  bot.action(/^accga_duplicate:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    const source = await AccountGiveaway.findById(ctx.match[1]);
+    if (!source) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
+    await ctx.answerCbQuery();
+    const { text, keyboard } = await buildPicker(source.kind || 'account', `duplicate:${source._id}`);
+    await editOrReply(ctx, text, keyboard);
+  });
+
+  bot.action(/^accga_pickdup:([a-f0-9]{24}):(account|shop):([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
+    const [, sourceId, kind, productId] = ctx.match;
+    const source = await AccountGiveaway.findById(sourceId);
+    if (!source) return ctx.answerCbQuery('❌ မူရင်း Giveaway မတွေ့ပါ', { show_alert: true });
+    if (kind === 'account') {
+      const product = await AccountProduct.findById(productId);
+      if (!product) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
+      if (await AccountGiveaway.exists({ productId: product._id })) return ctx.answerCbQuery('❌ ဒီ product မှာ Giveaway ရှိပြီးသားပါ', { show_alert: true });
+    } else {
+      const product = await Product.findById(productId);
+      if (!product) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
+      if (await AccountGiveaway.exists({ shopProductId: product._id })) return ctx.answerCbQuery('❌ ဒီ product မှာ Giveaway ရှိပြီးသားပါ', { show_alert: true });
+    }
+    const data = source.toObject();
+    delete data._id;
+    delete data.createdAt;
+    delete data.updatedAt;
+    data.kind = kind;
+    data.productId = kind === 'account' ? productId : undefined;
+    data.shopProductId = kind === 'shop' ? productId : undefined;
+    data.isActive = false;
+    data.claimedCount = 0;
+    data.announcementChannelId = null;
+    data.announcementMessageId = null;
+    data.announcementBody = null;
+    data.announcementButtonUrl = null;
+    data.deleteAt = null;
+    data.createdBy = ctx.from.id;
+    const clone = await AccountGiveaway.create(data);
+    await auditLog(ctx.from.id, 'DUPLICATE_GIVEAWAY', clone._id.toString(), 'Admin', { sourceGiveawayId: source._id.toString(), productId });
+    await ctx.answerCbQuery('📋 Copy ဖန်တီးပြီး');
+    const detail = await buildGaDetail(clone._id);
     await editOrReply(ctx, detail.text, detail.keyboard);
   });
 
