@@ -56,6 +56,19 @@ const outlineKeySchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    status: {
+      type: String,
+      enum: ['active', 'expired', 'revoked', 'data_exhausted'],
+      default: 'active',
+      index: true,
+    },
+    usedBytes: { type: Number, default: 0, min: 0 },
+    months: { type: Number, default: 1, min: 1 },
+    pricePaidKs: { type: Number, default: 0, min: 0 },
+    notifiedExpiry3d: { type: Boolean, default: false },
+    notifiedExpiry1d: { type: Boolean, default: false },
+    notifiedData80: { type: Boolean, default: false },
+    notifiedData100: { type: Boolean, default: false },
     // The ss:// access URL fetched at creation time (may become stale)
     accessUrl: {
       type: String,

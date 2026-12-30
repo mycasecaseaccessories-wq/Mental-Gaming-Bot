@@ -27,6 +27,13 @@ const STRINGS = {
   'menu.freebie':    { en: '🎁 Free Accounts',   mm: '🎁 အခမဲ့ရယူမယ်' },
   'menu.accounts':   { en: '🔐 Premium Accounts', mm: '🔐 အကောင့်များ' },
   'menu.outline_vpn': { en: '🌐 Outline VPN',  mm: '🌐 Outline VPN' },
+  'vpn.trial':      { en: '🎁 Free Trial', mm: '🎁 Free Trial' },
+  'vpn.buy':        { en: '📦 Buy Package', mm: '📦 Package ဝယ်ရန်' },
+  'vpn.my_keys':    { en: '🔑 My Keys', mm: '🔑 My Keys' },
+  'vpn.renew':      { en: '🔄 Renew', mm: '🔄 Renew' },
+  'vpn.region':     { en: '🔀 Change Region', mm: '🔀 Region ချိန်း' },
+  'vpn.guide':      { en: '📖 How to Use', mm: '📖 သုံးနည်း' },
+  'vpn.back':       { en: '⬅️ Back', mm: '⬅️ နောက်သို့' },
 
   // ── Welcome / common ─────────────────────────────────────────────────────
   'welcome.title':       { en: '👋 Welcome to *Mental Gaming Store*!', mm: '👋 *Mental Gaming Store* မှ ကြိုဆိုပါတယ်!' },

@@ -221,6 +221,13 @@ export interface Product {
   onSale: boolean;
   flashSaleEnd: string | null;
   inStock: boolean;
+  stockCount?: number;
+  accountSource?: string;
+  planDuration?: string;
+  accountType?: string;
+  warrantyDays?: number;
+  warrantyNote?: string;
+  waitingTime?: string;
   imageUrl: string | null;
   description: string;
   catalogId: string | null;
@@ -411,4 +418,27 @@ export interface RedeemResult {
   coupon?: GrantedCoupon;
   order?: { id: string; shortId: string; productName: string; status: string };
   newBalanceCoin?: number;
+}
+
+// ── Outline VPN (mirrors bot 🌐 Outline VPN hub) ─────────────────────────────
+export interface VpnServer { id: string; name: string; region: string; flag: string; isOnline: boolean; loadPercent: number }
+export interface VpnPlan {
+  id: string; name: string; priceKs: number;
+  dataLimitGb: number | null; deviceLimit: number | null;
+  prices: Record<string, { total: number; discountPct: number }>;
+}
+export interface VpnKey {
+  id: string; accessUrl: string; isFree: boolean; status: string;
+  dataLimitGb: number | null; usedBytes: number; usedGb: number;
+  expiresAt: string | null; daysLeft: number | null;
+  server: { id: string; name: string; region: string; flag: string } | null;
+  plan: { id: string; name: string; priceKs: number } | null;
+}
+export interface VpnHub {
+  walletKs: number;
+  trial: { enabled: boolean; dataLimitGb: number; durationDays: number; claimed: boolean };
+  discounts: Record<string, number>;
+  servers: VpnServer[];
+  plans: VpnPlan[];
+  keys: VpnKey[];
 }

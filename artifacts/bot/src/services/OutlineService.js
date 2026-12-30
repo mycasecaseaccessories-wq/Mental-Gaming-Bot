@@ -13,11 +13,39 @@ const https = require('https');
 // One shared HTTPS agent that ignores self-signed cert errors.
 // The Outline server's identity is verified via the stored certSha256 at setup time.
 const _agent = new https.Agent({ rejectUnauthorized: false });
+const _pinnedAgents = new Map();
 
-function _client(apiUrl) {
+function _normFingerprint(fp) {
+  return String(fp || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+}
+
+/**
+ * HTTPS agent that pins the Outline server's self-signed certificate by
+ * SHA-256 fingerprint. Without a stored fingerprint we fall back to the
+ * unpinned agent (legacy servers); admin setup always stores one.
+ */
+function _agentFor(certSha256) {
+  const want = _normFingerprint(certSha256);
+  if (!want) return _agent;
+  if (!_pinnedAgents.has(want)) {
+    _pinnedAgents.set(want, new https.Agent({
+      rejectUnauthorized: false, // self-signed; identity checked below
+      checkServerIdentity: (_host, cert) => {
+        const got = _normFingerprint(cert.fingerprint256);
+        if (got !== want) {
+          return new Error(`Outline cert fingerprint mismatch (got ${got || 'none'})`);
+        }
+        return undefined;
+      },
+    }));
+  }
+  return _pinnedAgents.get(want);
+}
+
+function _client(apiUrl, certSha256) {
   return axios.create({
     baseURL: apiUrl.replace(/\/$/, ''),
-    httpsAgent: _agent,
+    httpsAgent: _agentFor(certSha256),
     timeout: 15_000,
   });
 }
@@ -45,9 +73,9 @@ function formatBytes(bytes) {
  * Verify that the API URL is reachable and returns access keys.
  * @returns {{ ok: boolean, error: string }}
  */
-async function testConnection(apiUrl) {
+async function testConnection(apiUrl, certSha256) {
   try {
-    await _client(apiUrl).get('/access-keys');
+    await _client(apiUrl, certSha256).get('/access-keys');
     return { ok: true, error: '' };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
@@ -60,9 +88,9 @@ async function testConnection(apiUrl) {
  * List all keys on the server.
  * @returns {{ ok: boolean, keys: Array, error: string }}
  */
-async function listKeys(apiUrl) {
+async function listKeys(apiUrl, certSha256) {
   try {
-    const res = await _client(apiUrl).get('/access-keys');
+    const res = await _client(apiUrl, certSha256).get('/access-keys');
     return { ok: true, keys: res.data?.accessKeys || [], error: '' };
   } catch (err) {
     return { ok: false, keys: [], error: err.message };
@@ -76,9 +104,9 @@ async function listKeys(apiUrl) {
  * @param {number|null} dataLimitGb  GB cap (null = no limit)
  * @returns {{ ok: boolean, key: object|null, error: string }}
  */
-async function createKey(apiUrl, name, dataLimitGb = null) {
+async function createKey(apiUrl, name, dataLimitGb = null, certSha256) {
   try {
-    const client = _client(apiUrl);
+    const client = _client(apiUrl, certSha256);
 
     // Create key
     const createRes = await client.post('/access-keys', {});
@@ -105,9 +133,9 @@ async function createKey(apiUrl, name, dataLimitGb = null) {
  * Delete an access key.
  * @returns {{ ok: boolean, error: string }}
  */
-async function deleteKey(apiUrl, keyId) {
+async function deleteKey(apiUrl, keyId, certSha256) {
   try {
-    await _client(apiUrl).delete(`/access-keys/${keyId}`);
+    await _client(apiUrl, certSha256).delete(`/access-keys/${keyId}`);
     return { ok: true, error: '' };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -118,9 +146,9 @@ async function deleteKey(apiUrl, keyId) {
  * Rename a key.
  * @returns {{ ok: boolean, error: string }}
  */
-async function renameKey(apiUrl, keyId, name) {
+async function renameKey(apiUrl, keyId, name, certSha256) {
   try {
-    await _client(apiUrl).put(`/access-keys/${keyId}/name`, { name });
+    await _client(apiUrl, certSha256).put(`/access-keys/${keyId}/name`, { name });
     return { ok: true, error: '' };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -132,9 +160,9 @@ async function renameKey(apiUrl, keyId, name) {
  * @param {number|null} dataLimitGb  null removes the limit
  * @returns {{ ok: boolean, error: string }}
  */
-async function setDataLimit(apiUrl, keyId, dataLimitGb) {
+async function setDataLimit(apiUrl, keyId, dataLimitGb, certSha256) {
   try {
-    const client = _client(apiUrl);
+    const client = _client(apiUrl, certSha256);
     if (dataLimitGb === null) {
       await client.delete(`/access-keys/${keyId}/data-limit`);
     } else {
@@ -154,9 +182,9 @@ async function setDataLimit(apiUrl, keyId, dataLimitGb) {
  * Get per-key data usage.
  * @returns {{ ok: boolean, usage: Record<string,number>, error: string }}
  */
-async function getUsage(apiUrl) {
+async function getUsage(apiUrl, certSha256) {
   try {
-    const res = await _client(apiUrl).get('/metrics/transfer');
+    const res = await _client(apiUrl, certSha256).get('/metrics/transfer');
     const raw = res.data?.bytesTransferredByUserId || {};
     // Normalise keys to string
     const usage = {};
@@ -179,7 +207,17 @@ function applyBrand(accessUrl, brand) {
   return `${base}#${encodeURIComponent(brand)}`;
 }
 
+async function getServerInfo(apiUrl, certSha256) {
+  try {
+    const res = await _client(apiUrl, certSha256).get('/server');
+    return { ok: true, info: res.data || {}, error: '' };
+  } catch (err) {
+    return { ok: false, info: null, error: err.message };
+  }
+}
+
 module.exports = {
+  getServerInfo,
   testConnection,
   listKeys,
   createKey,

@@ -21,6 +21,7 @@ import CheckIn from "@/pages/CheckIn";
 import Referral from "@/pages/Referral";
 import Redeem from "@/pages/Redeem";
 import Support from "@/pages/Support";
+import Vpn from "@/pages/Vpn";
 import AdminDashboard from "@/pages/AdminDashboard";
 import AdminOrders from "@/pages/AdminOrders";
 import AdminProducts from "@/pages/AdminProducts";
@@ -62,6 +63,7 @@ function Routes() {
       <Route path="/referral" component={Referral} />
       <Route path="/redeem" component={Redeem} />
       <Route path="/support" component={Support} />
+      <Route path="/vpn" component={Vpn} />
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/orders" component={AdminOrders} />
       <Route path="/admin/products" component={AdminProducts} />

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Home, Store, Gamepad2, Wallet as WalletIcon, User as UserIcon } from "lucide-react";
+import { Home, Store, Gamepad2, Globe, Wallet as WalletIcon, User as UserIcon } from "lucide-react";
 import { cn } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
 
@@ -7,6 +7,7 @@ const tabs = [
   { href: "/",        label: "Home",   icon: Home },
   { href: "/shop",    label: "Shop",   icon: Store },
   { href: "/play",    label: "Play",   icon: Gamepad2 },
+  { href: "/vpn",     label: "VPN",    icon: Globe },
   { href: "/wallet",  label: "Wallet", icon: WalletIcon },
   { href: "/profile", label: "Me",     icon: UserIcon },
 ] as const;

@@ -41,7 +41,13 @@ function telegramPhotoInput(imageUrl) {
 }
 
 function productButtonLabel(product) {
-  return `${productLogo(product)} ${truncate(product.name, 22)}`;
+  // Name + price so customers see the price without opening every product.
+  // Keep the whole label short enough for Telegram inline buttons.
+  const priceLabel = product.finalPrice
+    ? ` · ${Number(product.finalPrice).toLocaleString()} Ks`
+    : '';
+  const nameBudget = Math.max(8, 34 - priceLabel.length);
+  return `${productLogo(product)} ${truncate(product.name, nameBudget)}${priceLabel}`;
 }
 
 // Telegram Bot API supports native button styles: primary (blue),
@@ -293,7 +299,6 @@ module.exports = function registerShop(bot) {
           product.accountSource ? `👤 Account: ${product.accountSource}` : null,
           product.accountType ? `📌 Plan: ${product.accountType}` : null,
           product.warrantyNote ? `🛡 Warranty: ${product.warrantyNote}` : (product.warrantyDays > 0 ? `🛡 Warranty: ${product.warrantyDays} days` : null),
-          product.waitingTime ? `⏱ Waiting time: ${product.waitingTime}` : null,
           product.waitingTime ? `⏱ Waiting time: ${product.waitingTime}` : null,
           product.description ? `\\n📝 ${product.description}` : null,
         ],

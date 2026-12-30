@@ -231,6 +231,7 @@ function publicProduct(p: ProductDoc) {
     onSale,
     flashSaleEnd: onSale ? p.flashSaleEnd : null,
     inStock: p.stockCount === -1 || p.stockCount > 0,
+    stockCount: p.stockCount,
     imageUrl: safePublicImageUrl(p.imageUrl),
     description: p.description,
     accountSource: p.accountSource ?? "",

@@ -14,12 +14,12 @@ const outlineFreeConfigSchema = new mongoose.Schema(
     // Data cap for each free key in GB (null = unlimited)
     dataLimitGb: {
       type: Number,
-      default: 10,
+      default: 5,
     },
     // How many days the free key is valid (null = no expiry)
     durationDays: {
       type: Number,
-      default: 7,
+      default: 5,
     },
     // How many active free keys one user may hold at a time
     maxKeysPerUser: {
@@ -31,6 +31,11 @@ const outlineFreeConfigSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Multi-month purchase discounts (percent). Trial is once per user
+    // regardless of cooldown; cooldown is kept for legacy free keys.
+    discount3MonthsPct: { type: Number, default: 5, min: 0, max: 90 },
+    discount6MonthsPct: { type: Number, default: 10, min: 0, max: 90 },
+    discount12MonthsPct: { type: Number, default: 15, min: 0, max: 90 },
   },
   { timestamps: true, versionKey: false }
 );
