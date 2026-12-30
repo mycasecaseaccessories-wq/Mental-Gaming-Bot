@@ -148,7 +148,7 @@ module.exports = function registerStart(bot) {
             `\n🎮 *You were directed here for:*\n` +
             `📦 *${escapeMarkdown(product.name)}* — ${finalPrice.toLocaleString()} KS\n`;
         }
-      } catch {}
+      } catch (err) { console.warn('[start] ignored error:', err.message); }
     }
 
     // ── Premium Account share link: account_ACCOUNTID ────────────────────────
@@ -158,7 +158,7 @@ module.exports = function registerStart(bot) {
 
       try {
         directAccountProduct = await AccountProduct.findOne({ _id: accountProductId, isActive: true });
-      } catch {}
+      } catch (err) { console.warn('[start] ignored error:', err.message); }
     }
 
     // ── Free giveaway deep link: freebie ─────────────────────────────────────

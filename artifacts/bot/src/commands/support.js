@@ -353,7 +353,7 @@ module.exports = function registerSupport(bot) {
         `\n_If you need further help, use /support anytime._`,
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[support] ignored error:', err.message); }
   });
 
   // ── Admin action: assign ticket to self ────────────────────────────────────
@@ -382,7 +382,7 @@ module.exports = function registerSupport(bot) {
         `_We're working on your issue and will reply shortly._`,
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[support] ignored error:', err.message); }
   });
 
   // ── Admin action: archive ticket ───────────────────────────────────────────

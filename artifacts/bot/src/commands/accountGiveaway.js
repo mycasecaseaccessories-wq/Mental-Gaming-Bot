@@ -159,7 +159,7 @@ async function checkRequirements(ga, ctx) {
     try {
       const m = await ctx.telegram.getChatMember(channel.chatId, ctx.from.id);
       joined = ['member', 'administrator', 'creator'].includes(m?.status);
-    } catch {}
+    } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
     checks.push({
       ok: joined,
       label: `📣 "${esc(channel.title || 'channel')}" ကို join ထားရမယ်`,
@@ -183,13 +183,13 @@ async function channelJoinUrl(ctx, chatId) {
     const chat = await ctx.telegram.getChat(chatId);
     if (chat?.username) url = `https://t.me/${chat.username}`;
     else if (chat?.invite_link) url = chat.invite_link;
-  } catch {}
+  } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
   if (!url) {
     // Private channel with no existing link — generate one (bot must be
     // channel admin with "invite users" right)
     try {
       url = await ctx.telegram.exportChatInviteLink(chatId);
-    } catch {}
+    } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
   }
   if (url) joinUrlCache.set(key, { url, exp: Date.now() + 10 * 60 * 1000 });
   return url;
@@ -1485,7 +1485,7 @@ _(Channel အသစ်ထည့်ချင်ရင် /channels မှာ အ�
                 `📤 *ကြော်ငြာနေပါတယ်…*\n\n👥 စစ်ပြီး: ${processed} ယောက်\n✅ ရောက်: ${currentSent} ယောက်`,
                 { parse_mode: 'Markdown' }
               );
-            } catch {}
+            } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
           }
         },
       });
@@ -1503,6 +1503,6 @@ _(Channel အသစ်ထည့်ချင်ရင် /channels မှာ အ�
         `✅ *ကြေညာပြီးပါပြီ!*\n\n👥 User: ${sent} ယောက် ရောက် / ${failed} မအောင်မြင်\n📢 Channel: ${channelOk ? '✅ တင်ပြီး' : '— (announcement channel မသတ်မှတ်ရသေး)'}`,
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
   });
 };

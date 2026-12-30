@@ -506,7 +506,7 @@ module.exports = function registerApiManagement(bot) {
     await ctx.answerCbQuery();
     const product = await Product.findById(ctx.match[1]).catch(() => null);
     if (!product) return ctx.reply('❌ Product ရှာမတွေ့ပါ။');
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     await showAnnounceStyles(ctx, product);
   });
 
@@ -516,13 +516,13 @@ module.exports = function registerApiManagement(bot) {
 
   bot.action('ann_categories', requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery();
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnouncePicker(ctx);
   });
 
   bot.action(/^ann_category:(shop|account)$/, requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery();
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnounceCategory(ctx, ctx.match[1]);
   });
 
@@ -738,7 +738,7 @@ module.exports = function registerApiManagement(bot) {
     await ctx.answerCbQuery();
     const type = ctx.match[1];
     const page = Number(ctx.match[2]);
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnounceCategory(ctx, type, page);
   });
 
@@ -750,7 +750,7 @@ module.exports = function registerApiManagement(bot) {
     ctx.session.announceSelected = exists
       ? current.filter((x) => !(x.type === item.type && String(x.id) === item.id))
       : [...current, item];
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnounceCategory(ctx, item.type);
   });
 
@@ -762,14 +762,14 @@ module.exports = function registerApiManagement(bot) {
       : await AccountProduct.find({ isActive: true }).select('_id').lean();
     const current = Array.isArray(ctx.session.announceSelected) ? ctx.session.announceSelected.filter((x) => x.type !== type) : [];
     ctx.session.announceSelected = [...current, ...docs.map((d) => ({ type, id: String(d._id) }))];
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnounceCategory(ctx, type);
   });
 
   bot.action('ann_clear_selection', requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery('ရွေးထားတာတွေ ရှင်းပြီးပါပြီ');
     ctx.session.announceSelected = [];
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     return showAnnouncePicker(ctx);
   });
 
@@ -833,7 +833,7 @@ module.exports = function registerApiManagement(bot) {
     await ctx.answerCbQuery();
     const type = ctx.match[1];
     const id = ctx.match[2];
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
 
     if (type === 'account') {
       const accountProduct = await AccountProduct.findById(id).catch(() => null);
@@ -850,7 +850,7 @@ module.exports = function registerApiManagement(bot) {
     await ctx.answerCbQuery();
     const p = await AccountProduct.findById(ctx.match[1]).catch(() => null);
     if (!p || !p.isActive) return ctx.reply('❌ Account product ရှာမတွေ့ပါ (သို့) ပိတ်ထားပြီးပါပြီ။');
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     await showAnnounceStylesAccount(ctx, p);
   });
 
@@ -859,7 +859,7 @@ module.exports = function registerApiManagement(bot) {
     if (!p) return ctx.answerCbQuery('❌ Account product ရှာမတွေ့ပါ', { show_alert: true });
 
     await ctx.answerCbQuery('📤 ပို့နေပါပြီ...');
-    try { await ctx.editMessageText(`📤 *${mdEsc(p.serviceName)} — ${mdEsc(p.planLabel)}* ကြေညာချက် ပို့နေပါတယ်... ခဏစောင့်ပါ။`, { parse_mode: 'Markdown' }); } catch {}
+    try { await ctx.editMessageText(`📤 *${mdEsc(p.serviceName)} — ${mdEsc(p.planLabel)}* ကြေညာချက် ပို့နေပါတယ်... ခဏစောင့်ပါ။`, { parse_mode: 'Markdown' }); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
 
     const { channelOk, channelError, sent, blocked, failed } = await announceAccountProductEverywhere(p, ctx.telegram);
     await auditLog(ctx.from.id, 'ACCOUNT_PRODUCT_ANNOUNCED', p._id.toString(), 'System', { channelOk, sent, blocked, failed });
@@ -878,7 +878,7 @@ module.exports = function registerApiManagement(bot) {
     const campaign = await RefCampaign.getActive();
     if (!campaign) return ctx.answerCbQuery('ဖွင့်ထားတဲ့ Ref Campaign မရှိပါ', { show_alert: true });
     await ctx.answerCbQuery('📤 Campaign announce ပို့နေပါပြီ...');
-    try { await ctx.editMessageText('📤 Ref Campaign announcement ကို bot users နဲ့ channel ဆီ ပို့နေပါတယ်...'); } catch {}
+    try { await ctx.editMessageText('📤 Ref Campaign announcement ကို bot users နဲ့ channel ဆီ ပို့နေပါတယ်...'); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
     const result = await announceRefCampaignEverywhere(campaign, ctx.telegram, { destination: 'both' });
     await auditLog(ctx.from.id, 'REF_CAMPAIGN_ANNOUNCED', campaign._id.toString(), 'System', result);
     return ctx.reply(
@@ -892,7 +892,7 @@ module.exports = function registerApiManagement(bot) {
 
   bot.action('ann_cancel', requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery('ပယ်ဖျက်ပြီး');
-    try { await ctx.deleteMessage(); } catch {}
+    try { await ctx.deleteMessage(); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
   });
 
   bot.action(/^ann_send:(new|flash):(.+)$/, requireRole('MANAGER'), async (ctx) => {
@@ -904,7 +904,7 @@ module.exports = function registerApiManagement(bot) {
     }
 
     await ctx.answerCbQuery('📤 ပို့နေပါပြီ...');
-    try { await ctx.editMessageText(`📤 *${mdEsc(product.name)}* ကြေညာချက် ပို့နေပါတယ်... ခဏစောင့်ပါ။`, { parse_mode: 'Markdown' }); } catch {}
+    try { await ctx.editMessageText(`📤 *${mdEsc(product.name)}* ကြေညာချက် ပို့နေပါတယ်... ခဏစောင့်ပါ။`, { parse_mode: 'Markdown' }); } catch (err) { console.warn('[apiManagement] ignored error:', err.message); }
 
     const { channelOk, channelError, sent, blocked, failed } = await announceProductEverywhere(product, style, ctx.telegram);
     await auditLog(ctx.from.id, 'PRODUCT_ANNOUNCED', product._id.toString(), 'System', { style, channelOk, sent, blocked, failed });

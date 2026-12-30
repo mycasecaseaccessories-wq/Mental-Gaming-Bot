@@ -93,7 +93,7 @@ function antiSpam() {
               `🤖 *Auto Spam Warning Issued*\n\nUser: \`${userId}\`\nWarnings: ${result.user.warningsCount}/3`,
               { parse_mode: 'Markdown' }
             ).catch(() => {});
-          } catch {}
+          } catch (err) { console.warn('[antiSpam] ignored error:', err.message); }
         });
       }
 

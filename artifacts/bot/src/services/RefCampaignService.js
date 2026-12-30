@@ -73,7 +73,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
             `🎯 Campaign "${camp.title}"\n\n⚠️ ဒီ ref ကို campaign မှာ မတွက်ပေးနိုင်ပါ — ဖိတ်ခံရသူက အနည်းဆုံး ${camp.minRefereeTopup.toLocaleString()} KS ငွေဖြည့်ရပါမယ် (ဒီတစ်ကြိမ် ${topupAmount.toLocaleString()} KS ပဲ ဖြည့်ထားလို့ပါ)။\n\n_ပုံမှန် referral commission ကတော့ ရရှိပြီးသားပါ။_`
           );
         }
-      } catch {}
+      } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
       await auditLog(referrer.telegramId, 'REF_CAMPAIGN_TOPUP_REJECT', camp._id.toString(), 'System', {
         refereeId: referee ? referee.telegramId : null, topupAmount, minRequired: camp.minRefereeTopup,
       });
@@ -97,7 +97,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
               `🎯 Campaign "${camp.title}"\n\n⚠️ ဒီ ref ကို campaign မှာ မတွက်ပေးနိုင်ပါ — ဖိတ်ခံရသူရဲ့ Telegram account သက်တမ်းက အနည်းဆုံး ${camp.minRefereeAgeDays} ရက် ရှိရပါမယ် (ခန့်မှန်း ${ageDays} ရက်ပဲ ရှိသေးလို့ပါ)။\n\n_ပုံမှန် referral commission ကတော့ ရရှိပြီးသားပါ။_`
             );
           }
-        } catch {}
+        } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
         await auditLog(referrer.telegramId, 'REF_CAMPAIGN_AGE_REJECT', camp._id.toString(), 'System', {
           refereeId: referee.telegramId, estAgeDays: ageDays, minRequired: camp.minRefereeAgeDays,
         });
@@ -234,7 +234,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
                 config.bot.adminId,
                 `🎯 Campaign ဆု ပေးရန်! (⚠️ ဆု product မရှိတော့/ပိတ်ထား — coupon မထုတ်နိုင်)\n\nCampaign: ${camp.title}\nUser: ${referrer.username ? '@' + referrer.username : referrer.telegramId} (ID: ${referrer.telegramId})\nဆု: ${camp.rewardLabel}\n\n→ လက်ဖြင့် ပို့ပေးပါ။`
               );
-            } catch {}
+            } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
           }
         } else {
           // product — manual delivery: alert admin
@@ -243,7 +243,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
               config.bot.adminId,
               `🎯 Campaign ဆု ပေးရန်!\n\nCampaign: ${camp.title}\nUser: ${referrer.username ? '@' + referrer.username : referrer.telegramId} (ID: ${referrer.telegramId})\nဆု: ${camp.rewardLabel}\n\n→ လက်ဖြင့် ပို့ပေးပါ။`
             );
-          } catch {}
+          } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
         }
       } catch (deliverErr) {
         // Wallet credit failed — roll back both reservations, alert admin
@@ -258,7 +258,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
             config.bot.adminId,
             `⚠️ Campaign ဆုပေးရာမှာ error တက်လို့ ပြန်ရုပ်သိမ်းလိုက်ပါတယ်။\nUser: ${referrer.telegramId}\nError: ${deliverErr.message}`
           );
-        } catch {}
+        } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
         break;
       }
 
@@ -278,7 +278,7 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
               config.bot.adminId,
               `🏁 Campaign "${camp.title}" — ဆု ${updatedCamp.totalRewardLimit} ခု ပြည့်သွားလို့ အလိုအလျောက် ပိတ်လိုက်ပါပြီ။`
             );
-          } catch {}
+          } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
         }
         break;
       }
@@ -319,7 +319,7 @@ async function notifyUser(telegram, referrer, camp, entry, granted, coupons = []
         `🎯 Campaign တိုးတက်မှု!\n\n"${camp.title}"\n📊 ${entry?.countedRefs || 0}/${camp.requiredRefs} — နောက် ${remain} ယောက်ပဲ လိုပါတော့တယ်!\n🏆 ဆု: ${rewardText(camp)}`
       );
     }
-  } catch {}
+  } catch (err) { console.warn('[RefCampaignService] ignored error:', err.message); }
 }
 
 async function onReferralCompleted(referrer, telegram, referee = null, topupAmount = 0) {

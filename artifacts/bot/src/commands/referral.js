@@ -799,7 +799,7 @@ module.exports = function registerReferral(bot) {
             : `📝 *Account Adjustment*\n\n*${amount.toLocaleString()} KS* has been adjusted from your referral earnings.\n_${note}_`,
           { parse_mode: 'Markdown' }
         );
-      } catch {}
+      } catch (err) { console.warn('[referral] ignored error:', err.message); }
     } catch (err) {
       await ctx.reply(`❌ ${err.message}`);
     }

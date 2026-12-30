@@ -73,7 +73,7 @@ function categoryName(product) {
 function formatNewProductAnnouncement(product) {
   const priceStr    = `${Number(product.finalPrice || 0).toLocaleString()} KS`;
   const categoryLine = `📂 Category: *${mdEsc(categoryName(product))}*\n🌍 Region: ${mdEsc(product.region || 'Global')}`;
-  const typeLine    = product.deliveryMode === 'auto'
+  const typeLine    = String(product.deliveryMode || '').toLowerCase() === 'auto'
     ? '⚡ Instant delivery'
     : product.productType === 'DigitalCode' ? '⚡ Digital delivery' : '🧑‍💻 Manual delivery';
   const refundLine   = product.refundPolicy === 'none'
@@ -632,7 +632,7 @@ async function sendStockAlert(product, telegram) {
       `_Restock soon or pause the listing._`,
       { parse_mode: 'Markdown' }
     );
-  } catch {}
+  } catch (err) { console.warn('[BroadcastService] ignored error:', err.message); }
 }
 
 /**
@@ -675,6 +675,7 @@ module.exports = {
   announceProductEverywhere,
   announceProductsEverywhere,
   formatGroupedProductAnnouncement,
+  formatNewProductAnnouncement,
   formatCompactCategoryAnnouncement,
   groupedProductKeyboard,
   announceAccountProductEverywhere,

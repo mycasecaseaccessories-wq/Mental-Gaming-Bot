@@ -121,7 +121,7 @@ rewardScene.on('text', async (ctx) => {
 // ── Cancel ──────────────────────────────────────────────────────────────────────
 rewardScene.action('reward_cancel', async (ctx) => {
   await ctx.answerCbQuery('Cancelled');
-  try { await ctx.editMessageText('❌ Redemption cancelled.'); } catch {}
+  try { await ctx.editMessageText('❌ Redemption cancelled.'); } catch (err) { console.warn('[rewardScene] ignored error:', err.message); }
   ctx.session.rewardSession = null;
   await ctx.reply('🏠 Returned to main menu.', mainMenuKeyboard(ctx));
   return ctx.scene.leave();
