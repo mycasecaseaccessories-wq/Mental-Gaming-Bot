@@ -241,7 +241,7 @@ module.exports = function registerTopup(bot) {
             `_Please contact /support if you believe this is a mistake._`,
             { parse_mode: 'Markdown' }
           );
-        } catch {}
+        } catch (err) { console.warn('[topup] ignored error:', err.message); }
       } catch (err) {
         await ctx.telegram.editMessageText(ref.chatId, ref.messageId, undefined, `❌ ${err.message}`);
       }

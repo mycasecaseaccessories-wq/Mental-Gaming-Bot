@@ -46,7 +46,7 @@ async function checkStockWarning(product, telegram) {
           `_Add more codes with /addcodes_`,
           { parse_mode: 'Markdown' }
         );
-      } catch {}
+      } catch (err) { console.warn('[OrderService] ignored error:', err.message); }
     }
     if (available === 0) return false;
   } else {
@@ -59,7 +59,7 @@ async function checkStockWarning(product, telegram) {
           `📉 Units Left: *${product.stockCount}*`,
           { parse_mode: 'Markdown' }
         );
-      } catch {}
+      } catch (err) { console.warn('[OrderService] ignored error:', err.message); }
     }
   }
   return true;

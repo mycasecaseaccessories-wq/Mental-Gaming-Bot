@@ -36,7 +36,7 @@ const ADMIN_ID = () => config.bot.adminId;
 async function safeSend(telegram, text) {
   try {
     await telegram.sendMessage(ADMIN_ID(), text, { parse_mode: 'Markdown' });
-  } catch {}
+  } catch (err) { console.warn('[CronService] ignored error:', err.message); }
 }
 
 function getCutoffDate() {

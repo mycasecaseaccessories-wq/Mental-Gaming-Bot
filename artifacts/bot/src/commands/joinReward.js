@@ -105,7 +105,7 @@ module.exports = function registerJoinReward(bot) {
     await ctx.answerCbQuery(`🎉 ${r.mcReward} MC ရပါပြီ!`, { show_alert: true });
     try {
       await ctx.reply(`🎉 *${esc(r.title)}* ဝင်တဲ့အတွက် *${r.mcReward} MC* ရပါပြီ! 🪙\n\n💰 /wallet မှာ စစ်နိုင်ပါတယ်။`, { parse_mode: 'Markdown' });
-    } catch {}
+    } catch (err) { console.warn('[joinReward] ignored error:', err.message); }
   });
 
   // ══ ADMIN (Owner) ══════════════════════════════════════════════════════════

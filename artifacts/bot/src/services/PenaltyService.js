@@ -87,7 +87,7 @@ async function issueWarning(targetId, adminId, reason, telegram = null) {
     try {
       const restrictionText = buildRestrictionText(cfg, expiresAt, reason, level, coinPenalty);
       await telegram.sendMessage(user.telegramId, restrictionText, { parse_mode: 'Markdown' });
-    } catch {}
+    } catch (err) { console.warn('[PenaltyService] ignored error:', err.message); }
 
     if (autoBanned) {
       try {
@@ -98,7 +98,7 @@ async function issueWarning(targetId, adminId, reason, telegram = null) {
           `Last reason: ${reason}`,
           { parse_mode: 'Markdown' }
         );
-      } catch {}
+      } catch (err) { console.warn('[PenaltyService] ignored error:', err.message); }
     }
   }
 

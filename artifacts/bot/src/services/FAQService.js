@@ -166,7 +166,7 @@ async function seedDefaultFAQs() {
     try {
       const faqId = await FAQ.generateId();
       await FAQ.create({ faqId, ...faq });
-    } catch {}
+    } catch (err) { console.warn('[FAQService] ignored error:', err.message); }
   }
   console.log('[FAQService] ✅ Default FAQs seeded');
 }

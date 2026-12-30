@@ -76,7 +76,7 @@ async function giveCashback(order, telegram) {
         `💸 *Cashback ရပါပြီ!*\n\nOrder ပြီးမြောက်လို့ *${mc.toLocaleString()} MC* (${pct}%) ပြန်အမ်းပေးလိုက်ပါပြီ 🎉`,
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[PromoPerksService] ignored error:', err.message); }
   }
   return mc;
 }
@@ -280,7 +280,7 @@ async function awardMonthlyPrizes(telegram) {
       `🏆 *Monthly Leaderboard Prizes Awarded*\n\n${lines.join('\n')}`,
       { parse_mode: 'Markdown' }
     );
-  } catch {}
+  } catch (err) { console.warn('[PromoPerksService] ignored error:', err.message); }
   await auditLog(0, 'LEADERBOARD_PRIZES_AWARDED', 'monthly', 'System', { awarded });
   return { awarded };
 }

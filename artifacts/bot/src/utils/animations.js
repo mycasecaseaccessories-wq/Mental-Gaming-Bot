@@ -41,7 +41,7 @@ async function resolveMessage(ctx, ref, text, opts = {}) {
 async function deleteRef(ctx, ref) {
   try {
     await ctx.telegram.deleteMessage(ref.chatId, ref.messageId);
-  } catch {}
+  } catch (err) { console.warn('[animations] ignored error:', err.message); }
 }
 
 /**

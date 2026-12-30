@@ -123,7 +123,7 @@ No extra text.`;
         ['positive', 'neutral', 'negative'].includes(l?.toLowerCase()) ? l.toLowerCase() : 'neutral'
       );
     }
-  } catch {}
+  } catch (err) { console.warn('[SentimentService] ignored error:', err.message); }
 
   // Fallback: classify individually
   return reviews.map((r) => {

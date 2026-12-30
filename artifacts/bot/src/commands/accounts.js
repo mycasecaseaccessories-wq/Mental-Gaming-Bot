@@ -537,7 +537,7 @@ module.exports = function registerAccounts(bot) {
             config.bot.adminId,
             `🚨 Account NOT released after failed debit!\nUser: ${ctx.from.id}\nCred: ${cred._id}\n→ ဒီ credential ကို လက်ဖြင့် 'available' ပြန်ပြောင်းပေးပါ။`
           );
-        } catch {}
+        } catch (err) { console.warn('[accounts] ignored error:', err.message); }
       }
       return ctx.answerCbQuery('❌ လက်ကျန်ငွေ မလုံလောက်ပါ', { show_alert: true });
     }
@@ -595,7 +595,7 @@ module.exports = function registerAccounts(bot) {
             config.bot.adminId,
             `🚨 Account delivery message FAILED!\nUser: ${ctx.from.id}\nCred: ${cred._id}\n→ ဝယ်သူက /myaccounts နဲ့ ကြည့်လို့ရပါသေးတယ်။`
           );
-        } catch {}
+        } catch (err) { console.warn('[accounts] ignored error:', err.message); }
       }
     }
 
@@ -680,7 +680,7 @@ module.exports = function registerAccounts(bot) {
             config.bot.adminId,
             `🚨 Account slots NOT released after failed debit!\nUser: ${ctx.from.id}\nCred: ${cred._id}\nQty: ${qty}\n→ usedSlots ကို လက်ဖြင့် ပြန်ချိန်ပေးပါ။`
           );
-        } catch {}
+        } catch (err) { console.warn('[accounts] ignored error:', err.message); }
       }
       return ctx.answerCbQuery('❌ လက်ကျန်ငွေ မလုံလောက်ပါ', { show_alert: true });
     }
@@ -698,7 +698,7 @@ module.exports = function registerAccounts(bot) {
             config.bot.adminId,
             `🚨 Premium Account REFUND FAILED!\nUser: ${ctx.from.id}\nAmount: ${total} KS\nReason: ${reason}\nError: ${err.message}\n→ လက်ဖြင့် ပြန်အမ်းပေးပါ။`
           );
-        } catch {}
+        } catch (err) { console.warn('[accounts] ignored error:', err.message); }
       }
     };
 
@@ -794,7 +794,7 @@ module.exports = function registerAccounts(bot) {
             config.bot.adminId,
             `🚨 Account delivery message FAILED!\nUser: ${ctx.from.id}\nSlot: ${slot?._id}\n→ ဝယ်သူက /myaccounts နဲ့ ကြည့်လို့ရပါသေးတယ်။`
           );
-        } catch {}
+        } catch (err) { console.warn('[accounts] ignored error:', err.message); }
       }
     }
 

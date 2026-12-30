@@ -146,7 +146,7 @@ async function processPaymentCompleted(event, telegram) {
           `_Approved automatically via payment gateway._`,
         { parse_mode: 'Markdown' },
       );
-    } catch {}
+    } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
 
     // Keep the public activity feed outside the business operation. A failed
     // post must never turn a successful wallet credit into a webhook retry.
@@ -207,7 +207,7 @@ async function processPaymentRefunded(event, telegram) {
       if (user?.telegramId) {
         await telegram.sendMessage(user.telegramId, `↩️ Payment refund/chargeback recorded.\n\nReference: ${externalRef}\nReferral rewards linked to this top-up were reversed where applicable.`, { parse_mode: 'Markdown' });
       }
-    } catch {}
+    } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
   return { alreadyProcessed: !reversal, reversalTxId: reversal?.reversalTxId || null };
 }
@@ -235,7 +235,7 @@ async function processPaymentFailed(event, telegram) {
           `_If you believe this is an error, contact /support with your receipt._`,
         { parse_mode: 'Markdown' },
       );
-    } catch {}
+    } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
 
   return {};
@@ -285,7 +285,7 @@ async function processTopupDelivered(event, telegram) {
           `_Auto-delivered via API — Thank you! 🎮_`,
         { parse_mode: 'Markdown' },
       );
-    } catch {}
+    } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
 
   return { orderId: order._id };
@@ -327,7 +327,7 @@ async function processTopupFailed(event, telegram) {
           `Contact /support if you need help.`,
         { parse_mode: 'Markdown' },
       );
-    } catch {}
+    } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
 
   return { orderId: order._id };

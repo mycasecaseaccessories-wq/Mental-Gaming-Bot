@@ -367,7 +367,7 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
           : `_Share your link to earn more! /referral_`),
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[ReferralService] ignored error:', err.message); }
 
     // Welcome message for referee on first top-up
     if (isFirstTopup && welcomeCoins > 0) {
@@ -381,7 +381,7 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
           `_Enjoy shopping at Mental Gaming Store! 🎮_`,
           { parse_mode: 'Markdown' }
         );
-      } catch {}
+      } catch (err) { console.warn('[ReferralService] ignored error:', err.message); }
     }
   }
 

@@ -267,7 +267,7 @@ function registerFraudActions(bot) {
         `If you believe this is a mistake, please contact support.`,
         { parse_mode: 'Markdown' }
       );
-    } catch {}
+    } catch (err) { console.warn('[FraudDetector] ignored error:', err.message); }
   });
 
   // Release a frozen referral after manual review.

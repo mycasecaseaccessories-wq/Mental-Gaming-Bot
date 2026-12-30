@@ -88,3 +88,12 @@ test('compact category announcement lists at most five products and omits descri
   assert.doesNotMatch(message, /Long description/);
   assert.ok(message.length < 1000);
 });
+
+test('new product announcement shows Instant delivery for Auto deliveryMode', () => {
+  const { formatNewProductAnnouncement } = require('../src/services/BroadcastService');
+  const message = formatNewProductAnnouncement({
+    name: 'Test Product', finalPrice: 1000, category: 'PUBG UC',
+    deliveryMode: 'Auto', refundPolicy: 'full', stockCount: 3,
+  });
+  assert.match(message, /Instant delivery/);
+});
