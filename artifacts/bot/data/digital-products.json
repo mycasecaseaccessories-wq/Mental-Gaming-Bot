@@ -1,0 +1,752 @@
+{
+  "catalog": "Digital Products",
+  "products": [
+    {
+      "serviceName": "Alight Motion",
+      "planLabel": "1 Year — Own Mail",
+      "price": 10000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Year",
+      "accountType": null,
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "CapCut",
+      "planLabel": "Pro 1 Month — No Credits",
+      "price": 15000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": null,
+      "warrantyNote": "25 days"
+    },
+    {
+      "serviceName": "CapCut",
+      "planLabel": "Pro 1 Month — 1600 Credits",
+      "price": 25000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "1600 credits",
+      "warrantyNote": "25 days"
+    },
+    {
+      "serviceName": "CapCut",
+      "planLabel": "Individual 6 Months",
+      "price": 85000,
+      "accountSource": "Individual",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": "3 months"
+    },
+    {
+      "serviceName": "CapCut",
+      "planLabel": "Individual 7 Months",
+      "price": 90000,
+      "accountSource": "Individual",
+      "planDuration": "7 Months",
+      "accountType": null,
+      "warrantyNote": "5 months"
+    },
+    {
+      "serviceName": "CapCut",
+      "planLabel": "Individual 1 Year",
+      "price": 150000,
+      "accountSource": "Individual",
+      "planDuration": "1 Year",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Express VPN",
+      "planLabel": "1 Month — 1 Device",
+      "price": 6500,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "1 device",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Express VPN",
+      "planLabel": "1 Month — 2 Devices",
+      "price": 13000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "2 devices",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "PicsArt",
+      "planLabel": "6 Months — Redeem Link",
+      "price": 35000,
+      "accountSource": "Redeem link",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "PicsArt",
+      "planLabel": "7 Months",
+      "price": 80000,
+      "accountSource": "",
+      "planDuration": "7 Months",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "New Account — 3 Months",
+      "price": 30000,
+      "accountSource": "New account",
+      "planDuration": "3 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "New Account — 6 Months",
+      "price": 60000,
+      "accountSource": "New account",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "New Account — 12 Months",
+      "price": 120000,
+      "accountSource": "New account",
+      "planDuration": "12 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "Renewal — 3 Months",
+      "price": 30000,
+      "accountSource": "Renewal account",
+      "planDuration": "3 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "Renewal — 6 Months",
+      "price": 60000,
+      "accountSource": "Renewal account",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "Spotify Family Plan",
+      "planLabel": "Renewal — 12 Months",
+      "price": 120000,
+      "accountSource": "Renewal account",
+      "planDuration": "12 Months",
+      "accountType": null,
+      "warrantyNote": "Full-days warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Plus 1 Month — 30 Days Warranty",
+      "price": 120000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": "30 days full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Plus 1 Month — 10 Days Warranty",
+      "price": 65000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": "10 days"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Plus 1 Month — 25 Days Warranty",
+      "price": 95000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": "25 days"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Go 1 Month — 30 Days Warranty",
+      "price": 40000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "Go",
+      "warrantyNote": "30 days full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Go 1 Month — Own Mail Official",
+      "price": 45000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Go",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Plus 1 Month — Own Mail Official",
+      "price": 150000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Pro 1 Month — 100",
+      "price": 850000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Pro 100",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Pro 1 Month — 200",
+      "price": 1800000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Pro 200",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "ChatGPT",
+      "planLabel": "Pro 1 Month — 500",
+      "price": 4300000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Pro 500",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Canva",
+      "planLabel": "Education Plan 3 Years — Own Mail",
+      "price": 10000,
+      "accountSource": "Own mail",
+      "planDuration": "3 Years",
+      "accountType": "Education plan (not Pro)",
+      "warrantyNote": "1 year"
+    },
+    {
+      "serviceName": "Canva",
+      "planLabel": "Education Panel — Up to 500 Members",
+      "price": 50000,
+      "accountSource": "Panel",
+      "planDuration": "Not specified",
+      "accountType": "Education plan (not Pro); up to 500 invited members",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Scribd",
+      "planLabel": "1 Month",
+      "price": 10000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": null,
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Coursera",
+      "planLabel": "Plus Plan 12 Months — Ready-made Account",
+      "price": 25000,
+      "accountSource": "Ready-made account",
+      "planDuration": "12 Months",
+      "accountType": "Plus",
+      "warrantyNote": "1 month"
+    },
+    {
+      "serviceName": "EdX",
+      "planLabel": "Plus Plan 12 Months — Ready-made Account",
+      "price": 18000,
+      "accountSource": "Ready-made account",
+      "planDuration": "12 Months",
+      "accountType": "Plus",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Udemy",
+      "planLabel": "Personal Plan 1 Month",
+      "price": 15000,
+      "accountSource": "",
+      "planDuration": "1 Month",
+      "accountType": "Personal Plan",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Eleven Reader",
+      "planLabel": "Ultra Plan 12 Months",
+      "price": 25000,
+      "accountSource": "",
+      "planDuration": "12 Months",
+      "accountType": "Ultra",
+      "warrantyNote": "1 month"
+    },
+    {
+      "serviceName": "Prime Video",
+      "planLabel": "6 Months",
+      "price": 15000,
+      "accountSource": "",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Figma",
+      "planLabel": "Pro Edu 2 Years",
+      "price": 40000,
+      "accountSource": "",
+      "planDuration": "2 Years",
+      "accountType": "Pro Edu",
+      "warrantyNote": "3 months"
+    },
+    {
+      "serviceName": "Perplexity",
+      "planLabel": "Pro 1 Month — Own Mail",
+      "price": 120000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Pro",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Duolingo",
+      "planLabel": "12 Months — Link",
+      "price": 10000,
+      "accountSource": "Link",
+      "planDuration": "12 Months",
+      "accountType": null,
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Pro Account 3 Months",
+      "price": 30000,
+      "accountSource": "Account",
+      "planDuration": "3 Months",
+      "accountType": "Pro",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Plus Account 12 Months",
+      "price": 35000,
+      "accountSource": "Account",
+      "planDuration": "12 Months",
+      "accountType": "Plus",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Pro Account 12 Months",
+      "price": 45000,
+      "accountSource": "Account",
+      "planDuration": "12 Months",
+      "accountType": "Pro",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Plus 6 Months — 400 GB Cloud Storage",
+      "price": 40000,
+      "accountSource": "Account",
+      "planDuration": "6 Months",
+      "accountType": "Plus; 400 GB cloud storage",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Pro Account 3 Months — No Warranty",
+      "price": 30000,
+      "accountSource": "Account",
+      "planDuration": "3 Months",
+      "accountType": "Pro",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Pro 1 Month — Own Mail Official",
+      "price": 135000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Pro",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Gemini",
+      "planLabel": "Ultra 1 Month — Own Mail Official",
+      "price": 620000,
+      "accountSource": "Own mail — Official",
+      "planDuration": "1 Month",
+      "accountType": "Ultra",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Cursor",
+      "planLabel": "Plus 1 Month — Own Mail",
+      "price": 60000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Cursor",
+      "planLabel": "Premium 1 Month — Own Mail",
+      "price": 200000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Premium",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Cursor",
+      "planLabel": "Super 1 Month — Own Mail",
+      "price": 650000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Super",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Claude",
+      "planLabel": "Pro 1 Month — Own Mail",
+      "price": 150000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Pro",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Claude",
+      "planLabel": "Max 1 Month — Own Mail",
+      "price": 680000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Max",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Claude",
+      "planLabel": "AI KYC Service — Own Mail",
+      "price": 400000,
+      "accountSource": "Own mail",
+      "planDuration": "Not specified",
+      "accountType": "KYC service",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Claude",
+      "planLabel": "Pro Ready-made Account — KYC Verified",
+      "price": 300000,
+      "accountSource": "Ready-made account",
+      "planDuration": "Not specified",
+      "accountType": "Pro; KYC verified",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Grok AI",
+      "planLabel": "Plus 1 Month — Own Mail",
+      "price": 60000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Plus",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Grok AI",
+      "planLabel": "Premium 1 Month — Own Mail",
+      "price": 200000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Premium",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Grok AI",
+      "planLabel": "Super 1 Month — Own Mail",
+      "price": 650000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Super",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Grok AI",
+      "planLabel": "Ultra 1 Month — Own Mail",
+      "price": 1300000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Ultra",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Heygen",
+      "planLabel": "Creator Plan 1 Month — Own Mail",
+      "price": 200000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Creator",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Heygen",
+      "planLabel": "Pro Plan 1000 Credits 1 Month — Own Mail",
+      "price": 350000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Pro; 1000 credits",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "JetBrains Edu Pack",
+      "planLabel": "1 Year",
+      "price": 50000,
+      "accountSource": "",
+      "planDuration": "1 Year",
+      "accountType": "Education Pack",
+      "warrantyNote": "3 months"
+    },
+    {
+      "serviceName": "Kling AI",
+      "planLabel": "Standard 1 Month — Own Mail",
+      "price": 55000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Standard",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Kling AI",
+      "planLabel": "Pro 1 Month — Own Mail",
+      "price": 175000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Pro",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Kling AI",
+      "planLabel": "Premier 8K 1 Month — Own Mail",
+      "price": 400000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Premier 8K",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Manus AI",
+      "planLabel": "1 Month — 4000 Credits — Own Mail",
+      "price": 130000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "4000 credits",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Manus AI",
+      "planLabel": "1 Month — 8000 Credits — Own Mail",
+      "price": 255000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "8000 credits",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Manus AI",
+      "planLabel": "1 Month — 12000 Credits — Own Mail",
+      "price": 380000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "12000 credits",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Manus AI",
+      "planLabel": "1 Month — 20000 Credits — Own Mail",
+      "price": 630000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "20000 credits",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Microsoft Office",
+      "planLabel": "Microsoft 365 Family 1 Year — Email Invitation",
+      "price": 80000,
+      "accountSource": "Email invitation",
+      "planDuration": "1 Year",
+      "accountType": "Microsoft 365 Family",
+      "warrantyNote": "8 months"
+    },
+    {
+      "serviceName": "Microsoft Office",
+      "planLabel": "Office 365 Plus 1 Year",
+      "price": 15000,
+      "accountSource": "",
+      "planDuration": "1 Year",
+      "accountType": "Microsoft Office 365 Plus",
+      "warrantyNote": "1 month"
+    },
+    {
+      "serviceName": "Muse AI",
+      "planLabel": "Ready-made Account",
+      "price": 7000,
+      "accountSource": "Ready-made account",
+      "planDuration": "Not specified",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Muse AI",
+      "planLabel": "Own Mail Account",
+      "price": 10000,
+      "accountSource": "Own mail",
+      "planDuration": "Not specified",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Muse AI",
+      "planLabel": "Token 30B — Invitation Code Required",
+      "price": 1000,
+      "accountSource": "Invitation code required",
+      "planDuration": "Not specified",
+      "accountType": "30B token",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Muse AI",
+      "planLabel": "Token 30B — Ready-made Account",
+      "price": 35000,
+      "accountSource": "Ready-made account",
+      "planDuration": "Not specified",
+      "accountType": "30B token",
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Notion",
+      "planLabel": "Business 3 Months",
+      "price": 15000,
+      "accountSource": "",
+      "planDuration": "3 Months",
+      "accountType": "Business",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Notion",
+      "planLabel": "Business 3 Months — Own Mail",
+      "price": 40000,
+      "accountSource": "Own mail",
+      "planDuration": "3 Months",
+      "accountType": "Business",
+      "warrantyNote": "2 months"
+    },
+    {
+      "serviceName": "PDF Tools",
+      "planLabel": "iLovePDF Premium 1 Year",
+      "price": 11000,
+      "accountSource": "",
+      "planDuration": "1 Year",
+      "accountType": "Premium",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "PDF Tools",
+      "planLabel": "PDF2Go Premium 1 Year",
+      "price": 12000,
+      "accountSource": "",
+      "planDuration": "1 Year",
+      "accountType": "Premium",
+      "warrantyNote": "1 month"
+    },
+    {
+      "serviceName": "Replit",
+      "planLabel": "Core 1 Year — Official Coupon",
+      "price": 200000,
+      "accountSource": "Official coupon",
+      "planDuration": "1 Year",
+      "accountType": "Core",
+      "warrantyNote": "No warranty"
+    },
+    {
+      "serviceName": "Suno AI",
+      "planLabel": "Pro 1 Month — Own Mail",
+      "price": 70000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Pro",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Suno AI",
+      "planLabel": "Premier 1 Month — Own Mail",
+      "price": 200000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Premier",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Suno AI",
+      "planLabel": "Platinum 1 Month — Own Mail",
+      "price": 800000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Month",
+      "accountType": "Platinum",
+      "warrantyNote": "Full warranty"
+    },
+    {
+      "serviceName": "Telegram Premium",
+      "planLabel": "3 Months",
+      "price": 75000,
+      "accountSource": "",
+      "planDuration": "3 Months",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Telegram Premium",
+      "planLabel": "6 Months",
+      "price": 120000,
+      "accountSource": "",
+      "planDuration": "6 Months",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Telegram Premium",
+      "planLabel": "12 Months",
+      "price": 200000,
+      "accountSource": "",
+      "planDuration": "12 Months",
+      "accountType": null,
+      "warrantyNote": ""
+    },
+    {
+      "serviceName": "Wisprflow.ai",
+      "planLabel": "1 Year — Own Mail",
+      "price": 20000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Year",
+      "accountType": null,
+      "warrantyNote": "1 month"
+    },
+    {
+      "serviceName": "Adobe Creative Cloud Pro",
+      "planLabel": "1 Year — Own Mail",
+      "price": 450000,
+      "accountSource": "Own mail",
+      "planDuration": "1 Year",
+      "accountType": "Creative Cloud Pro",
+      "warrantyNote": "10 months"
+    }
+  ]
+}

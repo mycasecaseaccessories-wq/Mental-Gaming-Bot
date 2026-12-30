@@ -87,6 +87,12 @@ interface ProductAdminDoc {
   description?: string;
   catalogId?: ObjectId | null;
   sortOrder?: number;
+  accountSource?: string;
+  planDuration?: string;
+  accountType?: string;
+  warrantyDays?: number;
+  warrantyNote?: string;
+  waitingTime?: string;
 }
 
 // ── Admin auth middleware ─────────────────────────────────────────────────────
@@ -263,17 +269,25 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
       return;
     }
 
+    const terminal = ["Cancelled", "Refunded"];
+    if (terminal.includes(order.status) && status !== order.status) {
+      res.status(409).json({ error: "A cancelled or refunded order cannot be reopened" });
+      return;
+    }
     const historyEntry = { status, at: new Date(), byAdminId: req.tgUser!.id, note: note ?? "" };
-    await orders.updateOne(
-      { _id: order._id },
+    const changed = await orders.updateOne(
+      { _id: order._id, status: order.status },
       { $set: { status }, $push: { statusHistory: historyEntry } as never },
     );
+    if (changed.modifiedCount !== 1) {
+      res.status(409).json({ error: "Order was updated by another admin; refresh and retry" });
+      return;
+    }
 
     // Restore stock when an order first transitions to a terminal state, to
     // match the bot's OrderService.cancelAndRefund (mini-app data parity). The
     // `!terminal.includes(order.status)` guard prevents double-restoring if an
     // admin re-applies Cancelled/Refunded.
-    const terminal = ["Cancelled", "Refunded"];
     if (terminal.includes(status) && !terminal.includes(order.status)) {
       const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number };
       if (oExt.productId) {
@@ -337,6 +351,9 @@ async function listAdminProducts(req: Request, res: Response): Promise<void> {
         stockCount: p.stockCount, isActive: p.isActive, status: p.status ?? (p.isActive ? "active" : "hidden"),
         imageUrl: p.imageUrl ?? null, description: p.description ?? "", sortOrder: p.sortOrder ?? 0,
         catalogId: p.catalogId?.toString() ?? null,
+        accountSource: p.accountSource ?? "", planDuration: p.planDuration ?? "",
+        accountType: p.accountType ?? "", warrantyDays: p.warrantyDays ?? 0,
+        warrantyNote: p.warrantyNote ?? "", waitingTime: p.waitingTime ?? "",
       })),
       total, page, pages: Math.max(1, Math.ceil(total / limit)),
     });
@@ -418,6 +435,12 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
       imageUrl: imageUrl || null,
       catalogId,
       description, sortOrder,
+      accountSource: String(body["accountSource"] ?? "").trim().slice(0, 160),
+      planDuration: String(body["planDuration"] ?? "").trim().slice(0, 100),
+      accountType: String(body["accountType"] ?? "").trim().slice(0, 160),
+      warrantyDays: Math.max(0, Math.min(3650, Number(body["warrantyDays"] ?? 0))),
+      warrantyNote: String(body["warrantyNote"] ?? "").trim().slice(0, 200),
+      waitingTime: String(body["waitingTime"] ?? "").trim().slice(0, 100),
     } satisfies Omit<ProductAdminDoc, "_id">;
     const products = await getCollection<ProductAdminDoc>("products");
     const result = await products.insertOne(doc as ProductAdminDoc);
@@ -484,6 +507,19 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     if (body["isActive"] !== undefined) {
       if (typeof body["isActive"] !== "boolean") { res.status(400).json({ error: "Invalid active state" }); return; }
       update.isActive = body["isActive"];
+    }
+    for (const key of ["accountSource", "planDuration", "accountType", "warrantyNote", "waitingTime"]) {
+      if (body[key] === undefined) continue;
+      const max = key === "planDuration" || key === "waitingTime" ? 100 : 200;
+      if (typeof body[key] !== "string" || String(body[key]).length > max) {
+        res.status(400).json({ error: `Invalid ${key}` }); return;
+      }
+      update[key] = String(body[key]).trim();
+    }
+    if (body["warrantyDays"] !== undefined) {
+      const days = Number(body["warrantyDays"]);
+      if (!Number.isInteger(days) || days < 0 || days > 3650) { res.status(400).json({ error: "Invalid warrantyDays" }); return; }
+      update.warrantyDays = days;
     }
     if (!Object.keys(update).length) { res.status(400).json({ error: "No fields to update" }); return; }
     if (update.status === "hidden") update.isActive = false;
@@ -578,14 +614,6 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
       return;
     }
 
-    const originalTxId = tx.txId;
-    const dupKey = `${originalTxId}_approved`;
-    const dup = await txs.findOne({ txId: dupKey });
-    if (dup) {
-      res.status(409).json({ error: "Already approved" });
-      return;
-    }
-
     const user = await users.findOne({ _id: tx.userId });
     if (!user) {
       res.status(404).json({ error: "User not found" });
@@ -595,39 +623,35 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
     const amountKS = tx.amount;
     const rate = COIN_BONUS_RATE[user.membershipTier] ?? COIN_BONUS_RATE["Silver"]!;
     const bonusCoins = Math.floor(amountKS * rate);
-    const newBalance = user.balanceKS + amountKS;
-    const newCoin = user.balanceCoin + bonusCoins;
-    const newTotalDeposited = (user.totalDeposited ?? 0) + amountKS;
-    const newTier = calcTier(newTotalDeposited);
+    const dupKey = `${tx.txId ?? tx._id.toString()}_approved`;
 
-    await txs.updateOne(
-      { _id: tx._id },
+    // Claim the pending ledger row exactly once before changing the wallet.
+    // Concurrent approvals can no longer both credit the same top-up.
+    const claimed = await txs.updateOne(
+      { _id: tx._id, type: "Topup", status: "Pending" },
       {
         $set: {
           status: "Completed",
           processedBy: adminTid,
-          balanceAfter: newBalance,
           note: "Approved by admin (Mini App)",
           txId: dupKey,
         },
       },
     );
+    if (claimed.modifiedCount !== 1) {
+      res.status(409).json({ error: "Already approved or no longer pending" });
+      return;
+    }
 
+    // Use atomic increments so simultaneous deposits cannot overwrite each
+    // other's balance changes with stale values read above.
     await users.updateOne(
       { _id: user._id },
-      {
-        $set: {
-          balanceKS: newBalance,
-          balanceCoin: newCoin,
-          totalDeposited: newTotalDeposited,
-          membershipTier: newTier,
-        },
-      },
+      { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
     );
-
-    // The pending document is the top-up ledger entry. Do not insert a second
-    // completed Topup here: that made wallet history and analytics count one
-    // approval twice (the bot follows the same single-ledger convention).
+    const updatedUser = await users.findOne({ _id: user._id });
+    const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
+    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
 
     res.json({ ok: true, amountKS, bonusCoins, newTier });
   } catch (err) {

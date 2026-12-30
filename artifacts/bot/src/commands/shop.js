@@ -221,6 +221,15 @@ Nav.registerDynamic({
 });
 
 module.exports = function registerShop(bot) {
+  // Compact announcement category button → open the full category inside the bot.
+  // This reuses the existing shop/catalog renderer, so stock, product details,
+  // pagination/navigation and checkout remain on the established path.
+  bot.action(/^announce_cat:([a-f0-9]{24})$/i, async (ctx) => {
+    await ctx.answerCbQuery();
+    Nav.clearHistory(ctx);
+    await Nav.navigate(ctx, `cat:${ctx.match[1]}`);
+  });
+
   // Store hub → Shop entry
   bot.action('store_shop', async (ctx) => {
     await ctx.answerCbQuery();
@@ -280,6 +289,11 @@ module.exports = function registerShop(bot) {
           `🌍 ${t(ctx, 'shop.region')}: ${product.region}`,
           `${theme.emoji.money} ${t(ctx, 'shop.price')}: ${theme.format.bold(price(product.finalPrice))}`,
           `📦 ${t(ctx, 'shop.stock')}: ${stockLabel}`,
+          product.planDuration ? `🗓 Duration: ${product.planDuration}` : null,
+          product.accountSource ? `👤 Account: ${product.accountSource}` : null,
+          product.accountType ? `📌 Plan: ${product.accountType}` : null,
+          product.warrantyNote ? `🛡 Warranty: ${product.warrantyNote}` : (product.warrantyDays > 0 ? `🛡 Warranty: ${product.warrantyDays} days` : null),
+          product.waitingTime ? `⏱ Waiting time: ${product.waitingTime}` : null,
           product.waitingTime ? `⏱ Waiting time: ${product.waitingTime}` : null,
           product.description ? `\\n📝 ${product.description}` : null,
         ],
