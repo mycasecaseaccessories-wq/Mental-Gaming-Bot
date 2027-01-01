@@ -158,7 +158,7 @@ async function buildDashboardText(theme) {
         `📦 *Orders Today*`,
         stat('🔵', 'Total Today', ordersToday),
         stat('✅', 'Successful', successToday),
-        stat('🟡', 'Pending Orders',  pendingOrders),
+        stat('🟡', 'Pending+Processing', pendingOrders),
         stat('⏳', 'Pending Topups',  pendingTopups),
         ``,
         `👥 *Store Stats*`,

@@ -69,7 +69,7 @@ async function getRevenueMetrics(from, to) {
 
   const [orders, refundData, topupData] = await Promise.all([
     Order.find({ ...dateMatch, status: 'Success' })
-      .populate('productId', 'baseProfitKS profitMargin profitMode quantity')
+      .populate('productId', 'baseProfitKS profitMargin profitMode')
       .lean(),
     Transaction.aggregate([
       { $match: { ...dateMatch, type: 'Refund' } },
@@ -95,7 +95,7 @@ async function getRevenueMetrics(from, to) {
     if (!p) { estimatedCOGS += order.amount * 0.75; continue; }
 
     if (p.baseProfitKS) {
-      const profit = p.baseProfitKS * (p.quantity || 1);
+      const profit = p.baseProfitKS * (order.quantity || 1); // order qty, not product's current qty
       estimatedCOGS += Math.max(0, order.amount - profit);
     } else if (p.profitMode === 'percentage' && p.profitMargin > 0) {
       estimatedCOGS += order.amount * (1 - p.profitMargin / 100);

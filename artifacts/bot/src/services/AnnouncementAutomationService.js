@@ -136,6 +136,25 @@ async function releaseSchedule(id, token, patch = {}) {
 }
 
 async function runSchedule(schedule, token, telegram) {
+  // Heartbeat: renew the claim lease while a long broadcast runs so the
+  // 15s recovery poll / 10-min cron / another instance cannot re-claim the
+  // schedule mid-send and duplicate the mass-send. Lease is 15 min; renew
+  // every 5 min, only while we still hold the token.
+  const heartbeat = setInterval(() => {
+    AnnouncementSchedule.updateOne(
+      { _id: schedule._id, claimToken: token },
+      { $set: { claimedAt: new Date() } }
+    ).catch(() => {});
+  }, 5 * 60 * 1000);
+  if (heartbeat.unref) heartbeat.unref();
+  try {
+    return await runScheduleInner(schedule, token, telegram);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function runScheduleInner(schedule, token, telegram) {
   let effectiveSchedule = schedule;
   let rotationCategory = null;
   let nextRotationIndex = Number(schedule.rotationIndex || 0);
@@ -170,7 +189,7 @@ async function runSchedule(schedule, token, telegram) {
   }
 
   const run = await AnnouncementRun.create({ scheduleId: schedule._id, trigger: 'scheduled', fingerprint: fp, selectedCount: targets.length });
-  let channelSent = 0, userSent = 0, failed = 0;
+  let channelSent = 0, userSent = 0, failed = 0, blocked = 0, channelError = null;
   try {
     if (schedule.targetType === 'category' || schedule.targetType === 'all_categories') {
       const result = await BroadcastService.announceProductsEverywhere(targets, schedule.style === 'flash' ? 'flash' : 'new', telegram, {
@@ -180,23 +199,30 @@ async function runSchedule(schedule, token, telegram) {
       });
       channelSent += result.channelOk ? 1 : 0;
       userSent += result.sent || 0;
-      failed += result.failed || (result.channelOk ? 0 : 1);
+      blocked += result.blocked || 0;
+      if (result.channelError) channelError = result.channelError;
+      // Channel failure only counts when the channel was a destination;
+      // users-only schedules have channelOk=false by design.
+      failed += result.failed || (schedule.destination !== 'users' && !result.channelOk ? 1 : 0);
     } else for (const target of targets) {
       try {
         if (targetType(target) === 'account') {
           const result = await BroadcastService.announceAccountProductEverywhere(target, telegram, {
             scheduleId: schedule._id, runId: run._id, retentionSeconds: schedule.retentionSeconds, destination: schedule.destination,
           });
-          channelSent += result.channelOk ? 1 : 0; userSent += result.sent || 0; failed += result.failed || 0;
+          channelSent += result.channelOk ? 1 : 0; userSent += result.sent || 0; failed += result.failed || 0; blocked += result.blocked || 0; if (result.channelError) channelError = result.channelError;
         } else {
           const result = await BroadcastService.announceProductEverywhere(target, schedule.style === 'flash' ? 'flash' : 'new', telegram, {
             scheduleId: schedule._id, runId: run._id, retentionSeconds: schedule.retentionSeconds, destination: schedule.destination,
           });
-          channelSent += result.channelOk ? 1 : 0; userSent += result.sent || 0; failed += result.failed || 0;
+          channelSent += result.channelOk ? 1 : 0; userSent += result.sent || 0; failed += result.failed || 0; blocked += result.blocked || 0; if (result.channelError) channelError = result.channelError;
         }
       } catch (err) { failed += 1; console.error('[AnnouncementAutomation] target failed:', err.message); }
     }
-    await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'completed', completedAt: new Date(), channelSent, userSent, failed } });
+    if (targets.length && channelSent + userSent === 0 && failed > 0) {
+      throw new Error(channelError || 'All announcement sends failed');
+    }
+    await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'completed', completedAt: new Date(), channelSent, userSent, failed, blocked, ...(channelError ? { error: channelError } : {}) } });
     await AnnouncementSchedule.updateOne(
       { _id: schedule._id, claimToken: token },
       {
@@ -212,10 +238,21 @@ async function runSchedule(schedule, token, telegram) {
         $unset: { claimedAt: 1, claimToken: 1 },
       }
     );
-    return { selected: targets.length, channelSent, userSent, failed };
+    return { selected: targets.length, channelSent, userSent, failed, blocked };
   } catch (err) {
-    await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'failed', completedAt: new Date(), error: err.message, channelSent, userSent, failed } });
-    await releaseSchedule(schedule._id, token, { failedCount: (schedule.failedCount || 0) + 1, nextRunAt: retryRunAt(schedule, (schedule.failedCount || 0) + 1) });
+    await AnnouncementRun.updateOne({ _id: run._id }, { $set: { status: 'failed', completedAt: new Date(), error: err.message, channelSent, userSent, failed, blocked } });
+    const newFailedCount = (schedule.failedCount || 0) + 1;
+    // Poison-schedule guard: a one-time schedule that keeps failing is
+    // auto-paused after 5 attempts instead of retrying every 5 min forever.
+    const exhausted = schedule.frequency === 'once' && newFailedCount >= 5;
+    if (exhausted) {
+      console.error(`[AnnouncementAutomation] schedule ${schedule._id} auto-paused after ${newFailedCount} failed attempts: ${err.message}`);
+    }
+    await releaseSchedule(schedule._id, token, {
+      failedCount: newFailedCount,
+      nextRunAt: exhausted ? null : retryRunAt(schedule, newFailedCount),
+      ...(exhausted ? { isActive: false } : {}),
+    });
     throw err;
   }
 }

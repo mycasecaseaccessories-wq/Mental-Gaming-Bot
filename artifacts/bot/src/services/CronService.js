@@ -386,7 +386,13 @@ ${result.failed} order(s) failed to release/refund. Check logs.`);
 }
 
 // ── Job 8: Scheduled announcements and bot-message cleanup ───────────────────
+let announcementTickInFlight = false;
+
 async function tickAnnouncementAutomation(telegram) {
+  // Shared in-flight guard with the 15s recovery poll: the 10-min cron must
+  // not run due schedules concurrently with a recovery tick.
+  if (announcementTickInFlight) return { skipped: 'in_flight' };
+  announcementTickInFlight = true;
   try {
     const service = require('./AnnouncementAutomationService');
     const schedules = await service.runDueSchedules(telegram);
@@ -398,6 +404,8 @@ async function tickAnnouncementAutomation(telegram) {
   } catch (err) {
     console.error('[CronService] ❌ Announcement automation:', err.message);
     return { error: err.message };
+  } finally {
+    announcementTickInFlight = false;
   }
 }
 
@@ -680,8 +688,6 @@ async function sendMonthlyRevenueReport(telegram) {
 
 let scheduledJobs = [];
 let backgroundTimers = [];
-let announcementTickInFlight = false;
-
 // ── Outline VPN: hourly usage sync + expiry/data enforcement ────────────────
 async function syncOutlineVpn(telegram) {
   try {
