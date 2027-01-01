@@ -79,6 +79,11 @@ function errorHandler() {
         || errorDescription.includes('response timeout expired')
         || errorDescription.includes('query id is invalid')
       );
+      if (errorCode === 400 && errorDescription.includes('message is not modified')) {
+        // Re-rendering identical content (double-tap Back/Refresh) is a no-op,
+        // not an error — no user toast, no admin crash report.
+        return;
+      }
       if (expiredCallback) {
         // Telegram callback queries expire quickly; a late answer is harmless and
         // must not generate a crash report for the admin.

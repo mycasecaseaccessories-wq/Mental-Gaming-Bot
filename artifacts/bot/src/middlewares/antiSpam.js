@@ -98,6 +98,9 @@ function antiSpam() {
       }
 
       console.warn(`[AntiSpam] User ${userId} rate limited (${r.count}/${maxReq}, strikes: ${r.strikes})`);
+      if (ctx.callbackQuery) {
+        return ctx.answerCbQuery('🚫 မြန်လွန်းပါတယ်။ ခဏစောင့်ပါ။', { show_alert: true }).catch(() => {});
+      }
       return ctx.reply('🚫 Slow down! You are sending messages too fast.').catch(() => {});
     }
 

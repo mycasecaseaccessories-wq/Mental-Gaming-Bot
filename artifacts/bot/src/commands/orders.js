@@ -14,6 +14,18 @@ const Order = require('../models/Order');
 
 const PAGE_SIZE = 8;
 
+// ── Ownership-scoped order lookup ─────────────────────────────────────────────
+// Inline buttons stay live when forwarded, so every order action must verify
+// the order belongs to the tapper before showing delivered codes or acting.
+async function findOwnOrder(ctx, orderId, populateProduct = false) {
+  const User = require('../models/User');
+  const user = ctx.user?._id ? ctx.user : await User.findByTelegramId(ctx.from.id);
+  if (!user) return null;
+  let query = Order.findOne({ _id: orderId, userId: user._id });
+  if (populateProduct) query = query.populate('productId');
+  return query;
+}
+
 // ── Status filter icon map ─────────────────────────────────────────────────────
 const STATUS_ICON = {
   Pending:    '🟡',
@@ -190,8 +202,8 @@ module.exports = function registerOrders(bot) {
     const orderId = ctx.match[1];
 
     try {
-      const order = await Order.findById(orderId).populate('productId');
-      if (!order) return ctx.reply('❌ Order not found.');
+      const order = await findOwnOrder(ctx, orderId, true);
+      if (!order) return ctx.reply('❌ Order not found in your account.');
 
       const theme   = getTheme(ctx.user);
       const product = order.productId;
@@ -280,8 +292,8 @@ module.exports = function registerOrders(bot) {
   bot.action(/^order_copy_code:(.+)$/, async (ctx) => {
     await ctx.answerCbQuery('Sending code...');
     const orderId = ctx.match[1];
-    const order = await Order.findById(orderId);
-    if (!order?.deliveredData) return ctx.answerCbQuery('No code available.', { show_alert: true });
+    const order = await findOwnOrder(ctx, orderId);
+    if (!order?.deliveredData) return ctx.reply('❌ No code available for this order in your account.');
 
     await ctx.reply(
       `📬 *Your Game Code*\n\n` +
@@ -298,8 +310,8 @@ module.exports = function registerOrders(bot) {
     const orderId = ctx.match[1];
 
     try {
-      const order = await Order.findById(orderId).populate('productId');
-      if (!order?.productId) return ctx.reply('❌ Product not found.');
+      const order = await findOwnOrder(ctx, orderId, true);
+      if (!order?.productId) return ctx.reply('❌ Order not found in your account.');
       if (!order.productId.isActive) {
         return ctx.reply('❌ This product is no longer available.');
       }
@@ -327,6 +339,8 @@ module.exports = function registerOrders(bot) {
     const { cancelAndRefund } = require('../services/OrderService');
 
     try {
+      const own = await findOwnOrder(ctx, orderId);
+      if (!own) return ctx.reply('❌ Order not found in your account.');
       await cancelAndRefund(orderId, ctx.from.id, 'Cancelled by customer');
       await ctx.editMessageText(
         `❌ *Order Cancelled*\n\nYour order \`${orderId.slice(-8).toUpperCase()}\` has been cancelled.\n_Your wallet refund has been processed._`,
