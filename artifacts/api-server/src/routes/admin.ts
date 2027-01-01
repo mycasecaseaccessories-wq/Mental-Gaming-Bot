@@ -289,12 +289,64 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
     // `!terminal.includes(order.status)` guard prevents double-restoring if an
     // admin re-applies Cancelled/Refunded.
     if (terminal.includes(status) && !terminal.includes(order.status)) {
-      const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number };
+      // Refund the wallet exactly once (deterministic REFUND-<orderId>
+      // ledger reference; duplicate insert reverses the credit). Matches
+      // bot OrderService.cancelAndRefund — previously this path cancelled
+      // the order and restored stock but kept the customer's money.
+      const oMoney = order as OrderDoc & {
+        amount?: number; paidWith?: string; coinCost?: number;
+      };
+      const refundField = oMoney.paidWith === "coin" ? "balanceCoin" : "balanceKS";
+      const refundAmount = oMoney.paidWith === "coin" ? (oMoney.coinCost ?? 0) : (oMoney.amount ?? 0);
+      if (refundAmount > 0) {
+        const users = await getCollection<UserDoc>("users");
+        const txs = await getCollection<TxDoc>("transactions");
+        const credited = await users.findOneAndUpdate(
+          { _id: order.userId },
+          { $inc: { [refundField]: refundAmount } } as never,
+          { returnDocument: "after" },
+        );
+        if (!credited) {
+          await orders.updateOne({ _id: order._id, status }, { $set: { status: order.status } });
+          res.status(404).json({ error: "Order user not found; status restored" });
+          return;
+        }
+        const after = (credited as unknown as Record<string, number>)[refundField] ?? refundAmount;
+        try {
+          await txs.insertOne({
+            _id: new ObjectId(),
+            userId: order.userId,
+            type: "Refund",
+            wallet: refundField === "balanceCoin" ? "Coin" : "KS",
+            amount: refundAmount,
+            balanceBefore: after - refundAmount,
+            balanceAfter: after,
+            txId: `REFUND-${order._id.toString()}`,
+            status: "Completed",
+            note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
+            timestamp: new Date(),
+          } as never);
+          await orders.updateOne(
+            { _id: order._id },
+            { $set: { refundTransactionId: `REFUND-${order._id.toString()}` } } as never,
+          );
+        } catch (ledgerErr) {
+          await users.updateOne(
+            { _id: order.userId },
+            { $inc: { [refundField]: -refundAmount } } as never,
+          ).catch(() => {});
+          if ((ledgerErr as { code?: number })?.code !== 11000) throw ledgerErr;
+          // 11000 = refund already recorded for this order; credit reversed.
+        }
+      }
+      const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number; reservationUnits?: number };
       if (oExt.productId) {
         const products = await getCollection<{ _id: ObjectId; stockCount: number }>("products");
         const prod = await products.findOne({ _id: oExt.productId });
         if (prod && prod.stockCount !== -1) {
-          const qty = oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
+          const qty = oExt.reservationUnits && oExt.reservationUnits > 0
+            ? oExt.reservationUnits
+            : (oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1);
           await products.updateOne({ _id: oExt.productId }, { $inc: { stockCount: qty } });
         }
       }
@@ -623,10 +675,10 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
     const amountKS = tx.amount;
     const rate = COIN_BONUS_RATE[user.membershipTier] ?? COIN_BONUS_RATE["Silver"]!;
     const bonusCoins = Math.floor(amountKS * rate);
-    const dupKey = `${tx.txId ?? tx._id.toString()}_approved`;
-
     // Claim the pending ledger row exactly once before changing the wallet.
     // Concurrent approvals can no longer both credit the same top-up.
+    // The original txId is kept so the customer's reference stays valid
+    // (matches bot WalletService.approveTopup).
     const claimed = await txs.updateOne(
       { _id: tx._id, type: "Topup", status: "Pending" },
       {
@@ -634,7 +686,6 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
           status: "Completed",
           processedBy: adminTid,
           note: "Approved by admin (Mini App)",
-          txId: dupKey,
         },
       },
     );
@@ -643,13 +694,46 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
       return;
     }
 
-    // Use atomic increments so simultaneous deposits cannot overwrite each
-    // other's balance changes with stale values read above.
-    await users.updateOne(
-      { _id: user._id },
-      { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
+    let updatedUser;
+    try {
+      // Atomic increments so simultaneous deposits cannot overwrite each other.
+      updatedUser = await users.findOneAndUpdate(
+        { _id: user._id },
+        { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
+        { returnDocument: "after" },
+      );
+      if (!updatedUser) throw new Error("User not found");
+    } catch (creditErr) {
+      // Roll the claim back so the top-up can be approved again instead of
+      // being Completed with no money credited.
+      await txs.updateOne(
+        { _id: tx._id, status: "Completed" },
+        { $set: { status: "Pending", processedBy: null, note: "Awaiting admin approval" } },
+      ).catch(() => {});
+      throw creditErr;
+    }
+    await txs.updateOne(
+      { _id: tx._id },
+      { $set: { balanceBefore: updatedUser.balanceKS - amountKS, balanceAfter: updatedUser.balanceKS } },
     );
-    const updatedUser = await users.findOne({ _id: user._id });
+    if (bonusCoins > 0) {
+      const now = new Date();
+      await txs.insertOne({
+        _id: new ObjectId(),
+        userId: user._id,
+        type: "Bonus",
+        wallet: "Coin",
+        amount: bonusCoins,
+        balanceBefore: updatedUser.balanceCoin - bonusCoins,
+        balanceAfter: updatedUser.balanceCoin,
+        txId: `${tx.txId ?? tx._id.toString()}_bonus`,
+        status: "Completed",
+        note: "Top-up bonus (Mini App approval)",
+        timestamp: now,
+      } as never).catch((e: any) => {
+        if (e?.code !== 11000) throw e; // duplicate bonus entry = already recorded
+      });
+    }
     const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
     await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
 
@@ -679,8 +763,8 @@ router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, async (req, re
       return;
     }
 
-    await txs.updateOne(
-      { _id: tx._id },
+    const rejected = await txs.updateOne(
+      { _id: tx._id, type: "Topup", status: "Pending" },
       {
         $set: {
           status: "Rejected",
@@ -690,6 +774,10 @@ router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, async (req, re
         },
       },
     );
+    if (rejected.modifiedCount !== 1) {
+      res.status(409).json({ error: "Already processed" });
+      return;
+    }
 
     res.json({ ok: true });
   } catch (err) {
@@ -942,7 +1030,8 @@ router.patch("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
       const txs = await getCollection<TxDoc>("transactions");
       const txId = await uniqueTxId(txs);
 
-      await txs.insertOne({
+      try {
+        await txs.insertOne({
         _id: new ObjectId(),
         userId: user._id,
         type: amount > 0 ? "AdminCredit" : "AdminDebit",
@@ -954,7 +1043,12 @@ router.patch("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
         status: "Completed",
         note,
         timestamp: new Date(),
-      } as never);
+        } as never);
+      } catch (ledgerErr) {
+        // Compensate so balance never moves without a ledger entry.
+        await users.updateOne({ _id: user._id }, { $inc: { balanceKS: -amount } }).catch(() => {});
+        throw ledgerErr;
+      }
 
       await writeAudit(adminTid, amount > 0 ? "ADMIN_CREDIT" : "ADMIN_DEBIT", String(user.telegramId), {
         amount,

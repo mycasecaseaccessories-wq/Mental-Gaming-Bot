@@ -58,13 +58,18 @@ async function debitWallet(req: Request, amount: number, note: string): Promise<
   if (!debited) return false;
   const txs = await getCollection("transactions");
   const now = new Date();
-  await txs.insertOne({
+  try {
+    await txs.insertOne({
     _id: new ObjectId(), userId: u._id, type: "Purchase", wallet: "KS",
     amount: -amount, balanceBefore: (debited as unknown as { balanceKS: number }).balanceKS + amount,
     balanceAfter: (debited as unknown as { balanceKS: number }).balanceKS,
     status: "Completed", paymentMethod: null, description: note, note,
     createdAt: now, timestamp: now,
-  } as never);
+    } as never);
+  } catch (err) {
+    await users.updateOne({ _id: u._id }, { $inc: { balanceKS: amount } }).catch(() => {});
+    throw err;
+  }
   return true;
 }
 

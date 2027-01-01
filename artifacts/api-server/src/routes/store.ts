@@ -30,6 +30,7 @@ function adminChatId(): number | null {
 }
 
 const router: IRouter = Router();
+let idempotencyIndexEnsured: Promise<void> | null = null;
 
 // Store browsing is public; only account, wallet, order, and notification
 // operations need Telegram identity. Keeping this split here prevents a
@@ -149,6 +150,7 @@ interface OrderDoc {
   quantity?: number;
   unitPrice?: number | null;
   idempotencyKey?: string;
+  transactionId?: string | null;
   balanceAfter?: number;
   checkoutData?: Array<{ key: string; label: string; value: string }>;
   statusHistory?: Array<{ status: OrderDoc['status']; at: Date; note?: string | null }>;
@@ -757,6 +759,15 @@ router.post("/orders", async (req: Request, res: Response) => {
 
   const orders = await getCollection<OrderDoc>("orders");
   if (idempotencyKey) {
+    if (!idempotencyIndexEnsured) {
+      idempotencyIndexEnsured = orders.createIndex(
+        { userId: 1, idempotencyKey: 1 },
+        { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } }, name: "uniq_order_idempotency_per_user" },
+      ).then(() => undefined).catch((err) => {
+        logger.error({ err }, "Could not ensure order idempotency index");
+      });
+    }
+    await idempotencyIndexEnsured;
     const existing = await orders.findOne({ userId: u._id, idempotencyKey });
     if (existing) {
       return res.status(200).json({
@@ -1045,6 +1056,7 @@ router.post("/orders", async (req: Request, res: Response) => {
     quantity,
     unitPrice,
     ...(idempotencyKey ? { idempotencyKey } : {}),
+    transactionId: `ORD-${orderId.toString()}`,
     balanceAfter,
     checkoutData,
     timestamp: now,
@@ -1061,6 +1073,7 @@ router.post("/orders", async (req: Request, res: Response) => {
       amount: -payableAmount,
       balanceBefore,
       balanceAfter,
+      txId: `ORD-${orderId.toString()}`,
       status: "Completed",
       paymentMethod: null,
       description: `Order ${orderId.toString()} — ${product.name}${quantity > 1 ? ` x${quantity}` : ""}${promoCodeApplied ? ` (promo ${promoCodeApplied})` : ""}`,
@@ -1084,7 +1097,24 @@ router.post("/orders", async (req: Request, res: Response) => {
       await orders.deleteOne({ _id: orderId });
     });
     await runCompensation("rollbackPromo", rollbackPromo);
-    // Re-throw so the global error handler logs it and the client sees 500.
+    // Concurrent duplicate with same Idempotency-Key: the unique index
+    // rejected our insert after compensation — return the winner's order.
+    if ((err as { code?: number })?.code === 11000 && idempotencyKey) {
+      const existing = await orders.findOne({ userId: u._id, idempotencyKey });
+      if (existing) {
+        return res.status(200).json({
+          orderId: existing._id.toString(),
+          amount: existing.amount,
+          promoDiscount: existing.promoDiscount ?? 0,
+          promoCode: existing.promoCode ?? null,
+          status: existing.status,
+          quantity: existing.quantity ?? 1,
+          unitPrice: existing.unitPrice ?? null,
+          balanceAfter: existing.balanceAfter ?? null,
+          idempotent: true,
+        });
+      }
+    }
     throw err;
   }
 

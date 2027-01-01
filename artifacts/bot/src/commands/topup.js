@@ -106,9 +106,12 @@ module.exports = function registerTopup(bot) {
 
     try {
       // Guard duplicate approval
-      const tx = await Transaction.findOne({ txId: `${txId}_approved` });
-      if (tx) {
+      const tx = await Transaction.findOne({ $or: [{ txId }, { txId: `${txId}_approved` }], type: 'Topup' });
+      if (tx && tx.status === 'Completed') {
         return ctx.telegram.editMessageText(ref.chatId, ref.messageId, undefined, '⚠️ Already approved.');
+      }
+      if (tx && tx.status === 'Rejected') {
+        return ctx.telegram.editMessageText(ref.chatId, ref.messageId, undefined, '⚠️ Already rejected.');
       }
 
       await checklist(ctx, ref,
@@ -224,7 +227,7 @@ module.exports = function registerTopup(bot) {
       const ref = { chatId: ctx.chat.id, messageId: (await ctx.reply('⌛')).message_id };
 
       try {
-        const { user } = await rejectTopup(txId, ctx.from.id, reason);
+        const { user, amountKS: rejectedAmount } = await rejectTopup(txId, ctx.from.id, reason);
         await auditLog(ctx.from.id, 'TOPUP_REJECTED', txId, 'Transaction', { reason });
 
         await ctx.telegram.editMessageText(ref.chatId, ref.messageId, undefined,
@@ -236,7 +239,7 @@ module.exports = function registerTopup(bot) {
           await ctx.telegram.sendMessage(
             user.telegramId,
             `❌ *Your top-up request was rejected.*\n\n` +
-            `💰 Amount: *${price(user.balanceKS)}*\n` +
+            `💰 Amount: *${price(rejectedAmount)}*\n` +
             `📝 Reason: ${reason}\n\n` +
             `_Please contact /support if you believe this is a mistake._`,
             { parse_mode: 'Markdown' }

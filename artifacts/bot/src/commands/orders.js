@@ -221,6 +221,9 @@ module.exports = function registerOrders(bot) {
       const hasDiscount = tierDis > 0 || promoDis > 0 || basePrice !== charged;
 
       const breakdownLines = [];
+      if (!hasDiscount) {
+        breakdownLines.push(``, `💰 Charged: *${price(charged)}*`);
+      }
       if (hasDiscount) {
         breakdownLines.push(``, `💰 *Price Breakdown:*`);
         breakdownLines.push(`  Base: ${price(basePrice)}`);
@@ -260,6 +263,8 @@ module.exports = function registerOrders(bot) {
         `🗂 Type: ${product?.productType === 'DigitalCode' ? '🎁 Digital Code' : '🎮 Direct Top-up'}`,
         `🕐 Placed: ${formatDate(order.timestamp)}`,
         ...breakdownLines,
+        order.transactionId ? `🧾 Payment Ref: ${theme.format.code(order.transactionId)}` : null,
+        order.refundTransactionId ? `↩️ Refund Ref: ${theme.format.code(order.refundTransactionId)}` : null,
         ...deliveryLines,
         ...cancelLine,
       ].filter(Boolean);

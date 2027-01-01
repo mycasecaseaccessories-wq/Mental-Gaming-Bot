@@ -19,7 +19,7 @@ const OrderTrackingService = require('../services/OrderTrackingService');
 const Order = require('../models/Order');
 const { applyTierDiscount } = require('../services/MembershipService');
 const { getEntries, formatEntry } = require('../services/AddressBookService');
-const { validatePromo, applyPromo } = require('../services/PromoService');
+const { validatePromo, applyPromo, releasePromo } = require('../services/PromoService');
 const RewardService = require('../services/RewardService');
 const { checklist } = require('../utils/animations');
 const { buildMessage, price, formatDate } = require('../utils/ui');
@@ -175,6 +175,7 @@ const orderScene = new Scenes.WizardScene(
       tierDiscountPct,
       foDiscountPct: foPct,
       foDiscount,
+      baseUnitPrice: effectivePrice,    // live list/flash price seen by customer (stale-price guard)
       unitPrice: priceAfterTier,        // price per 1 unit (after flash + tier + first-order)
       effectivePrice: priceAfterTier,   // total price (unit × qty), before promo
       orderQuantity: 1,
@@ -776,6 +777,7 @@ orderScene.action('order_final_confirm', async (ctx) => {
   }
 
   const ref = { chatId: ctx.chat.id, messageId: (await ctx.reply('⌛')).message_id };
+  let consumedPromoCode = null;
 
   try {
     const user = await User.findByTelegramId(ctx.from.id);
@@ -787,6 +789,7 @@ orderScene.action('order_final_confirm', async (ctx) => {
     if (sess.redeemCodeToConsume) {
       const { promo } = await RewardService.redeemCouponCode(user, sess.redeemCodeToConsume);
       await applyPromo(promo.code, ctx.from.id);
+      consumedPromoCode = promo.code;
     }
 
     // ── Re-validate first-order discount at commit time (race-safe) ─────────
@@ -817,6 +820,7 @@ orderScene.action('order_final_confirm', async (ctx) => {
     if (!sess.redeemCodeToConsume && sess.promoCode) {
       try {
         await applyPromo(sess.promoCode, ctx.from.id);
+        consumedPromoCode = sess.promoCode;
       } catch (e) {
         sess.finalAmount = Math.min(sess.finalAmount + (sess.promoDiscount || 0), sess.effectivePrice ?? sess.finalAmount + (sess.promoDiscount || 0));
         sess.promoCode = null;
@@ -856,6 +860,7 @@ orderScene.action('order_final_confirm', async (ctx) => {
       tierDiscount: (sess.tierDiscount || 0) * (sess.orderQuantity || 1),
       tierDiscountPct: sess.tierDiscountPct || 0,
       finalAmount: sess.finalAmount,
+      expectedUnitPrice: sess.baseUnitPrice ?? null,
       quantity: sess.orderQuantity || 1,
       checkoutData: checkoutDataArr,
     });
@@ -892,6 +897,9 @@ orderScene.action('order_final_confirm', async (ctx) => {
     ctx.session._addressBookShown = false;
     ctx.session._collectingFieldIndex = null;
   } catch (err) {
+    // Order failed after promo consumption — give the promo use back so the
+    // customer does not lose a coupon for an order that never happened.
+    if (consumedPromoCode) await releasePromo(consumedPromoCode, ctx.from.id);
     await ctx.telegram.editMessageText(ref.chatId, ref.messageId, undefined, `❌ ${err.message}`);
   }
 

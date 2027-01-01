@@ -72,8 +72,10 @@ function buildKsLine(tx) {
   const icon = KS_TYPE_ICON[tx.type] || '•';
   const sign = tx.amount > 0 ? '+' : '';
   const dot  = STATUS_DOT[tx.status] || '⚪';
-  let line = `${icon} ${sign}${tx.amount.toLocaleString()} KS  ${dot}  _${formatDate(tx.timestamp)}_`;
+  let line = `${icon} *${tx.type}* ${sign}${tx.amount.toLocaleString()} KS  ${dot}  _${formatDate(tx.timestamp)}_`;
   if (tx.type === 'Topup' && tx.paymentMethod) line += `\n   └ ${tx.paymentMethod}`;
+  if (tx.txId) line += `\n   └ Ref: \`${tx.txId}\``;
+  if (tx.status === 'Completed' && Number.isFinite(tx.balanceAfter)) line += `\n   └ Balance: ${tx.balanceAfter.toLocaleString()} KS`;
   if (tx.note) line += `\n   └ ${tx.note}`;
   return line;
 }
@@ -135,6 +137,7 @@ async function renderCoinHistory(ctx, user, page) {
     const icon = coinIcon[tx.type] || '🎁';
     const sign = tx.amount > 0 ? '+' : '';
     let line = `${icon} ${sign}${tx.amount.toLocaleString()} MC  _${formatDate(tx.timestamp)}_`;
+    if (tx.txId) line += `\n   └ Ref: \`${tx.txId}\``;
     if (tx.note) line += `\n   └ ${tx.note}`;
     return line;
   });

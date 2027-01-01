@@ -173,6 +173,35 @@ async function applyPromo(code, telegramId) {
   return promo;
 }
 
+/**
+ * Roll back one applyPromo consumption (order failed after the promo was
+ * consumed). Removes the user's most recent use and decrements currentUses,
+ * never below zero. Best-effort: returns false instead of throwing.
+ */
+async function releasePromo(code, telegramId) {
+  try {
+    const normCode = String(code).toUpperCase().trim();
+    const user = await User.findByTelegramId(telegramId);
+    if (!user) return false;
+    const promo = await Promo.findOne({ code: normCode });
+    if (!promo) return false;
+    const uses = promo.usedBy || [];
+    const idx = uses.map((u) => String(u.userId)).lastIndexOf(String(user._id));
+    if (idx === -1) return false;
+    uses.splice(idx, 1);
+    await Promo.updateOne(
+      { _id: promo._id },
+      { $set: { usedBy: uses }, $inc: { currentUses: -1 } },
+    );
+    await Promo.updateOne({ _id: promo._id, currentUses: { $lt: 0 } }, { $set: { currentUses: 0 } });
+    await auditLog(user.telegramId, 'PROMO_RELEASED', promo._id.toString(), 'Promo', { code: promo.code });
+    return true;
+  } catch (e) {
+    console.error('[PromoService] releasePromo failed:', e.message);
+    return false;
+  }
+}
+
 // ── Check bundle discount ──────────────────────────────────────────────────────
 async function getBundleDiscount(productIds) {
   if (!productIds || productIds.length < 2) return 0;
@@ -226,6 +255,7 @@ module.exports = {
   validatePromo,
   calcDiscount,
   applyPromo,
+  releasePromo,
   listUserCoupons,
   generateCoupon,
   scopeText,
