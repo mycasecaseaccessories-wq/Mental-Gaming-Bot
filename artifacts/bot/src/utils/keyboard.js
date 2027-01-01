@@ -20,13 +20,8 @@ function mainMenuKeyboard(ctxOrLang, webAppConfig = null, outlineBotUsername = n
   rows.push([L('menu.freebie')]);
   if (hasActiveRefCampaign) rows.push(['🎯 Ref Campaign']);
 
-  // Show Outline VPN as a standalone shortcut only when the VPN bot is configured.
-  // It is always accessible via 🛍 Store → Outline VPN regardless.
-  if (outlineBotUsername) {
-    rows.push([L('menu.settings'), L('menu.outline_vpn')]);
-  } else {
-    rows.push([L('menu.settings')]);
-  }
+  // Outline VPN is an in-bot hub now — always visible.
+  rows.push([L('menu.settings'), L('menu.outline_vpn')]);
   return Markup.keyboard(rows).resize();
 }
 

@@ -10,6 +10,7 @@ import addressBookRouter   from "./addressBook";
 import faqRouter           from "./faq";
 import reviewsRouter       from "./reviews";
 import rewardsRouter       from "./rewards";
+import vpnRouter           from "./vpn";
 
 const router: IRouter = Router();
 
@@ -24,6 +25,7 @@ router.use("/store/admin-portal", adminProductPortalRouter);
 router.use("/store", faqRouter);
 router.use("/store", reviewsRouter);
 router.use("/store/rewards", rewardsRouter);
+router.use("/store/vpn", vpnRouter);
 router.use("/store", storeRouter);
 router.use("/store", gamificationRouter);
 router.use("/store", supportRouter);

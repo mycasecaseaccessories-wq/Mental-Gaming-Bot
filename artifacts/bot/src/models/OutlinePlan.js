@@ -26,6 +26,9 @@ const outlinePlanSchema = new mongoose.Schema(
       type: Number,
       default: null,
     },
+    // Device limit label for unlimited plans (null = not specified).
+    // Outline itself cannot enforce devices; shown to customers only.
+    deviceLimit: { type: Number, default: null },
     isActive: {
       type: Boolean,
       default: true,

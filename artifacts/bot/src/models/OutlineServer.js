@@ -25,6 +25,16 @@ const outlineServerSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    // Customer-facing region label, e.g. "Singapore". Multi-region ready:
+    // add more server docs and the UI groups by region automatically.
+    region: { type: String, default: '', trim: true },
+    countryCode: { type: String, default: '', trim: true, uppercase: true },
+    flag: { type: String, default: '🌐' },
+    // 0-100, refreshed by cron from active key count vs capacityKeys.
+    loadPercent: { type: Number, default: 0, min: 0, max: 100 },
+    capacityKeys: { type: Number, default: 200, min: 1 },
+    isOnline: { type: Boolean, default: false },
+    lastCheckedAt: { type: Date, default: null },
     // Optional note / label for admin reference
     note: {
       type: String,

@@ -71,6 +71,9 @@ const userSchema = new mongoose.Schema(
       comment: 'True once the 100 MC welcome bonus has been credited',
     },
 
+    // ── Outline VPN free trial (once per user) ───────────────────────────────
+    vpnTrialClaimedAt: { type: Date, default: null },
+
     // ── Birthday Gift ────────────────────────────────────────────────────────
     birthdayMonth: { type: Number, default: null, min: 1, max: 12 },
     birthdayDay:   { type: Number, default: null, min: 1, max: 31 },

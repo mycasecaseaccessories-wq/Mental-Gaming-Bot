@@ -566,6 +566,31 @@ let scheduledJobs = [];
 let backgroundTimers = [];
 let announcementTickInFlight = false;
 
+// ── Outline VPN: hourly usage sync + expiry/data enforcement ────────────────
+async function syncOutlineVpn(telegram) {
+  try {
+    const VpnService = require('./VpnService');
+    const notifications = await VpnService.syncAllServers();
+    const text = {
+      expiry3d: '⏳ *VPN Key သက်တမ်း 3 ရက်အတွင်း ကုန်တော့မယ်*\n🌐 Outline VPN → 🔄 Renew ကနေ သက်တမ်းတိုးနိုင်ပါတယ်။',
+      expiry1d: '⏳ *VPN Key မနက်ဖြန် သက်တမ်းကုန်တော့မယ်*\n🌐 Outline VPN → 🔄 Renew ကနေ သက်တမ်းတိုးနိုင်ပါတယ်။',
+      data80: '📊 *VPN Data 80% သုံးပြီးပါပြီ*\n🌐 Outline VPN → 🔑 My Keys မှာ စစ်နိုင်ပါတယ်။',
+      data100: '📊 *VPN Data ပြည့်သွားပါပြီ*\n🌐 Outline VPN → 📦 Package ဝယ်ပြီး ဆက်သုံးနိုင်ပါတယ်။',
+      expired: '⌛ *VPN Key သက်တမ်းကုန်သွားပါပြီ*\n🌐 Outline VPN → 📦 Package ဝယ်ပြီး ဆက်သုံးနိုင်ပါတယ်။',
+      data_exhausted: '📊 *VPN Data ကုန်သွားပါပြီ*\n🌐 Outline VPN → 📦 Package ဝယ်ပြီး ဆက်သုံးနိုင်ပါတယ်။',
+    };
+    for (const n of notifications) {
+      if (text[n.kind]) {
+        await telegram.sendMessage(n.telegramId, text[n.kind], { parse_mode: 'Markdown' })
+          .catch((e) => console.warn('[Cron] vpn notify:', e.message));
+      }
+    }
+    if (notifications.length) console.log(`[CronService] 🌐 Outline sync: ${notifications.length} notification(s)`);
+  } catch (err) {
+    console.error('[Cron] outline vpn sync:', err.message);
+  }
+}
+
 function startCronJobs(telegram) {
   if (scheduledJobs.length) {
     console.warn('[CronService] Already started — skipping');
@@ -669,6 +694,11 @@ function startCronJobs(telegram) {
     cron.schedule('50 2 1 * *', () => sendMonthlyRevenueReport(telegram), { timezone: 'UTC' })
   );
 
+  // Hourly — Outline VPN usage sync, expiry/data enforcement, reminders
+  scheduledJobs.push(
+    cron.schedule('15 * * * *', () => syncOutlineVpn(telegram), { timezone: 'UTC' })
+  );
+
   console.log(`[CronService] ✅ ${scheduledJobs.length} cron jobs scheduled (including announcement automation)`);
 }
 
@@ -703,4 +733,5 @@ module.exports = {
   manualReservationExpiry: expirePendingReservations,
   manualAccountClaimCleanup: releaseStaleAccountClaims,
   manualMonthlyReport:   sendMonthlyRevenueReport,
+  manualOutlineSync:     syncOutlineVpn,
 };

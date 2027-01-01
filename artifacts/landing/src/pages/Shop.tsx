@@ -250,9 +250,11 @@ function ProductSkeleton() {
 }
 
 function ProductGrid({ products }: { products: import("@/lib/api").Product[] }) {
+  // In-stock first, out-of-stock last; stable within each group.
+  const sorted = [...products].sort((a, b) => Number(b.inStock) - Number(a.inStock));
   return (
     <div className="grid grid-cols-2 gap-3">
-      {products.map((p) => (
+      {sorted.map((p) => (
         <Link key={p.id} href={`/product/${p.id}`} data-testid={`product-${p.id}`}>
           <Glass className="pressable p-3 h-full flex flex-col">
             <div className="aspect-square rounded-xl bg-white/5 mb-2 overflow-hidden flex items-center justify-center text-3xl">
@@ -261,6 +263,16 @@ function ProductGrid({ products }: { products: import("@/lib/api").Product[] }) 
                 : <span>🎮</span>}
             </div>
             <div className="text-xs font-medium line-clamp-2 min-h-[2rem]">{p.name}</div>
+            {(p.planDuration || p.accountType) && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {p.planDuration && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-muted-foreground">🗓 {p.planDuration}</span>
+                )}
+                {p.accountType && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-muted-foreground">📌 {p.accountType}</span>
+                )}
+              </div>
+            )}
             <div className="mt-auto pt-1 flex items-baseline gap-1">
               <span className="text-sm font-bold">{ks(p.effectivePrice)}</span>
               {p.onSale && (

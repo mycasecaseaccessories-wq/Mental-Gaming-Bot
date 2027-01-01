@@ -54,13 +54,30 @@ export default function ProductDetailPage() {
                   {meQ.data.tier} tier saves you {meQ.data.tierDiscountPct}% more at checkout
                 </div>
               )}
+              {/* Same product info the bot card shows */}
+              <div className="mt-3 space-y-1 text-sm">
+                <div>📦 Stock: {pQ.data.stockCount === -1
+                  ? "Unlimited"
+                  : pQ.data.inStock
+                    ? `${pQ.data.stockCount ?? ""} left`
+                    : "Out of stock"}</div>
+                {pQ.data.planDuration && <div>🗓 Duration: {pQ.data.planDuration}</div>}
+                {pQ.data.accountSource && <div>👤 Account: {pQ.data.accountSource}</div>}
+                {pQ.data.accountType && <div>📌 Plan: {pQ.data.accountType}</div>}
+                {(pQ.data.warrantyNote || (pQ.data.warrantyDays ?? 0) > 0) && (
+                  <div>🛡 Warranty: {pQ.data.warrantyNote || `${pQ.data.warrantyDays} days`}</div>
+                )}
+                {pQ.data.waitingTime && <div>⏱ Waiting time: {pQ.data.waitingTime}</div>}
+              </div>
               {pQ.data.description && (
                 <p className="mt-3 text-sm text-muted-foreground whitespace-pre-wrap">
                   {pQ.data.description}
                 </p>
               )}
               {!pQ.data.inStock && (
-                <div className="mt-3 text-sm text-rose-300">Currently out of stock</div>
+                <div className="mt-3 text-sm text-rose-300">
+                  Currently out of stock — check back soon or ask Support.
+                </div>
               )}
             </div>
           </Glass>
