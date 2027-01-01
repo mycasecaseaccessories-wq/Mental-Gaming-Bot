@@ -321,6 +321,35 @@ async function runDueSchedules(telegram) {
   return summary;
 }
 
+/**
+ * Manual Run Now for ONE schedule: claims only that schedule (even if paused
+ * or not yet due) without touching isActive/nextRunAt phase — the original
+ * schedule state is restored afterwards. Never runs other due schedules.
+ */
+async function runScheduleById(id, telegram) {
+  const token = crypto.randomUUID();
+  const staleAt = new Date(Date.now() - CLAIM_STALE_MS);
+  const claimed = await AnnouncementSchedule.findOneAndUpdate(
+    { _id: id, $or: [{ claimedAt: null }, { claimedAt: { $lt: staleAt } }] },
+    { $set: { claimedAt: new Date(), claimToken: token } },
+    { new: true },
+  );
+  if (!claimed) return { completed: 0, failed: 0, skipped: 1, reason: 'already_running_or_missing' };
+  const original = { isActive: claimed.isActive, nextRunAt: claimed.nextRunAt };
+  try {
+    const result = await runSchedule(claimed, token, telegram);
+    return { completed: result.skipped ? 0 : 1, failed: 0, skipped: result.skipped ? 1 : 0, ...result };
+  } catch (err) {
+    return { completed: 0, failed: 1, skipped: 0, error: err.message };
+  } finally {
+    // Restore schedule phase; claim fields are already released by the run.
+    await AnnouncementSchedule.updateOne(
+      { _id: id, claimToken: { $ne: token } },
+      { $set: original },
+    ).catch(() => {});
+  }
+}
+
 async function cleanupDeliveries(telegram) {
   const now = new Date();
   // Only user messages are auto-deleted by schedule retention. Channel posts
@@ -365,4 +394,4 @@ async function cleanupDeliveries(telegram) {
   return { considered: due.length, deleted: deleted + alreadyGone, failed };
 }
 
-module.exports = { localParts, nextRunAt, retryRunAt, resolveTargets, runDueSchedules, cleanupDeliveries, getRotationCategories };
+module.exports = { localParts, nextRunAt, retryRunAt, resolveTargets, runDueSchedules, runScheduleById, cleanupDeliveries, getRotationCategories };

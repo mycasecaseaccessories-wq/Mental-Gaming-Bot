@@ -57,7 +57,7 @@ async function archiveOldOrders(telegram) {
     const oldOrders = await Order.find({
       status:    { $in: ['Success', 'Cancelled', 'Refunded'] },
       timestamp: { $lt: cutoff },
-    }).lean();
+    }).limit(500).lean(); // bounded batch per run; remainder next run
 
     if (!oldOrders.length) {
       console.log(`[CronService] ${label}: Nothing to archive`);
@@ -72,8 +72,14 @@ async function archiveOldOrders(telegram) {
       originalUpdatedAt: o.updatedAt,
     }));
 
-    await OrderArchive.insertMany(archiveDocs, { ordered: false, rawResult: false });
-    const deleted = await Order.deleteMany({ _id: { $in: oldOrders.map((o) => o._id) } });
+    // Upsert-skip duplicates so a previous partial run cannot wedge archiving.
+    await OrderArchive.bulkWrite(archiveDocs.map((d) => ({
+      updateOne: { filter: { _id: d._id }, update: { $setOnInsert: d }, upsert: true },
+    })), { ordered: false });
+    const deleted = await Order.deleteMany({
+      _id: { $in: oldOrders.map((o) => o._id) },
+      status: { $in: ['Success', 'Cancelled', 'Refunded'] },
+    });
 
     // Invalidate product cache since stock counters may be stale
     CacheService.invalidateProducts();
@@ -721,7 +727,7 @@ function startCronJobs(telegram) {
 
   // 03:00 MMT = 20:30 UTC
   scheduledJobs.push(
-    cron.schedule('30 20 * * *', () => archiveOldOrders(telegram), { timezone: 'UTC' })
+    cron.schedule('30 20 * * *', () => archiveOldOrders(telegram).catch((e) => console.error('[Cron] archive:', e.message)), { timezone: 'UTC' })
   );
 
   // 03:05 MMT = 20:35 UTC
@@ -818,7 +824,7 @@ function startCronJobs(telegram) {
 
   // 09:20 MMT on the 1st = 02:50 UTC — monthly revenue auto-report to admin
   scheduledJobs.push(
-    cron.schedule('50 2 1 * *', () => sendMonthlyRevenueReport(telegram), { timezone: 'UTC' })
+    cron.schedule('50 2 1 * *', () => sendMonthlyRevenueReport(telegram).catch((e) => console.error('[Cron] monthly report:', e.message)), { timezone: 'UTC' })
   );
 
   // Hourly — Outline VPN usage sync, expiry/data enforcement, reminders
