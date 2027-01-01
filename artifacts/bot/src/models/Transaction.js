@@ -90,6 +90,24 @@ const transactionSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    // Top-up approval completion tracking (crash recovery): a top-up is
+    // claimed Pending->Completed first (approvalClaimedAt), then credited
+    // (creditAppliedAt), then bonus/coupon completion (completionAppliedAt).
+    // Completed + approvalClaimedAt + missing later stamps = claimed but
+    // not fully credited; the sweeper finishes it exactly once. Legacy
+    // Completed rows have no approvalClaimedAt and are assumed credited.
+    approvalClaimedAt: { type: Date, default: null, index: true },
+    creditAppliedAt: { type: Date, default: null },
+    completionAppliedAt: { type: Date, default: null },
+    bonusCoins: { type: Number, default: null },
+    happyHourCoins: { type: Number, default: null },
+    topupCouponCode: { type: String, default: null },
+    // Wallet (KS/bonus/totalDeposited) reversal for refund/chargeback,
+    // separate from reversalTxId above (referral commission reversal).
+    walletReversalTxId: { type: String, default: null, index: true },
+    walletReversedAt: { type: Date, default: null },
+    reversalDebtKS: { type: Number, default: 0 },
+    reversalDebtCoin: { type: Number, default: 0 },
     timestamp: {
       type: Date,
       default: Date.now,

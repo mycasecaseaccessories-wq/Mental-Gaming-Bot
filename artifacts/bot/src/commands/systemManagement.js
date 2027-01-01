@@ -1,8 +1,8 @@
 /**
  * System Management Suite — Multi-level Admin RBAC + Maintenance/Holiday + Templates + Pulse
  *
- * OWNER only:   /addadmin /removeadmin /listadmins /setrole /pulse /auditlog
- * MANAGER+:     /maintenance /holiday /systemstatus /addtemplate /deletetemplate /templates
+ * OWNER only:   /addadmin /removeadmin /listadmins /setrole /pulse
+ * MANAGER+:     /auditlog /maintenance /holiday /systemstatus /addtemplate /deletetemplate /templates
  * STAFF+:       /myrole
  */
 
@@ -632,7 +632,7 @@ module.exports = function registerSystemManagement(bot) {
   });
 
   // ════════════════════════════════════════════════════════════════════════════
-  // Audit Log viewer (OWNER only)
+  // Audit Log viewer (MANAGER+ via adminOnly())
   // ════════════════════════════════════════════════════════════════════════════
 
   // /auditlog [limit=15]

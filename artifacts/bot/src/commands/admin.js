@@ -875,6 +875,78 @@ module.exports = function registerAdmin(bot) {
     );
   });
 
+  // 🎫 Ticket detail (button from the Support Tickets list above) — same
+  // card/actions as /tickets in support.js.
+  bot.action(/^ticket_view:(.+)$/, requirePermission('support'), async (ctx) => {
+    const ticketId = ctx.match[1];
+    await ctx.answerCbQuery();
+    const ticket = await SupportTicket.findOne({ ticketId });
+    if (!ticket) return ctx.reply('❌ Ticket not found.');
+    const esc = (s) => String(s ?? '').replace(/([_*`[\]])/g, '\\$1');
+    const priorityBadge = { Normal: '🟡', High: '🟠', Urgent: '🔴' };
+    const userTag = ticket.username ? `@${esc(ticket.username)}` : `ID:${ticket.telegramId}`;
+    const assigned = ticket.assignedAdmin ? `\n🔵 Assigned: \`${ticket.assignedAdmin}\`` : '';
+    const replies = (ticket.replies || []).slice(-3)
+      .map((r) => `${r.from === 'admin' ? '👨‍💼' : '👤'} ${esc(String(r.message).slice(0, 200))}`)
+      .join('\n');
+    await ctx.reply(
+      `🎫 \`${ticket.ticketId}\` — ${priorityBadge[ticket.priority] || '🟡'} ${ticket.priority}\n` +
+      `📌 *${esc(ticket.topic)}*${ticket.subject ? ` — _${esc(ticket.subject)}_` : ''}\n` +
+      `👤 ${userTag} | ${ticket.status}${assigned}\n\n` +
+      `*Message:* ${esc(String(ticket.userMessage || '').slice(0, 500))}` +
+      (replies ? `\n\n*Recent replies:*\n${replies}` : ''),
+      {
+        parse_mode: 'Markdown',
+        ...Markup.inlineKeyboard([
+          [
+            Markup.button.callback('💬 Reply', `ticket_reply:${ticket.ticketId}`),
+            Markup.button.callback('📜 Template', `tpl_pick:ticket:${ticket.ticketId}`),
+          ],
+          [
+            Markup.button.callback('✅ Resolve', `ticket_resolve:${ticket.ticketId}`),
+            Markup.button.callback('🔵 Assign', `ticket_assign:${ticket.ticketId}`),
+          ],
+          [
+            Markup.button.callback('🔴 Urgent', `ticket_urgent:${ticket.ticketId}`),
+            Markup.button.callback('📁 Archive', `ticket_archive:${ticket.ticketId}`),
+          ],
+          [Markup.button.callback('🔙 Back', 'nav:go:admin_main')],
+        ]),
+      }
+    );
+    if (ticket.screenshots?.length) {
+      for (const fileId of ticket.screenshots) {
+        await ctx.replyWithPhoto(fileId, {
+          caption: `📎 Screenshot — Ticket \`${ticket.ticketId}\``,
+          parse_mode: 'Markdown',
+        }).catch(() => {});
+      }
+    }
+  });
+
+  // 💱 Fetch Live rates button (Manage Rates panel) — same fetch as
+  // /fetchrates, then re-show the current rates.
+  bot.action('admin_fetch_rates', adminOnly(), async (ctx) => {
+    await ctx.answerCbQuery('Fetching live rates…');
+    try {
+      const updates = await fetchLiveRates();
+      await auditLog(ctx.from.id, 'FETCH_LIVE_RATES', null, 'Currency', { updates });
+      const lines = updates.map((u) => `• *${u.code}*: \`${u.rateToMMK}\` MMK`).join('\n');
+      await ctx.reply(
+        `✅ *Live Rates Fetched*\n\n${lines}\n\n_Use /managerates → Approve All to apply._`,
+        {
+          parse_mode: 'Markdown',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('✏️ Update Rates', 'open_rate_manager')],
+            [Markup.button.callback('🔄 Fetch Live', 'admin_fetch_rates')],
+          ]),
+        }
+      );
+    } catch (err) {
+      await ctx.reply(`❌ ${err.message}`);
+    }
+  });
+
   // 📈 Analytics → today's report quick view
   bot.hears('📈 Analytics', requireRole('MANAGER'), async (ctx) => {
     const wait = await ctx.reply('⏳ _Loading today\'s analytics..._', { parse_mode: 'Markdown' });

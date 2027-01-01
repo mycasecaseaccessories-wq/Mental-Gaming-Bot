@@ -166,7 +166,7 @@ module.exports = function register(bot) {
     const server = key.serverId || {};
     return ctx.reply(
       `🔑 *Key* — user \`${key.telegramId}\`\n${esc(server.flag || '🌐')} ${esc(server.region || server.name || '')} · ${key.status}${key.isFree ? ' · 🎁 Trial' : ''}\n` +
-      `Data: ${((key.usedBytes || 0) / Vpn.GB).toFixed(1)}GB / ${key.dataLimitGb ? `${key.dataLimitGb}GB` : 'Unlimited'}\n` +
+      `Data: ${((key.usedBytes || 0) / Vpn.GB).toFixed(1)}GB / ${key.dataLimitGb ? `${Number(key.dataLimitGb.toFixed(2))}GB` : 'Unlimited'}${key.deletePending ? ` · ⚠️ delete pending (${key.deleteAttempts || 0}×)` : ''}\n` +
       `ကုန်ရက်: ${key.expiresAt ? new Date(key.expiresAt).toISOString().slice(0, 10) : '—'}`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
         [Markup.button.callback('➕ 30 ရက် တိုး', `oadm_key_extend:${key._id}`),
@@ -188,6 +188,12 @@ module.exports = function register(bot) {
     await ctx.answerCbQuery();
     const key = await OutlineKey.findById(ctx.match[1]);
     if (!key) return ctx.reply('❌ Key မတွေ့ပါ။');
+    // Expired/revoked/exhausted keys have their server key deleted (or
+    // deletion pending) — extending would show the customer a live key
+    // that cannot connect. Issue a fresh key instead.
+    if (Vpn.isServerKeyGone(key)) {
+      return ctx.reply(`❌ ဒီ key က ${key.status} ဖြစ်နေပြီး server key ဖျက်ပြီးသား/ဖျက်နေဆဲမို့ သက်တမ်းတိုးလို့မရပါ — 🆓 Free Key ထုတ်ပေး (သို့) user ကို အသစ်ဝယ်ခိုင်းပါ။`);
+    }
     const base = key.expiresAt && new Date(key.expiresAt) > new Date() ? new Date(key.expiresAt) : new Date();
     key.expiresAt = new Date(base.getTime() + 30 * 86400000);
     key.status = 'active'; key.isDisabled = false;
@@ -201,16 +207,22 @@ module.exports = function register(bot) {
     await ctx.answerCbQuery();
     const key = await OutlineKey.findById(ctx.match[1]).populate('serverId');
     if (!key) return ctx.reply('❌ Key မတွေ့ပါ။');
-    // Outline metrics are cumulative; resetting raises the cap by used amount
-    // effectively, or clears the cap then re-applies the plan limit.
-    if (key.serverId && key.dataLimitGb) {
-      const { apiUrl, certSha256 } = Vpn.serverApi(key.serverId);
-      await OutlineService.setDataLimit(apiUrl, key.keyId, key.dataLimitGb + (key.usedBytes || 0) / Vpn.GB, certSha256)
-        .catch(() => {});
-      key.dataLimitGb = key.dataLimitGb + Math.ceil((key.usedBytes || 0) / Vpn.GB);
+    // Same resurrection guard as extend: a data_exhausted/expired/revoked
+    // key's server key is deleted, so raising its cap revives nothing.
+    if (Vpn.isServerKeyGone(key)) {
+      return ctx.reply(`❌ ဒီ key က ${key.status} ဖြစ်နေပြီး server key ဖျက်ပြီးသား/ဖျက်နေဆဲမို့ data reset လုပ်လို့မရပါ — key အသစ် ထုတ်ပေးပါ။`);
     }
+    if (!key.dataLimitGb) return ctx.reply('♾️ Unlimited key မို့ data reset မလိုပါ။');
+    if (!key.serverId) return ctx.reply('❌ Server မတွေ့ပါ။');
+    // Outline metrics are cumulative; resetting raises the cap by the
+    // used amount. Only record the new cap if the server accepted it.
+    const newLimitGb = key.dataLimitGb + (key.usedBytes || 0) / Vpn.GB;
+    const { apiUrl, certSha256 } = Vpn.serverApi(key.serverId);
+    const res = await OutlineService.setDataLimit(apiUrl, key.keyId, newLimitGb, certSha256)
+      .catch((err) => ({ ok: false, error: err.message }));
+    if (!res.ok) return ctx.reply(`❌ Data reset မရပါ (server error: ${res.error}) — DB မပြောင်းပါ။`);
+    key.dataLimitGb = newLimitGb;
     key.notifiedData80 = key.notifiedData100 = false;
-    if (key.status === 'data_exhausted') { key.status = 'active'; key.isDisabled = false; }
     await key.save();
     auditLog(ctx.from.id, 'Outline key data reset', key._id, 'OutlineKey', { telegramId: key.telegramId });
     return ctx.reply('♻️ Data limit ပြန်ဖြည့်ပြီးပါပြီ။');
@@ -222,7 +234,11 @@ module.exports = function register(bot) {
     if (!key) return ctx.reply('❌ Key မတွေ့ပါ။');
     await Vpn.revokeKey(key);
     auditLog(ctx.from.id, 'Outline key revoked', key._id, 'OutlineKey', { telegramId: key.telegramId });
-    return ctx.reply('🚫 Key revoke လုပ်ပြီးပါပြီ။', panelKeyboard());
+    return ctx.reply(
+      key.deletePending
+        ? `⚠️ Key revoke မှတ်ပြီးပေမယ့် server key ဖျက်မရသေးပါ (${key.deleteLastError}) — cron က ဆက်ဖျက်ပေးနေမယ်။`
+        : '🚫 Key revoke လုပ်ပြီးပါပြီ။',
+      panelKeyboard());
   });
 
   bot.action('oadm_issue_free', adminOnly(), async (ctx) => {

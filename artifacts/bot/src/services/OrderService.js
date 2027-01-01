@@ -259,12 +259,23 @@ async function completeOrder(orderId, adminId, deliveredData, telegram) {
 
   let finalDelivery = deliveredData;
 
-  // Auto-pull code for DigitalCode products
+  // Auto-pull codes for DigitalCode products — one code per unit ordered.
+  const pulledCodes = [];
   if (order.productType === 'DigitalCode' && !deliveredData) {
-    const gameCode = await GameCode.pullCode(order.productId._id);
-    if (!gameCode) throw new Error('No digital codes available. Add codes with /addcodes.');
-    await GameCode.findByIdAndUpdate(gameCode._id, { usedBy: order._id });
-    finalDelivery = gameCode.code;
+    const qty = Math.max(1, order.orderQuantity || 1);
+    for (let i = 0; i < qty; i += 1) {
+      const gameCode = await GameCode.pullCode(order.productId._id);
+      if (!gameCode) {
+        // Not enough codes: return every pulled code to stock, fail cleanly.
+        for (const pulled of pulledCodes) {
+          await GameCode.findByIdAndUpdate(pulled._id, { isUsed: false, usedAt: null, usedBy: null }).catch(() => {});
+        }
+        throw new Error(`Only ${pulledCodes.length}/${qty} digital codes available. Add codes with /addcodes.`);
+      }
+      await GameCode.findByIdAndUpdate(gameCode._id, { usedBy: order._id });
+      pulledCodes.push(gameCode);
+    }
+    finalDelivery = pulledCodes.map((c) => c.code).join('\n');
   }
 
   // Atomic claim: only one of complete/cancel can win the transition.
@@ -278,11 +289,8 @@ async function completeOrder(orderId, adminId, deliveredData, telegram) {
   ).populate('userId').populate('productId');
   if (!claimed) {
     // Lost the race (e.g. cancelled first): return a pulled code to stock.
-    if (order.productType === 'DigitalCode' && !deliveredData && finalDelivery) {
-      await GameCode.findOneAndUpdate(
-        { productId: order.productId._id, code: finalDelivery, usedBy: order._id },
-        { $set: { isUsed: false, usedAt: null, usedBy: null } },
-      ).catch(() => {});
+    for (const pulled of pulledCodes) {
+      await GameCode.findByIdAndUpdate(pulled._id, { isUsed: false, usedAt: null, usedBy: null }).catch(() => {});
     }
     const existing = await Order.findById(orderId).select('status');
     throw new Error(`Order is already ${existing ? existing.status : 'gone'}`);
@@ -502,8 +510,18 @@ async function peekDigitalStock(productId) {
 
 // ── Add digital codes (admin) ─────────────────────────────────────────────────
 async function addDigitalCodes(productId, codes, adminId) {
-  const docs = codes.map((code) => ({ productId, code: code.trim(), addedBy: adminId }));
-  const inserted = await GameCode.insertMany(docs, { ordered: false });
+  const unique = [...new Set(codes.map((code) => code.trim()).filter(Boolean))];
+  const docs = unique.map((code) => ({ productId, code, addedBy: adminId }));
+  let inserted = [];
+  try {
+    inserted = await GameCode.insertMany(docs, { ordered: false });
+  } catch (err) {
+    // Unique code index: duplicates in the batch / already stocked are
+    // rejected while the rest insert (ordered:false). Report what landed.
+    if (err && (err.code === 11000 || err.name === 'MongoBulkWriteError')) {
+      inserted = err.insertedDocs || [];
+    } else throw err;
+  }
 
   // Sync stockCount on product
   const available = await GameCode.countAvailable(productId);

@@ -129,7 +129,29 @@ async function processPaymentCompleted(event, telegram) {
       type: 'Topup',
       status: 'Completed',
     });
-    if (approved) return { orderId: null, alreadyProcessed: true };
+    if (approved) {
+      // Claimed but not fully credited (crash window): finish the credit
+      // exactly once rather than treating it as already handled.
+      if (approved.approvalClaimedAt && !approved.completionAppliedAt) {
+        const WalletService = require('./WalletService');
+        const recovered = await WalletService.approveTopup(approved.txId, 0);
+        try {
+          const { processTopupCommission } = require('./ReferralService');
+          await processTopupCommission(recovered.user._id, recovered.amountKS, telegram, recovered.txId);
+        } catch (err) {
+          console.error('[WebhookProcessor] referral commission error:', err.message);
+        }
+        if (telegram && recovered.user?.telegramId) {
+          await telegram.sendMessage(
+            recovered.user.telegramId,
+            `✅ *Payment Confirmed!*\n\n💰 *${recovered.amountKS.toLocaleString()} KS* added to your wallet.\n🔖 Ref: \`${externalRef}\``,
+            { parse_mode: 'Markdown' },
+          ).catch((err) => console.warn('[WebhookProcessor] ignored error:', err.message));
+        }
+        return { orderId: null, recovered: true };
+      }
+      return { orderId: null, alreadyProcessed: true };
+    }
     throw new Error(`No pending transaction found for ref: ${externalRef}`);
   }
 
@@ -196,21 +218,28 @@ async function processPaymentRefunded(event, telegram) {
     status: 'Completed',
   });
   if (!transaction) {
-    // Provider retries after the bot already marked the source as reversed are safe.
-    const alreadyReversed = await Transaction.findOne({
-      $or: [{ txId: externalRef }, { txId: `${externalRef}_approved` }],
-      type: 'Topup',
-      reversalTxId: { $ne: null },
-    });
-    if (alreadyReversed) return { alreadyProcessed: true };
     throw new Error(`Completed top-up not found for refund reference: ${externalRef}`);
   }
 
-  const { reverseTopupCommission } = require('./ReferralService');
-  const sourceTxId = normalizeSourceTxId(externalRef);
+  // Ledger/referral entries are keyed by the top-up's own txId, which may
+  // differ from the provider reference that matched this event.
+  const sourceTxId = normalizeSourceTxId(transaction.txId || externalRef);
   const reason = payload.reason || payload.note || (event.eventType === 'payment.chargeback' ? 'Payment chargeback' : 'Payment refunded');
-  // approveTopup keeps the pending record as <source>_approved but the KS
-  // ledger and referral commission use the original source txId.
+  const refundAmount = payload.amount != null && Number(payload.amount) > 0
+    ? Number(payload.amount)
+    : null;
+
+  // 1) Reverse the user's wallet credit (KS + coin bonus + totalDeposited,
+  //    floored at 0 with any shortfall recorded as debt). Idempotent on
+  //    webhook retry; never credits anything.
+  const WalletService = require('./WalletService');
+  const walletReversal = await WalletService.reverseTopupWallet(sourceTxId, {
+    amountKS: refundAmount,
+    reason,
+  });
+
+  // 2) Reverse referral commission/welcome linked to this top-up.
+  const { reverseTopupCommission } = require('./ReferralService');
   const reversal = await reverseTopupCommission(sourceTxId, 'System', reason);
   if (reversal) {
     await Transaction.updateMany(
@@ -223,11 +252,20 @@ async function processPaymentRefunded(event, telegram) {
     try {
       const user = await User.findById(transaction.userId).select('telegramId');
       if (user?.telegramId) {
-        await telegram.sendMessage(user.telegramId, `↩️ Payment refund/chargeback recorded.\n\nReference: ${externalRef}\nReferral rewards linked to this top-up were reversed where applicable.`, { parse_mode: 'Markdown' });
+        const debtNote = walletReversal && (walletReversal.debtKS > 0 || walletReversal.debtCoin > 0)
+          ? `\nUnrecovered balance recorded as debt: ${walletReversal.debtKS.toLocaleString()} KS${walletReversal.debtCoin ? ` / ${walletReversal.debtCoin.toLocaleString()} coins` : ''}.`
+          : '';
+        await telegram.sendMessage(user.telegramId, `↩️ Payment refund/chargeback recorded.\n\nReference: ${externalRef}\nWallet credit from this top-up was reversed (${(walletReversal?.debitKS || 0).toLocaleString()} KS${walletReversal?.debitCoin ? ` / ${walletReversal.debitCoin.toLocaleString()} bonus coins` : ''}).${debtNote}\nReferral rewards linked to this top-up were reversed where applicable.`, { parse_mode: 'Markdown' });
       }
     } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
-  return { alreadyProcessed: !reversal, reversalTxId: reversal?.reversalTxId || null };
+  return {
+    alreadyProcessed: !reversal && !(walletReversal && walletReversal.applied),
+    reversalTxId: reversal?.reversalTxId || null,
+    walletReversalTxId: walletReversal?.reversalTxId || null,
+    debtKS: walletReversal?.debtKS || 0,
+    debtCoin: walletReversal?.debtCoin || 0,
+  };
 }
 
 async function processPaymentFailed(event, telegram) {
@@ -368,4 +406,4 @@ function startWebhookProcessor(telegram) {
   console.log('[WebhookProcessor] ✅ Webhook event processor started');
 }
 
-module.exports = { startWebhookProcessor, processPendingEvents, processEvent, normalizeSourceTxId };
+module.exports = { startWebhookProcessor, processPendingEvents, processEvent, normalizeSourceTxId, processPaymentRefunded, processPaymentCompleted };

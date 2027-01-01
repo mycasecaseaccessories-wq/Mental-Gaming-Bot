@@ -83,13 +83,19 @@ test('admin: order cancel/refund is MANAGER, tpl_cancel is guarded', () => {
 
 // ── API role enforcement mirrors bot permissions ─────────────────────────────
 
-test('api: admin routes require MANAGER except orders list/process', () => {
+test('api: admin routes require MANAGER except orders list/process; gateways/export OWNER', () => {
   const api = readRepo('artifacts/api-server/src/routes/admin.ts');
   for (const route of ['"/admin/summary"', '"/admin/topups"', '"/admin/topups/:id/approve"',
     '"/admin/topups/:id/reject"', '"/admin/users"', '"/admin/users/:id"',
-    '"/admin/analytics"', '"/admin/config"', '"/admin/gateways"', '"/admin/export"']) {
+    '"/admin/analytics"', '"/admin/config"']) {
     const line = api.split('\n').find((l) => l.includes(`router.`) && l.includes(route));
     assert.ok(line && line.includes('requireManager'), `${route} not MANAGER-gated: ${line}`);
+  }
+  // Crown-jewel routes are OWNER-only (final-audit fix), stricter than MANAGER.
+  for (const route of ['"/admin/gateways"', '"/admin/export"']) {
+    const lines = api.split('\n').filter((l) => l.includes(`router.`) && l.includes(route));
+    assert.ok(lines.length > 0 && lines.every((l) => l.includes('requireOwner')),
+      `${route} not OWNER-gated: ${lines.join(' | ')}`);
   }
   assert.match(api, /status === "Cancelled" \|\| status === "Refunded"\) && !isManagerRole/);
   assert.match(api, /Cannot modify the owner account/);

@@ -14,7 +14,7 @@ const announcementScheduleSchema = new mongoose.Schema({
   style: { type: String, enum: ['new', 'flash', 'restock', 'price'], default: 'new' },
   frequency: { type: String, enum: ['once', 'hourly', 'every_6_hours', 'daily', 'weekly', 'monthly', 'interval'], required: true },
   intervalMinutes: { type: Number, min: 60, max: 10080, default: null },
-  timeZone: { type: String, default: 'Asia/Rangoon' },
+  timeZone: { type: String, default: 'Asia/Yangon' },
   runAt: { type: Date, default: null },
   localHour: { type: Number, min: 0, max: 23, default: null },
   localMinute: { type: Number, min: 0, max: 59, default: 0 },

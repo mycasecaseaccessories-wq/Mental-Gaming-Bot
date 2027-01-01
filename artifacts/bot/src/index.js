@@ -268,7 +268,7 @@ async function registerCommands() {
     { command: 'removeadmin',   description: '🗑 Remove Admin (Owner)' },
     { command: 'listadmins',    description: '👥 List Admins (Owner)' },
     { command: 'setrole',       description: '🔄 Change Admin Role (Owner)' },
-    { command: 'auditlog',      description: '📋 Audit Log (Owner)' },
+    { command: 'auditlog',      description: '📋 Audit Log (Manager+)' },
     { command: 'penalize',      description: '⚠️ Penalize User (Owner)' },
     { command: 'userlog',       description: '📋 User Activity Log (Owner)' },
     { command: 'block',         description: '🚫 Block User (Owner)' },

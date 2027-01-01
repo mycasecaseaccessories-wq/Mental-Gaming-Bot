@@ -10,6 +10,17 @@ const userSchema = new mongoose.Schema(
     balanceKS:      { type: Number, default: 0, min: 0 },
     balanceCoin:    { type: Number, default: 0, min: 0 },
     totalDeposited: { type: Number, default: 0, min: 0 },
+    // Unrecovered chargeback/refund shortfall: balances floor at 0 and the
+    // remainder is recorded here as debt (never a negative balance).
+    debtKS:         { type: Number, default: 0, min: 0 },
+    debtCoin:       { type: Number, default: 0, min: 0 },
+    // Idempotency guards applied atomically (same single-document update)
+    // with top-up credits / wallet reversals, so a crash + retry/sweeper
+    // can never move the same money twice.
+    appliedWalletTxIds: { type: [String], default: [] },
+    // Split of the most recent wallet reversal (debit vs debt), written in
+    // the same atomic update as the reversal itself for crash-safe retry.
+    walletReversalAudit: { type: mongoose.Schema.Types.Mixed, default: null },
 
     membershipTier: { type: String, enum: ['Silver', 'Gold', 'Platinum'], default: 'Silver' },
 

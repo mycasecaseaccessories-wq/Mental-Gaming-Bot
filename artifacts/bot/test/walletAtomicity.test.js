@@ -27,7 +27,11 @@ function freshUser() {
 function matches(doc, filter) {
   return Object.entries(filter).every(([k, v]) => {
     if (k === '$or') return v.some((f) => matches(doc, f));
-    if (v && typeof v === 'object' && '$gte' in v) return doc[k] >= v.$gte;
+    if (k === '$and') return v.every((f) => matches(doc, f));
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      if ('$gte' in v) return doc[k] >= v.$gte;
+      if ('$ne' in v) return Array.isArray(doc[k]) ? !doc[k].includes(v.$ne) : doc[k] !== v.$ne;
+    }
     return String(doc[k]) === String(v);
   });
 }
@@ -35,6 +39,10 @@ function matches(doc, filter) {
 function applyUpdate(doc, update) {
   for (const [k, v] of Object.entries(update.$inc || {})) doc[k] = (doc[k] || 0) + v;
   for (const [k, v] of Object.entries(update.$set || {})) doc[k] = v;
+  for (const [k, v] of Object.entries(update.$addToSet || {})) {
+    doc[k] = doc[k] || [];
+    if (!doc[k].includes(v)) doc[k].push(v);
+  }
   return doc;
 }
 

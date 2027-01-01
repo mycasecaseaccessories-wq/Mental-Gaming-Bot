@@ -394,6 +394,37 @@ ${result.failed} order(s) failed to release/refund. Check logs.`);
 // ── Job 8: Scheduled announcements and bot-message cleanup ───────────────────
 let announcementTickInFlight = false;
 
+/**
+ * Top-up crash recovery: finish top-ups that were claimed (Completed by a
+ * manual admin approval / payment webhook) but never fully credited
+ * because the bot crashed between claim and credit. Exactly-once via
+ * WalletService guards; never credits a merely-pending screenshot.
+ */
+async function sweepIncompleteTopups(telegram) {
+  try {
+    const WalletService = require('./WalletService');
+    const results = await WalletService.sweepIncompleteTopups();
+    for (const r of results) {
+      if (r.error) {
+        console.error('[CronService] topup recovery failed:', r.txId, r.error);
+        continue;
+      }
+      console.log(`[CronService] 💰 Topup recovery: ${r.txId} credited ${r.amountKS} KS`);
+      if (telegram && r.user?.telegramId) {
+        await telegram.sendMessage(
+          r.user.telegramId,
+          `✅ *Top-up Completed!*\n\n💰 *${r.amountKS.toLocaleString()} KS* added to your wallet.\n🔖 Ref: \`${r.txId}\``,
+          { parse_mode: 'Markdown' },
+        ).catch((e) => console.warn('[CronService] topup recovery notify:', e.message));
+      }
+    }
+    return results;
+  } catch (err) {
+    console.error('[CronService] ❌ Topup recovery sweep:', err.message);
+    return [];
+  }
+}
+
 async function tickAnnouncementAutomation(telegram) {
   // Shared in-flight guard with the 15s recovery poll: the 10-min cron must
   // not run due schedules concurrently with a recovery tick.
@@ -770,6 +801,13 @@ function startCronJobs(telegram) {
     cron.schedule('*/10 * * * *', () => tickAnnouncementAutomation(telegram), { timezone: 'UTC' })
   );
 
+  // Top-up crash recovery (claimed-but-not-credited): every 5 minutes,
+  // plus once at startup below.
+  scheduledJobs.push(
+    cron.schedule('*/5 * * * *', () => sweepIncompleteTopups(telegram), { timezone: 'UTC' })
+  );
+  sweepIncompleteTopups(telegram).catch((e) => console.error('[Cron] topup recovery startup:', e.message));
+
   // Giveaway expiry/cleanup: persisted timestamps make this restart-safe.
   scheduledJobs.push(
     cron.schedule('*/10 * * * *', () => cleanupGiveaways(telegram).catch((e) => console.error('[Cron] giveaways:', e.message)), { timezone: 'UTC' })
@@ -864,6 +902,7 @@ module.exports = {
   manualGiveaways:       cleanupGiveaways,
   manualGiveawayClaimSweep: sweepOrphanGiveawayClaims,
   manualAnnouncementAutomation: tickAnnouncementAutomation,
+  manualTopupRecoverySweep: sweepIncompleteTopups,
   manualReservationExpiry: expirePendingReservations,
   manualAccountClaimCleanup: releaseStaleAccountClaims,
   manualMonthlyReport:   sendMonthlyRevenueReport,

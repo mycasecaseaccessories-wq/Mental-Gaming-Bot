@@ -60,6 +60,12 @@ export interface KeyDoc {
   expiresAt: Date | null;
   accessUrl: string;
   status: string;
+  isDisabled?: boolean;
+  // Server-key deletion retry state (bot cron retries the Outline DELETE).
+  deletePending?: boolean;
+  deleteAttempts?: number;
+  deleteLastError?: string;
+  deleteLastAttemptAt?: Date;
   usedBytes?: number;
   months?: number;
   pricePaidKs?: number;
@@ -78,6 +84,17 @@ export function priceForMonths(priceKsPerMonth: number, months: number, cfg: Par
   const price = Math.max(0, Number(priceKsPerMonth) || 0);
   const discount = Math.min(90, Math.max(0, discountPctForMonths(m, cfg) || 0));
   return Math.max(0, Math.round((price * m * (100 - discount)) / 100));
+}
+
+/**
+ * Data allowance left on a key, in GB (null = unlimited). Region change
+ * must issue the new server key with THIS limit: Outline counts usage
+ * from zero on the new server, so re-issuing the full original limit
+ * would hand back data the customer already used. Mirrors the bot.
+ */
+export function remainingDataGb(dataLimitGb: number | null, usedBytes?: number): number | null {
+  if (!dataLimitGb) return null;
+  return Math.max(0, dataLimitGb - (usedBytes || 0) / GB);
 }
 
 function secretKey(): Buffer {

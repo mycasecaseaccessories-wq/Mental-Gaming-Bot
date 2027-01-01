@@ -65,6 +65,14 @@ const outlineKeySchema = new mongoose.Schema(
     usedBytes: { type: Number, default: 0, min: 0 },
     months: { type: Number, default: 1, min: 1 },
     pricePaidKs: { type: Number, default: 0, min: 0 },
+    // Server-key deletion retry state: terminal status is set at once so
+    // the key cannot be resurrected, but if the Outline DELETE failed the
+    // key may still work on the server — cron retries until deletePending
+    // clears. Never clear this by hand without deleting the server key.
+    deletePending: { type: Boolean, default: false, index: true },
+    deleteAttempts: { type: Number, default: 0, min: 0 },
+    deleteLastError: { type: String, default: '' },
+    deleteLastAttemptAt: { type: Date, default: null },
     notifiedExpiry3d: { type: Boolean, default: false },
     notifiedExpiry1d: { type: Boolean, default: false },
     notifiedData80: { type: Boolean, default: false },
@@ -85,7 +93,9 @@ outlineKeySchema.index({ serverId: 1, keyId: 1 }, { unique: true });
 outlineKeySchema.statics.findActiveByUser = function (telegramId) {
   return this.find({
     telegramId,
+    status: 'active',
     isDisabled: false,
+    deletePending: { $ne: true },
     $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
   }).populate('serverId').populate('planId');
 };

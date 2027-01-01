@@ -15,7 +15,7 @@
  */
 
 const { Markup }          = require('telegraf');
-const { requireRole, adminOnly } = require('../middlewares/adminCheck');
+const { requireRole, adminOnly, ownerOnly } = require('../middlewares/adminCheck');
 const AnalyticsService    = require('../services/AnalyticsService');
 const AIInsightsService   = require('../services/AIInsightsService');
 const SentimentService    = require('../services/SentimentService');
@@ -491,7 +491,7 @@ module.exports = function registerAnalytics(bot) {
 
   // ── /setgateway <method> <status> ────────────────────────────────────────────
 
-  bot.command('setgateway', adminOnly(), async (ctx) => {
+  bot.command('setgateway', ownerOnly(), async (ctx) => {
     const parts = ctx.message.text.split(/\s+/).slice(1);
 
     if (parts.length < 2) {
@@ -534,7 +534,7 @@ module.exports = function registerAnalytics(bot) {
 
   // ── /setgatewaynote ───────────────────────────────────────────────────────────
 
-  bot.command('setgatewaynote', adminOnly(), async (ctx) => {
+  bot.command('setgatewaynote', ownerOnly(), async (ctx) => {
     const note = ctx.message.text.split(/\s+/).slice(1).join(' ').trim();
 
     if (!note) {
