@@ -117,6 +117,7 @@ Nav.register({
       ],
       [Markup.button.callback(t(ctx, 'menu.gameids'), 'profile_gameids')],
       [Markup.button.callback(t(ctx, 'profile.btn_settings'), 'nav:go:settings_view')],
+      Nav.homeButton(),
     ]);
 
     return { text, keyboard };
@@ -165,8 +166,8 @@ async function sendProgressView(ctx) {
   await ctx.reply(text, {
     parse_mode: 'Markdown',
     ...Markup.inlineKeyboard([
-      [Markup.button.callback('💰 Top Up', 'start_topup')],
-      [Markup.button.callback('🔙 Back',   'nav:go:profile_view')],
+      [Markup.button.callback('💵 Top Up', 'start_topup')],
+      Nav.backHomeRow('nav:go:profile_view'),
     ]),
   });
 }

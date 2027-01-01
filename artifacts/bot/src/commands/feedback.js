@@ -72,7 +72,7 @@ module.exports = function registerFeedback(bot) {
   });
 
   // ── Open the star rating (from the order-complete receipt) ────────────────────
-  bot.action(/^rate_start:(.+)$/, async (ctx) => {
+  bot.action(/^rate_start:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery();
     const orderId = ctx.match[1];
 
@@ -105,7 +105,7 @@ module.exports = function registerFeedback(bot) {
 
   // ── Rating callback: rate:<orderId>:<1-5|skip> ────────────────────────────────
 
-  bot.action(/^rate:(.+):(\d+|skip)$/, async (ctx) => {
+  bot.action(/^rate:([a-f0-9]{24}):([1-5]|skip)$/i, async (ctx) => {
     await ctx.answerCbQuery();
     const orderId   = ctx.match[1];
     const ratingStr = ctx.match[2];
@@ -155,9 +155,13 @@ module.exports = function registerFeedback(bot) {
 
   // ── Prompt for comment ─────────────────────────────────────────────────────────
 
-  bot.action(/^rate_comment:(.+)$/, async (ctx) => {
-    await ctx.answerCbQuery();
+  bot.action(/^rate_comment:([a-f0-9]{24})$/i, async (ctx) => {
     const reviewId = ctx.match[1];
+    const own = await Review.findOne({ _id: reviewId, telegramId: ctx.from.id }).catch(() => null);
+    if (!own) {
+      return ctx.answerCbQuery('❌ ဒီ review က သင့်အကောင့်နဲ့ မဆိုင်ပါ။', { show_alert: true }).catch(() => {});
+    }
+    await ctx.answerCbQuery();
     ctx.session.awaitingReviewComment = reviewId;
 
     await ctx.reply(
@@ -170,11 +174,11 @@ module.exports = function registerFeedback(bot) {
 
   // ── Skip comment ──────────────────────────────────────────────────────────────
 
-  bot.action(/^rate_skip_comment:(.+)$/, async (ctx) => {
+  bot.action(/^rate_skip_comment:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery('Thanks for your feedback!');
     ctx.session.awaitingReviewComment = null;
 
-    const review = await Review.findById(ctx.match[1]);
+    const review = await Review.findOne({ _id: ctx.match[1], telegramId: ctx.from.id }).catch(() => null);
     // If 4-5 stars but no comment — still forward if already has comment from before
     if (review?.isPublic && review.comment && !review.forwardedToChannel) {
       await forwardToChannel(review, ctx.telegram);
@@ -200,7 +204,7 @@ module.exports = function registerFeedback(bot) {
       return ctx.reply('❌ Comment too short. Try again or use /reviews.');
     }
 
-    const review = await submitComment(reviewId, comment, ctx.telegram);
+    const review = await submitComment(reviewId, ctx.from.id, comment, ctx.telegram);
     if (!review) return ctx.reply('❌ Could not save comment.');
 
     const isPublished = review.forwardedToChannel;

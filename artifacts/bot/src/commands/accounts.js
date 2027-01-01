@@ -14,6 +14,7 @@ const AccountSlot = require('../models/AccountSlot');
 const AccountGiveaway = require('../models/AccountGiveaway');
 const User = require('../models/User');
 const { config } = require('../../config/settings');
+const Nav = require('../services/NavigationService');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_QTY_BUTTONS = 8; // cap the per-purchase quantity picker
@@ -113,7 +114,10 @@ async function buildMyAccounts(telegramId) {
   if (!items.length) {
     return {
       text: `🎟 *ကျွန်ုပ်၏ Accounts*\n\n_ဝယ်ထားတဲ့ account မရှိသေးပါ။_`,
-      keyboard: Markup.inlineKeyboard([[Markup.button.callback('🔐 Account ဝယ်မယ်', 'acc_hub')]]),
+      keyboard: Markup.inlineKeyboard([
+        [Markup.button.callback('🔐 Account ဝယ်မယ်', 'acc_hub')],
+        Nav.homeButton(),
+      ]),
     };
   }
 
@@ -133,7 +137,10 @@ async function buildMyAccounts(telegramId) {
 
   return {
     text: `🎟 *ကျွန်ုပ်၏ Accounts (${items.length})*\n\`━━━━━━━━━━━━━━━━━━━━━━\`\n\n${lines.join('\n\n')}`,
-    keyboard: Markup.inlineKeyboard([[Markup.button.callback('🔐 နောက်ထပ်ဝယ်မယ်', 'acc_hub')]]),
+    keyboard: Markup.inlineKeyboard([
+      [Markup.button.callback('🔐 နောက်ထပ်ဝယ်မယ်', 'acc_hub')],
+      Nav.homeButton(),
+    ]),
   };
 }
 
@@ -192,6 +199,7 @@ async function buildHub() {
     ]);
   }
   rows.push([Markup.button.callback('🎟 ကျွန်ုပ်၏ Accounts', 'acc_mine')]);
+  rows.push(Nav.homeButton());
 
   return { text, keyboard: Markup.inlineKeyboard(rows) };
 }
@@ -378,7 +386,7 @@ module.exports = function registerAccounts(bot) {
           ? Markup.button.callback(buyLabel, buyAction)
           : Markup.button.callback('❌ Stock ကုန်နေပါသည်', 'acc_hub'),
       ],
-      [Markup.button.callback('🔙 Back', 'acc_hub')],
+      Nav.backHomeRow('acc_hub'),
     ]);
     await editOrReply(ctx, text, keyboard);
   });
@@ -394,7 +402,7 @@ module.exports = function registerAccounts(bot) {
     const maxN = Math.min(maxOne, MAX_QTY_BUTTONS, p.slotsPerUnit);
     if (maxN <= 0) {
       return editOrReply(ctx, '❌ Stock ကုန်နေပါသည်။',
-        Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', `acc_view:${p._id}`)]]));
+        Markup.inlineKeyboard([Nav.backHomeRow(`acc_view:${p._id}`)]));
     }
     const { price: fp, aging } = await effPrice(p);
     const word = p.accountType === 'shared' ? 'device' : 'member';
@@ -405,7 +413,7 @@ module.exports = function registerAccounts(bot) {
       if (row.length === 2) { rows.push(row); row = []; }
     }
     if (row.length) rows.push(row);
-    rows.push([Markup.button.callback('🔙 Back', `acc_view:${p._id}`)]);
+    rows.push(Nav.backHomeRow(`acc_view:${p._id}`));
     await editOrReply(
       ctx,
       `${p.emoji} *${esc(p.serviceName)}* — ${esc(p.planLabel)}\n\`━━━━━━━━━━━━━━━━━━━━━━\`\n\n` +
@@ -420,7 +428,12 @@ module.exports = function registerAccounts(bot) {
     await ctx.answerCbQuery();
     const p = await AccountProduct.findById(ctx.match[1]);
     if (!p || !p.isActive || !isMulti(p)) return ctx.reply('❌ ဒီ account ကို လက်ရှိ မရောင်းတော့ပါ။');
-    const qty = Math.max(1, parseInt(ctx.match[2], 10) || 1);
+    const qty = parseInt(ctx.match[2], 10);
+    if (!Number.isInteger(qty) || qty < 1 || qty > Math.min(MAX_QTY_BUTTONS, p.slotsPerUnit || MAX_QTY_BUTTONS)) {
+      await ctx.answerCbQuery().catch(() => {});
+      return ctx.reply('⚠️ အရေအတွက် မမှန်ပါ။ Premium Accounts ကနေ ပြန်ရွေးပါ။',
+        Markup.inlineKeyboard([Nav.backHomeRow('acc_hub')]));
+    }
     const user = await User.findByTelegramId(ctx.from.id);
     if (!user) return ctx.reply('❌ /start နှိပ်ပြီး အရင် စာရင်းသွင်းပေးပါ။');
     const { price: fp, aging, remaining } = await effPrice(p, qty);
@@ -442,7 +455,7 @@ module.exports = function registerAccounts(bot) {
         : `❌ _လက်ကျန်ငွေ မလုံလောက်ပါ။ /topup နဲ့ အရင်ဖြည့်ပေးပါ။_`);
     const rows = [];
     if (bal >= total) rows.push([Markup.button.callback('✅ အတည်ပြု ဝယ်မယ်', `acc_confirmq:${p._id}:${qty}`)]);
-    rows.push([Markup.button.callback('🔙 Back', `acc_qty:${p._id}`)]);
+    rows.push(Nav.backHomeRow(`acc_qty:${p._id}`));
     await editOrReply(ctx, text, Markup.inlineKeyboard(rows));
   });
 
@@ -468,7 +481,7 @@ module.exports = function registerAccounts(bot) {
         : `❌ _လက်ကျန်ငွေ မလုံလောက်ပါ။ /topup နဲ့ အရင်ဖြည့်ပေးပါ။_`);
     const rows = [];
     if (bal >= fp) rows.push([Markup.button.callback('✅ အတည်ပြု ဝယ်မယ်', `acc_confirm:${p._id}`)]);
-    rows.push([Markup.button.callback('❌ မဝယ်တော့ပါ', 'acc_hub')]);
+    rows.push(Nav.backHomeRow('acc_hub', '❌ မဝယ်တော့ပါ'));
     await editOrReply(ctx, text, Markup.inlineKeyboard(rows));
   });
 
@@ -625,7 +638,12 @@ module.exports = function registerAccounts(bot) {
   bot.action(/^acc_confirmq:([^:]+):(\d+)$/, async (ctx) => {
     const p = await AccountProduct.findById(ctx.match[1]);
     if (!p || !p.isActive || !isMulti(p)) return ctx.answerCbQuery('❌ မရောင်းတော့ပါ', { show_alert: true });
-    const qty = Math.max(1, parseInt(ctx.match[2], 10) || 1);
+    const qty = parseInt(ctx.match[2], 10);
+    if (!Number.isInteger(qty) || qty < 1 || qty > Math.min(MAX_QTY_BUTTONS, p.slotsPerUnit || MAX_QTY_BUTTONS)) {
+      await ctx.answerCbQuery().catch(() => {});
+      return ctx.reply('⚠️ အရေအတွက် မမှန်ပါ။ Premium Accounts ကနေ ပြန်ရွေးပါ။',
+        Markup.inlineKeyboard([Nav.backHomeRow('acc_hub')]));
+    }
     const user = await User.findByTelegramId(ctx.from.id);
     if (!user) return ctx.answerCbQuery('❌ /start အရင်နှိပ်ပါ', { show_alert: true });
 

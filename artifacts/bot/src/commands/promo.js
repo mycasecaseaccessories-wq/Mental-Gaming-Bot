@@ -14,6 +14,7 @@ const {
   generateCoupon, listUserCoupons, scopeText, discountText,
 } = require('../services/PromoService');
 const { price } = require('../utils/ui');
+const Nav = require('../services/NavigationService');
 
 // Escape legacy-Markdown special chars in dynamic text
 function escMd(s) {
@@ -33,6 +34,7 @@ module.exports = function registerPromo(bot) {
           [Markup.button.callback('🎟 Enter Promo Code', 'promo_enter')],
           [Markup.button.callback('💼 My Coupons',       'promo_my_coupons')],
           [Markup.button.callback('🛒 Go to Shop',       'nav:go:shop')],
+          Nav.homeButton(),
         ]),
       }
     );
@@ -124,7 +126,10 @@ module.exports = function registerPromo(bot) {
     if (!coupons.length) {
       return ctx.reply(
         `💼 *My Coupons*\n\nသုံးလို့ရတဲ့ coupon မရှိသေးပါ။\n_ငွေဖြည့်တာ / promotion တွေကနေ coupon ရနိုင်ပါတယ်_ 🎁`,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
+          [Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')],
+          Nav.homeButton(),
+        ]) }
       );
     }
 
@@ -135,7 +140,10 @@ module.exports = function registerPromo(bot) {
 
     await ctx.reply(
       `💼 *My Coupons (${coupons.length})*\n\n${lines.join('\n\n')}\n\n_Order တင်တဲ့အခါ promo code အဆင့်မှာ ဒီ coupon တွေ ခလုတ်အနေနဲ့ ပေါ်ပါမယ်_ 🛒`,
-      { parse_mode: 'Markdown' }
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
+        [Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')],
+        Nav.homeButton(),
+      ]) }
     );
   }
 

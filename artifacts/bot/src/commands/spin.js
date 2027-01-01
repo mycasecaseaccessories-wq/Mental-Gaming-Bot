@@ -4,6 +4,9 @@ const { canFreeSpinToday, nextFreeSpinIn, getEffectivePrizePool, getSpinCost } =
 const { formatCountdown } = require('../services/FlashSaleService');
 const { price } = require('../utils/ui');
 const User = require('../models/User');
+const { Markup } = require('telegraf');
+const Nav = require('../services/NavigationService');
+const { mainMenuKeyboardFor } = require('../utils/keyboard');
 
 module.exports = function registerSpin(bot) {
 
@@ -25,6 +28,20 @@ module.exports = function registerSpin(bot) {
   bot.action('spin_wheel_start', checkRestrictions('spin'), async (ctx) => {
     await ctx.answerCbQuery();
     await ctx.scene.enter('spin_wheel_scene');
+  });
+
+  // Result buttons are shown after the scene leaves, so they need global
+  // handlers (scene actions only fire while inside the scene).
+  bot.action('spin_again', checkRestrictions('spin'), async (ctx) => {
+    await ctx.answerCbQuery();
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    await ctx.scene.enter('spin_wheel_scene');
+  });
+
+  bot.action('spin_done', async (ctx) => {
+    await ctx.answerCbQuery();
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    await ctx.reply('🏠 ပင်မ Menu သို့ ပြန်ရောက်ပါပြီ။', await mainMenuKeyboardFor(ctx));
   });
 
   bot.command('spininfo', async (ctx) => {
@@ -50,7 +67,10 @@ module.exports = function registerSpin(bot) {
       `🪙 Your Coins: *${user.balanceCoin.toLocaleString()} MC*\n\n` +
       `*Prize Probabilities:*\n${lines.join('\n')}\n\n` +
       `_Tap /spin to play!_`,
-      { parse_mode: 'Markdown' }
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
+        [Markup.button.callback('🎰 Spin', 'spin_wheel_start')],
+        Nav.backHomeRow('rw_hub', '🔙 Rewards'),
+      ]) }
     );
   });
 };

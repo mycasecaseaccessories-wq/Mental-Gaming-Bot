@@ -117,8 +117,10 @@ async function submitRating(orderId, telegramId, rating) {
 
 // ── Submit comment (called after rating) ──────────────────────────────────────
 
-async function submitComment(reviewId, comment, telegram) {
-  const review = await Review.findById(reviewId);
+async function submitComment(reviewId, telegramId, comment, telegram) {
+  // Ownership-scoped: a forwarded comment button must not let another user
+  // write (or publish) a comment on someone else's review.
+  const review = await Review.findOne({ _id: reviewId, telegramId });
   if (!review) return null;
 
   review.comment  = comment.slice(0, 500);

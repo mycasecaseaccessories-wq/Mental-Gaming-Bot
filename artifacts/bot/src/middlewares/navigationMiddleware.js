@@ -16,7 +16,33 @@ const Nav = require('../services/NavigationService');
 const { setUserTheme, buildSettingsKeyboard, getTheme } = require('../services/ThemeService');
 const User = require('../models/User');
 
+// Persistent main-menu reply-keyboard labels (both languages). Tapping one
+// is a fresh top-level entry, so stale Nav history must not make Back
+// return to a previous section.
+const MAIN_MENU_LABELS = new Set([
+  '👤 Profile', '👤 My Profile', '👤 ပရိုဖိုင်', '🛍 Store', '🛍 ဈေးဆိုင်',
+  '🎁 Rewards', '🎁 ဆုများ', '💰 Wallet', '💰 My Wallet', '💰 ပိုက်ဆံအိတ်',
+  '💵 Top Up', '💵 ငွေဖြည့်ရန်', '💰 Top Up',
+  '📦 My Orders', '📦 အော်ဒါများ', '👥 Referral', '👥 မိတ်ဆက်',
+  '🎟 Promo', '🎟 ပရိုမို', '💬 Help', '💬 အကူအညီ',
+  '💡 အကြံပြုစာ', '❤️ Feedback',
+  '🎁 Giveaway', '🎁 Free Accounts', '🎁 အခမဲ့ရယူမယ်', '🎯 Ref Campaign',
+  '⚙️ Settings', '⚙️ ဆက်တင်', '🌐 Outline VPN',
+]);
+
 function navigationMiddleware(bot) {
+  bot.on('text', async (ctx, next) => {
+    if (MAIN_MENU_LABELS.has(ctx.message?.text)) Nav.clearHistory(ctx);
+    return next();
+  });
+
+  // Inert buttons (pagination "2/5" indicator, disabled states). Registered
+  // here, before command modules, so customers get a silent answer instead
+  // of an admin-only denial from a module-level noop handler.
+  bot.action('noop', async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+  });
+
   bot.action('nav:back', async (ctx) => {
     await ctx.answerCbQuery();
     await Nav.back(ctx);
@@ -30,6 +56,12 @@ function navigationMiddleware(bot) {
 
   bot.action(/^nav:go:(.+)$/, async (ctx) => {
     const folderId = ctx.match[1];
+    // Folder ids are short slugs (optionally cat:<24-hex>); reject anything
+    // else before it reaches the registry/session history.
+    if (!/^[a-z0-9_:-]{1,64}$/i.test(folderId)) {
+      await ctx.answerCbQuery('⚠️ ဒီ button က သက်တမ်းကုန်သွားပါပြီ။ /start နှိပ်ပါ။', { show_alert: true }).catch(() => {});
+      return;
+    }
     await ctx.answerCbQuery();
     await Nav.navigate(ctx, folderId, true);
   });
@@ -37,6 +69,10 @@ function navigationMiddleware(bot) {
   // ── Theme setter ───────────────────────────────────────────────────────────
   bot.action(/^theme_set:(.+)$/, async (ctx) => {
     const themeName = ctx.match[1];
+    if (!['light', 'dark', 'auto'].includes(themeName)) {
+      await ctx.answerCbQuery('⚠️ Theme မမှန်ပါ။', { show_alert: true }).catch(() => {});
+      return;
+    }
     await ctx.answerCbQuery(`Theme: ${themeName}`);
 
     try {
@@ -70,7 +106,7 @@ function navigationMiddleware(bot) {
       const theme = getTheme(ctx.user);
       const currentTheme = ctx.user?.theme || 'auto';
       const { t } = require('../utils/i18n');
-      const { mainMenuKeyboard } = require('../utils/keyboard');
+      const { mainMenuKeyboardFor } = require('../utils/keyboard');
 
       const themeLabel = currentTheme === 'auto'
         ? (lang === 'mm' ? 'အလိုလျောက် (မြန်မာအချိန်)' : 'Auto (Myanmar Time)')
@@ -89,7 +125,7 @@ function navigationMiddleware(bot) {
       //    the persistent buttons at the bottom actually update for the user.
       await ctx.reply(
         `🌐 ${t(ctx, 'settings.menu_updated')}`,
-        mainMenuKeyboard(ctx)
+        await mainMenuKeyboardFor(ctx)
       );
     } catch (err) {
       await ctx.reply(`❌ ${err.message}`);

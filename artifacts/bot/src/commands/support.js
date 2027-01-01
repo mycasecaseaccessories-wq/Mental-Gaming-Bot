@@ -73,6 +73,30 @@ module.exports = function registerSupport(bot) {
     await ctx.scene.enter('support_scene');
   });
 
+  // Screenshot-choice buttons are shown after the support scene leaves, so
+  // they need global handlers (scene actions only fire inside the scene).
+  bot.action('sup_attach_screenshot', async (ctx) => {
+    await ctx.answerCbQuery();
+    if (!ctx.session?.pendingTicketData) {
+      return ctx.reply('⚠️ Session သက်တမ်းကုန်သွားပါပြီ။ /support နှိပ်ပြီး ပြန်စပါ။',
+        Markup.inlineKeyboard([Nav.homeButton()]));
+    }
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    ctx.session.awaitingTicketScreenshot = true;
+    await ctx.reply(
+      '📸 *Screenshot ပို့ပေးပါ။*\n\nPhoto အနေနဲ့ ပို့ပါ (file မဟုတ်ပါ)။\nScreenshot မပါဘဲ ticket ဖန်တီးချင်ရင် /skip ရိုက်ပါ။',
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  bot.action('sup_skip_screenshot', async (ctx) => {
+    await ctx.answerCbQuery('Ticket ဖန်တီးနေပါတယ်…');
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    ctx.session.awaitingTicketScreenshot = false;
+    const supportScene = require('../scenes/supportScene');
+    return supportScene.createTicketFromSession(ctx, []);
+  });
+
   // ── Owner: Support direct-contact account (panel + /setsupportcontact) ────
 
   async function buildSupportContactPanel() {
@@ -233,7 +257,10 @@ module.exports = function registerSupport(bot) {
         `🎫 *My Support Tickets*\n\nNo tickets yet.`,
         {
           parse_mode: 'Markdown',
-          ...Markup.inlineKeyboard([[Markup.button.callback('💬 Open Support', 'support_ai_start')]]),
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('💬 Open Support', 'support_ai_start')],
+            Nav.homeButton(),
+          ]),
         }
       );
     }
@@ -252,7 +279,10 @@ module.exports = function registerSupport(bot) {
 
     await ctx.reply(
       `🎫 *My Support Tickets (${tickets.length})*\n\n${lines.join('\n\n')}`,
-      { parse_mode: 'Markdown' }
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
+        [Markup.button.callback('💬 Open Support', 'support_ai_start')],
+        Nav.homeButton(),
+      ]) }
     );
   });
 

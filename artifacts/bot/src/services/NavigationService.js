@@ -17,6 +17,9 @@ const { getTheme } = require('./ThemeService');
 
 const registry = new Map();
 
+// Cap the history stack so a long session cannot grow it without bound.
+const MAX_HISTORY = 25;
+
 // Dynamic resolvers handle folders whose id is not known at startup
 // (e.g. catalog:<id>). Each resolver: { match(id)→bool, build(ctx,theme,id)→{text,keyboard} }
 const dynamicResolvers = [];
@@ -48,7 +51,12 @@ function getFolder(id) {
 }
 
 function getHistory(ctx) {
-  if (!ctx.session.nav) ctx.session.nav = { history: [] };
+  // Session may be missing (expired/restarted process, non-session update);
+  // navigation must degrade to a fresh stack instead of crashing.
+  if (!ctx.session) ctx.session = {};
+  if (!ctx.session.nav || !Array.isArray(ctx.session.nav.history)) {
+    ctx.session.nav = { history: [] };
+  }
   return ctx.session.nav.history;
 }
 
@@ -56,7 +64,15 @@ function pushHistory(ctx, folderId) {
   const history = getHistory(ctx);
   if (history[history.length - 1] !== folderId) {
     history.push(folderId);
+    if (history.length > MAX_HISTORY) {
+      history.splice(0, history.length - MAX_HISTORY);
+    }
   }
+}
+
+function isNotModifiedError(err) {
+  const description = String(err?.response?.description || err?.message || '').toLowerCase();
+  return description.includes('message is not modified');
 }
 
 function popHistory(ctx) {
@@ -66,6 +82,7 @@ function popHistory(ctx) {
 }
 
 function clearHistory(ctx) {
+  if (!ctx.session) ctx.session = {};
   ctx.session.nav = { history: [] };
 }
 
@@ -76,7 +93,24 @@ async function navigate(ctx, folderId, editMessage = false) {
   const folder = resolveFolder(folderId);
   if (!folder) {
     console.warn(`[Nav] Folder not found: ${folderId}`);
-    return ctx.reply('❌ Menu not found.');
+    return ctx.reply(
+      '⚠️ ဒီ menu က မရှိတော့ပါ။ ပင်မ menu ကနေ ပြန်စပါ။\n_This menu is no longer available._',
+      Markup.inlineKeyboard([[Markup.button.callback('🏠 ပင်မ Menu', 'nav:home')]])
+    );
+  }
+
+  // Admin folders must never render for customers, even if a stale or
+  // forwarded admin button reaches a customer chat.
+  if (folder.requiresAdmin) {
+    const AdminService = require('./AdminService');
+    const allowed = ctx.from?.id ? await AdminService.isAdmin(ctx.from.id) : false;
+    if (!allowed) {
+      console.warn(`[Nav] Blocked non-admin ${ctx.from?.id} from folder ${folderId}`);
+      if (ctx.callbackQuery) {
+        await ctx.answerCbQuery('⛔ ခွင့်ပြုချက်မရှိပါ။', { show_alert: true }).catch(() => {});
+      }
+      return ctx.reply('⛔ Access denied.');
+    }
   }
 
   pushHistory(ctx, folderId);
@@ -96,7 +130,12 @@ async function navigate(ctx, folderId, editMessage = false) {
     });
 
   if (editMessage && ctx.callbackQuery?.message) {
-    return ctx.editMessageText(text, opts).catch(() => reply());
+    return ctx.editMessageText(text, opts).catch((err) => {
+      // Same content re-rendered (e.g. Back to the current menu): the
+      // message already shows the right thing — do not send a duplicate.
+      if (isNotModifiedError(err)) return null;
+      return reply();
+    });
   }
   return reply();
 }
@@ -120,6 +159,24 @@ async function back(ctx) {
  */
 function backButton(label = '🔙 Back') {
   return [Markup.button.callback(label, 'nav:back')];
+}
+
+/**
+ * Build a consistent home button row.
+ */
+function homeButton(label = '🏠 ပင်မ Menu') {
+  return [Markup.button.callback(label, 'nav:home')];
+}
+
+/**
+ * Standard customer-submenu footer: Back (to the parent screen callback)
+ * and Home side by side, so no submenu is a dead end.
+ */
+function backHomeRow(backCallback = 'nav:back', backLabel = '🔙 Back') {
+  return [
+    Markup.button.callback(backLabel, backCallback),
+    Markup.button.callback('🏠 ပင်မ Menu', 'nav:home'),
+  ];
 }
 
 /**
@@ -155,6 +212,10 @@ module.exports = {
   back,
   clearHistory,
   backButton,
+  homeButton,
+  backHomeRow,
+  isNotModifiedError,
+  MAX_HISTORY,
   folderButton,
   itemButton,
   buildRows,

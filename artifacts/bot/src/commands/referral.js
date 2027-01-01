@@ -33,6 +33,7 @@ const Referral        = require('../models/Referral');
 const FraudFlag       = require('../models/FraudFlag');
 const SystemStatus    = require('../models/SystemStatus');
 const User            = require('../models/User');
+const Nav             = require('../services/NavigationService');
 
 function escapeMarkdown(value) {
   return String(value == null ? '' : value).replace(/([_*`[\\]])/g, '\\\\$1');
@@ -388,7 +389,8 @@ module.exports = function registerReferral(bot) {
       const stats = await getStats(ctx.from.id);
 
       if (!stats.referralEnabled) {
-        return ctx.reply('⏸ The referral program is currently paused. Check back soon!');
+        return ctx.reply('⏸ Referral program ကို လက်ရှိ ရပ်ထားပါတယ်။ နောက်မှ ပြန်ကြည့်ပေးပါ။',
+          Markup.inlineKeyboard([Nav.homeButton()]));
       }
 
       const modeStr = modeLabel(stats.commissionMode, stats.commissionType);
@@ -440,6 +442,8 @@ module.exports = function registerReferral(bot) {
             Markup.button.callback('🏆 Leaderboard',   'ref_leaderboard'),
             Markup.button.callback('🔄 Refresh',       'ref_refresh'),
           ],
+          ...detailButtons,
+          Nav.homeButton(),
         ]),
       });
     } catch (err) {
@@ -457,7 +461,8 @@ module.exports = function registerReferral(bot) {
       const stats = await getStats(ctx.from.id);
 
       if (!stats.referralEnabled) {
-        return ctx.reply('⏸ Referral program is currently paused.');
+        return ctx.reply('⏸ Referral program ကို လက်ရှိ ရပ်ထားပါတယ်။',
+          Markup.inlineKeyboard([Nav.homeButton()]));
       }
 
       const inviteText = buildShareText(stats);
@@ -477,6 +482,7 @@ module.exports = function registerReferral(bot) {
               '📤 Share Now',
               `https://t.me/share/url?url=${encodeURIComponent(stats.link)}&text=${encodeURIComponent(inviteText)}`
             )],
+            Nav.backHomeRow('ref_refresh', '🔙 Referral'),
           ]),
         }
       );
@@ -489,7 +495,8 @@ module.exports = function registerReferral(bot) {
 
   bot.command('reflead', async (ctx) => {
     const board = await getLeaderboard(10);
-    if (!board.length) return ctx.reply('🏆 No referrals completed yet. Be the first!');
+    if (!board.length) return ctx.reply('🏆 ပြီးဆုံးတဲ့ referral မရှိသေးပါ။ ပထမဆုံး ဖြစ်လိုက်ပါ!',
+      Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '🔙 Referral')]));
 
     const medal = ['🥇', '🥈', '🥉'];
     const lines = board.map((entry, i) => {
@@ -501,7 +508,7 @@ module.exports = function registerReferral(bot) {
     await ctx.reply(
       `🏆 *Referral Leaderboard*\n\n${lines.join('\n')}\n\n` +
       `_Share your link with /reflink to climb the ranks!_`,
-      { parse_mode: 'Markdown' }
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '🔙 Referral')]) }
     );
   });
 
@@ -511,23 +518,26 @@ module.exports = function registerReferral(bot) {
     await ctx.answerCbQuery();
     const board = await getLeaderboard(10);
     if (!board.length) {
-      return ctx.reply('🏆 No completed referrals yet!');
+      return ctx.reply('🏆 ပြီးဆုံးတဲ့ referral မရှိသေးပါ။',
+        Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '🔙 Referral')]));
     }
     const medal = ['🥇', '🥈', '🥉'];
     const lines = board.map((entry, i) => {
       const tag = entry.user.username ? `@${entry.user.username}` : `User ${entry.user.telegramId}`;
       return `${medal[i] || `${i + 1}.`} ${tag} — *${entry.count}* refs — ${(((entry.totalCoins || 0) + (entry.totalKS || 0))).toLocaleString()} MC earned`;
     });
-    await ctx.reply(`🏆 *Referral Leaderboard*\n\n${lines.join('\n')}`, { parse_mode: 'Markdown' });
+    await ctx.reply(`🏆 *Referral Leaderboard*\n\n${lines.join('\n')}`,
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '🔙 Referral')]) });
   });
 
   // ── Inline: referral detail ──────────────────────────────────────────────────
 
-  bot.action(/^ref_detail:(.+)$/, async (ctx) => {
+  bot.action(/^ref_detail:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery();
     const user = await User.findByTelegramId(ctx.from.id);
     const referral = user ? await Referral.findOne({ _id: ctx.match[1], referrerId: user._id }).populate('refereeId', 'username first_name telegramId') : null;
-    if (!referral) return ctx.reply('❌ Referral detail not found.');
+    if (!referral) return ctx.reply('❌ Referral အသေးစိတ် မတွေ့ပါ။',
+      Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '🔙 Referral')]));
     const earned = (referral.totalCommissionCoins || 0) + (referral.totalCommissionKS || 0);
     const name = referral.refereeId?.username ? `@${referral.refereeId.username}` : referral.refereeId?.first_name || 'User';
     return ctx.editMessageText(
@@ -537,7 +547,7 @@ module.exports = function registerReferral(bot) {
       `Joined: *${referral.createdAt.toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })} MMT*\\n` +
       `Commission earned: *${earned.toLocaleString()} MC*\\n` +
       (referral.isFraudSuspected ? `\\n🔒 *Under fraud review:* ${escapeMarkdown(referral.fraudReason || 'Review pending')}\\n` : ''),
-      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('↩️ Back to Referral', 'ref_refresh')]]) }
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('ref_refresh', '↩️ Back to Referral')]) }
     );
   });
 
@@ -556,6 +566,7 @@ module.exports = function registerReferral(bot) {
           parse_mode: 'Markdown',
           ...Markup.inlineKeyboard([
             [Markup.button.callback('🔄 Refresh Again', 'ref_refresh')],
+            Nav.homeButton(),
           ]),
         }
       );

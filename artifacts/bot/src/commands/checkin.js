@@ -20,6 +20,7 @@ const { checkRestrictions } = require('../middlewares/checkRestrictions');
 const { price } = require('../utils/ui');
 const { t } = require('../utils/i18n');
 const User = require('../models/User');
+const Nav = require('../services/NavigationService');
 
 async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -124,6 +125,7 @@ module.exports = function registerCheckIn(bot) {
           ...Markup.inlineKeyboard([
             [Markup.button.callback(t(ctx, 'checkin.calendar'),  'ci_calendar')],
             [Markup.button.callback(t(ctx, 'checkin.my_streak'), 'ci_streak')],
+            Nav.backHomeRow('rw_hub', '🔙 Rewards'),
           ]),
         }
       );
@@ -149,6 +151,7 @@ module.exports = function registerCheckIn(bot) {
           ...Markup.inlineKeyboard([
             [Markup.button.callback(t(ctx, 'checkin.calendar'),  'ci_calendar')],
             [Markup.button.callback(t(ctx, 'checkin.my_streak'), 'ci_streak')],
+            Nav.backHomeRow('rw_hub', '🔙 Rewards'),
           ]),
         }
       ).catch(() => {});
@@ -211,6 +214,7 @@ module.exports = function registerCheckIn(bot) {
           ? [Markup.button.callback(t(ctx, 'streak.checked_today'), 'ci_noop')]
           : [Markup.button.callback(t(ctx, 'streak.checkin_now'), 'ci_do')],
         [Markup.button.callback(t(ctx, 'streak.view_calendar'), 'ci_calendar')],
+        Nav.backHomeRow('rw_hub', '🔙 Rewards'),
       ]),
     });
   }
@@ -250,13 +254,15 @@ module.exports = function registerCheckIn(bot) {
             Markup.button.callback('▶', `ci_cal:${nextMonth.y}:${nextMonth.m}`),
           ],
           [Markup.button.callback(t(ctx, 'calendar.my_streak_btn'), 'ci_streak')],
+          Nav.backHomeRow('rw_hub', '🔙 Rewards'),
         ]),
       }
     );
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────────
-  bot.action('ci_do', async (ctx) => {
+  // Same restriction gate as every other check-in entry point.
+  bot.action('ci_do', checkRestrictions('checkin'), async (ctx) => {
     await ctx.answerCbQuery('Checking in!');
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
     await handleCheckIn(ctx);
@@ -275,9 +281,12 @@ module.exports = function registerCheckIn(bot) {
   });
 
   bot.action(/^ci_cal:(\d+):(\d+)$/, async (ctx) => {
+    const year  = parseInt(ctx.match[1], 10);
+    const month = parseInt(ctx.match[2], 10);
+    if (year < 2020 || year > 2100 || month < 1 || month > 12) {
+      return ctx.answerCbQuery('⚠️ ရက်စွဲ မမှန်ပါ။', { show_alert: true }).catch(() => {});
+    }
     await ctx.answerCbQuery();
-    const year  = parseInt(ctx.match[1]);
-    const month = parseInt(ctx.match[2]);
 
     const today = getMSTToday();
     const [y, m] = (year && month)
@@ -306,6 +315,7 @@ module.exports = function registerCheckIn(bot) {
             Markup.button.callback('▶', `ci_cal:${nextMonth.y}:${nextMonth.m}`),
           ],
           [Markup.button.callback('📊 My Streak', 'ci_streak')],
+          Nav.backHomeRow('rw_hub', '🔙 Rewards'),
         ]),
       }
     ).catch(() => {});

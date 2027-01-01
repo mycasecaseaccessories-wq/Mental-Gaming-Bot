@@ -53,6 +53,7 @@ Nav.register({
         Markup.button.callback('💳 Topup History', 'topup_history'),
       ],
       [Markup.button.callback(t(ctx, 'wallet.btn_coinhistory'), 'coin_history')],
+      Nav.homeButton(),
     ]);
 
     return { text, keyboard };
@@ -92,7 +93,10 @@ async function renderKsHistory(ctx, user, page, filterType) {
 
   if (!txs.length) {
     const msg = filterType ? '💳 Topup မှတ်တမ်း မရှိသေးပါ။' : t(ctx, 'wallet.no_ks_history');
-    return ctx.reply(msg);
+    return ctx.reply(msg, Markup.inlineKeyboard([
+      [Markup.button.callback(t(ctx, 'wallet.btn_topup'), 'start_topup')],
+      Nav.backHomeRow('nav:go:wallet_view', t(ctx, 'wallet.back_to_wallet')),
+    ]));
   }
 
   const totalPages = Math.ceil(total / PER_PAGE);
@@ -106,7 +110,7 @@ async function renderKsHistory(ctx, user, page, filterType) {
 
   const keyboard = Markup.inlineKeyboard([
     ...(navButtons.length ? [navButtons] : []),
-    [Markup.button.callback(t(ctx, 'wallet.back_to_wallet'), 'nav:go:wallet_view')],
+    Nav.backHomeRow('nav:go:wallet_view', t(ctx, 'wallet.back_to_wallet')),
   ]);
 
   return ctx.reply(header + lines.join('\n\n'), { parse_mode: 'Markdown', ...keyboard });
@@ -120,7 +124,9 @@ async function renderCoinHistory(ctx, user, page) {
     countHistory(user._id, { wallet: 'Coin' }),
   ]);
 
-  if (!txs.length) return ctx.reply(t(ctx, 'wallet.no_coin_history'));
+  if (!txs.length) return ctx.reply(t(ctx, 'wallet.no_coin_history'), Markup.inlineKeyboard([
+    Nav.backHomeRow('nav:go:wallet_view', t(ctx, 'wallet.back_to_wallet')),
+  ]));
 
   const coinIcon = { Bonus: '🎁', Debit: '📤', Reward: '🏆', Cashback: '💸', Referral: '🤝' };
   const totalPages = Math.ceil(total / PER_PAGE);
@@ -139,7 +145,7 @@ async function renderCoinHistory(ctx, user, page) {
 
   const keyboard = Markup.inlineKeyboard([
     ...(navButtons.length ? [navButtons] : []),
-    [Markup.button.callback(t(ctx, 'wallet.back_to_wallet'), 'nav:go:wallet_view')],
+    Nav.backHomeRow('nav:go:wallet_view', t(ctx, 'wallet.back_to_wallet')),
   ]);
 
   return ctx.reply(
@@ -169,7 +175,7 @@ module.exports = function registerWallet(bot) {
     await Nav.navigate(ctx, 'wallet_view');
   });
 
-  bot.hears(['💰 Wallet', '💰 ပိုက်ဆံအိတ်'], async (ctx) => {
+  bot.hears(['💰 My Wallet', '💰 Wallet', '💰 ပိုက်ဆံအိတ်'], async (ctx) => {
     await Nav.navigate(ctx, 'wallet_view');
   });
 

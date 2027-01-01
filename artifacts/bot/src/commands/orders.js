@@ -14,6 +14,18 @@ const Order = require('../models/Order');
 
 const PAGE_SIZE = 8;
 
+// ── Ownership-scoped order lookup ─────────────────────────────────────────────
+// Inline buttons stay live when forwarded, so every order action must verify
+// the order belongs to the tapper before showing delivered codes or acting.
+async function findOwnOrder(ctx, orderId, populateProduct = false) {
+  const User = require('../models/User');
+  const user = ctx.user?._id ? ctx.user : await User.findByTelegramId(ctx.from.id);
+  if (!user) return null;
+  let query = Order.findOne({ _id: orderId, userId: user._id });
+  if (populateProduct) query = query.populate('productId');
+  return query;
+}
+
 // ── Status filter icon map ─────────────────────────────────────────────────────
 const STATUS_ICON = {
   Pending:    '🟡',
@@ -70,7 +82,7 @@ function ordersKeyboard(page, totalPages, filter, orderRows) {
     ...orderRows,
   ];
   if (navBtns.length) rows.push(navBtns);
-  rows.push(Nav.backButton('🔙 Main Menu'));
+  rows.push(Nav.homeButton('🏠 Main Menu'));
 
   return Markup.inlineKeyboard(rows);
 }
@@ -81,7 +93,7 @@ Nav.register({
   title: '📦 My Orders',
   build: async (ctx, theme) => {
     const data = await buildOrdersPage(ctx.from.id, 1, 'all');
-    if (!data) return { text: '❌ Could not load orders.', keyboard: Markup.inlineKeyboard([Nav.backButton()]) };
+    if (!data) return { text: '❌ အော်ဒါများ မဆွဲတင်နိုင်ပါ။ /start နှိပ်ပြီး ပြန်စမ်းပါ။', keyboard: Markup.inlineKeyboard([Nav.homeButton()]) };
 
     if (!data.orders.length) {
       return {
@@ -94,7 +106,7 @@ Nav.register({
         }]),
         keyboard: Markup.inlineKeyboard([
           [Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')],
-          Nav.backButton('🔙 Main Menu'),
+          Nav.homeButton('🏠 Main Menu'),
         ]),
       };
     }
@@ -144,16 +156,16 @@ module.exports = function registerOrders(bot) {
   });
 
   // ── Paginated orders list ─────────────────────────────────────────────────
-  bot.action(/^orders_list:(\d+):(\w+)$/, async (ctx) => {
-    await ctx.answerCbQuery();
-    const page   = parseInt(ctx.match[1], 10);
+  bot.action(/^orders_list:(\d+):(all|pending|completed|cancelled)$/, async (ctx) => {
+    const page   = Math.max(1, Math.min(parseInt(ctx.match[1], 10) || 1, 10000));
     const filter = ctx.match[2];
     const theme  = getTheme(ctx.user);
 
     const data = await buildOrdersPage(ctx.from.id, page, filter);
     if (!data || !data.orders.length) {
-      return ctx.answerCbQuery('No orders found for this filter.', { show_alert: true });
+      return ctx.answerCbQuery('ဒီ filter မှာ အော်ဒါ မရှိပါ။', { show_alert: true });
     }
+    await ctx.answerCbQuery();
 
     const { orders, total, totalPages, cMap } = data;
     const orderRows = orders.map((o) => [
@@ -190,8 +202,8 @@ module.exports = function registerOrders(bot) {
     const orderId = ctx.match[1];
 
     try {
-      const order = await Order.findById(orderId).populate('productId');
-      if (!order) return ctx.reply('❌ Order not found.');
+      const order = await findOwnOrder(ctx, orderId, true);
+      if (!order) return ctx.reply('❌ Order not found in your account.');
 
       const theme   = getTheme(ctx.user);
       const product = order.productId;
@@ -265,7 +277,8 @@ module.exports = function registerOrders(bot) {
       if (order.status === 'Success' && order.deliveredData) {
         buttons.push([Markup.button.callback('📋 Copy Code', `order_copy_code:${orderId}`)]);
       }
-      buttons.push(Nav.backButton('🔙 My Orders'));
+      // Explicit parent: nav:back would pop my_orders and land on main.
+      buttons.push(Nav.backHomeRow('nav:go:my_orders', '🔙 My Orders'));
 
       await ctx.reply(text, {
         parse_mode: 'Markdown',
@@ -280,8 +293,8 @@ module.exports = function registerOrders(bot) {
   bot.action(/^order_copy_code:(.+)$/, async (ctx) => {
     await ctx.answerCbQuery('Sending code...');
     const orderId = ctx.match[1];
-    const order = await Order.findById(orderId);
-    if (!order?.deliveredData) return ctx.answerCbQuery('No code available.', { show_alert: true });
+    const order = await findOwnOrder(ctx, orderId);
+    if (!order?.deliveredData) return ctx.reply('❌ No code available for this order in your account.');
 
     await ctx.reply(
       `📬 *Your Game Code*\n\n` +
@@ -298,8 +311,8 @@ module.exports = function registerOrders(bot) {
     const orderId = ctx.match[1];
 
     try {
-      const order = await Order.findById(orderId).populate('productId');
-      if (!order?.productId) return ctx.reply('❌ Product not found.');
+      const order = await findOwnOrder(ctx, orderId, true);
+      if (!order?.productId) return ctx.reply('❌ Order not found in your account.');
       if (!order.productId.isActive) {
         return ctx.reply('❌ This product is no longer available.');
       }
@@ -327,10 +340,12 @@ module.exports = function registerOrders(bot) {
     const { cancelAndRefund } = require('../services/OrderService');
 
     try {
+      const own = await findOwnOrder(ctx, orderId);
+      if (!own) return ctx.reply('❌ Order not found in your account.');
       await cancelAndRefund(orderId, ctx.from.id, 'Cancelled by customer');
       await ctx.editMessageText(
         `❌ *Order Cancelled*\n\nYour order \`${orderId.slice(-8).toUpperCase()}\` has been cancelled.\n_Your wallet refund has been processed._`,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('nav:go:my_orders', '🔙 My Orders')]) }
       );
     } catch (err) {
       await ctx.reply(`❌ ${err.message}`);

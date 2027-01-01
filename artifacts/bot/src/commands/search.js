@@ -10,6 +10,7 @@ const Product = require('../models/Product');
 const ThemeService = require('../services/ThemeService');
 const { buildMessage, price, truncate } = require('../utils/ui');
 const { t } = require('../utils/i18n');
+const Nav = require('../services/NavigationService');
 
 const MAX_RESULTS = 20;
 
@@ -27,7 +28,7 @@ async function runSearch(ctx, rawQuery) {
         title: t(ctx, 'shop.search_title'),
         lines: [`${theme.emoji.warning} ${t(ctx, 'shop.search_too_short')}`],
       }]),
-      { parse_mode: 'Markdown' },
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('nav:go:shop', '🛒 Shop')]) },
     );
   }
 
@@ -46,7 +47,7 @@ async function runSearch(ctx, rawQuery) {
         title: t(ctx, 'shop.search_title'),
         lines: [`${theme.emoji.warning} ${t(ctx, 'shop.search_none')} "${q}"`],
       }]),
-      { parse_mode: 'Markdown' },
+      { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('nav:go:shop', '🛒 Shop')]) },
     );
   }
 
@@ -65,6 +66,7 @@ async function runSearch(ctx, rawQuery) {
     ],
   }]);
 
+  rows.push(Nav.backHomeRow('nav:go:shop', '🛒 Shop'));
   return ctx.reply(text, { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
 }
 

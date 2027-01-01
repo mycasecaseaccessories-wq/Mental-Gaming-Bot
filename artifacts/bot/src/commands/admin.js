@@ -629,6 +629,7 @@ function guideMenuKeyboard() {
 Nav.register({
   id: 'admin_main',
   title: '🔧 Admin Panel',
+  requiresAdmin: true,
   build: async (ctx, theme) => {
     const [pending, processing, activeProducts, totalUsers] = await Promise.all([
       Order.countDocuments({ status: 'Pending' }),

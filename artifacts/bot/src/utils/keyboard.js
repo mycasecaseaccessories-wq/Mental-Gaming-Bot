@@ -7,22 +7,49 @@ function mainMenuKeyboard(ctxOrLang, webAppConfig = null, outlineBotUsername = n
   if (webAppConfig?.enabled && webAppConfig?.url) {
     rows.push([{ text: webAppConfig.text || '🛍️ Mental Gaming Store', web_app: { url: webAppConfig.url } }]);
   }
+  // Top Up is the highest-frequency money action, so it gets a direct
+  // main-menu entry instead of hiding inside Wallet. Check-In/Spin stay in
+  // the Rewards hub and Premium Accounts in the Store hub to avoid bloat.
   rows.push(
-    [L('menu.profile'),  L('menu.store')],
-    [L('menu.rewards'),  L('menu.wallet')],
-    [L('menu.orders'),   L('menu.referral')],
-    [L('menu.promo'),    L('menu.help')],
+    [L('menu.store'),    L('menu.topup')],
+    [L('menu.wallet'),   L('menu.orders')],
+    [L('menu.rewards'),  L('menu.referral')],
+    [L('menu.freebie'),  L('menu.promo')],
+    [L('menu.profile'),  L('menu.help')],
     ['💡 အကြံပြုစာ', '❤️ Feedback'],
   );
-  // Keep the giveaway center as a top-level shortcut, directly above Settings.
-  // It remains available even when no active giveaway is configured so the user
-  // receives the same empty-state experience as the existing /freebie entrypoint.
-  rows.push([L('menu.freebie')]);
   if (hasActiveRefCampaign) rows.push(['🎯 Ref Campaign']);
 
   // Outline VPN is an in-bot hub now — always visible.
   rows.push([L('menu.settings'), L('menu.outline_vpn')]);
   return Markup.keyboard(rows).resize();
+}
+
+/**
+ * Main menu with the same Mini App / Ref Campaign rows /start sends.
+ * Home/Back paths that re-send the reply keyboard must use this, otherwise
+ * those rows silently disappear until the next /start.
+ */
+async function mainMenuKeyboardFor(ctx) {
+  let webAppConfig = null;
+  let hasActiveRefCampaign = false;
+  try {
+    const SystemStatus = require('../models/SystemStatus');
+    const status = await SystemStatus.get();
+    const url = status?.miniAppButtonUrl
+      || process.env.MINI_APP_URL
+      || 'https://mental-gaming-store.vercel.app/';
+    webAppConfig = {
+      enabled: status?.miniAppButtonEnabled !== false,
+      url,
+      text: status?.miniAppButtonText || '🛍️ Mental Gaming Store',
+    };
+  } catch (_) { /* fall back to plain menu */ }
+  try {
+    const RefCampaign = require('../models/RefCampaign');
+    hasActiveRefCampaign = (await RefCampaign.countDocuments({ isActive: true })) > 0;
+  } catch (_) { /* no campaign row */ }
+  return mainMenuKeyboard(ctx, webAppConfig, null, hasActiveRefCampaign);
 }
 
 function adminMenuKeyboard(role = 'OWNER') {
@@ -110,6 +137,7 @@ function userActionKeyboard(telegramId, isBlocked) {
 
 module.exports = {
   mainMenuKeyboard,
+  mainMenuKeyboardFor,
   adminMenuKeyboard,
   adminSectionKeyboard,
   confirmKeyboard,

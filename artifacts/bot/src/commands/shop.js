@@ -70,10 +70,13 @@ function withStyle(button, style) {
 }
 
 function backRow() {
-  return Nav.backButton().map((button) => withStyle(button, 'danger'));
+  return [
+    withStyle(Markup.button.callback('🔙 Back', 'nav:back'), 'danger'),
+    Markup.button.callback('🏠 ပင်မ Menu', 'nav:home'),
+  ];
 }
 
-const { mainMenuKeyboard } = require('../utils/keyboard');
+const { mainMenuKeyboardFor } = require('../utils/keyboard');
 
 Nav.register({
   id: 'main',
@@ -98,7 +101,7 @@ Nav.register({
     ]);
 
     // Reply keyboard (persistent buttons) — no inline buttons on the main menu
-    return { text, keyboard: mainMenuKeyboard(ctx) };
+    return { text, keyboard: await mainMenuKeyboardFor(ctx) };
   },
 });
 
@@ -281,7 +284,7 @@ module.exports = function registerShop(bot) {
     await ctx.answerCbQuery('This product is currently out of stock.', { show_alert: true });
   });
 
-  bot.action(/^product:(.+)$/, async (ctx) => {
+  bot.action(/^product:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery();
     const productId = ctx.match[1];
     const ref = await loadingMessage(ctx, '⌛ Loading product\\.\\.\\.');
@@ -292,8 +295,9 @@ module.exports = function registerShop(bot) {
     let productKeyboard = null;
 
     try {
-      product = await Product.findById(productId);
-      if (!product) return resolveMessage(ctx, ref, t(ctx, 'shop.product_not_found'));
+      product = await Product.findById(productId).catch(() => null);
+      if (!product || !product.isActive) return resolveMessage(ctx, ref, t(ctx, 'shop.product_not_found'),
+        Markup.inlineKeyboard([Nav.backHomeRow('nav:go:shop', '🛒 Shop')]));
 
       const theme = require('../services/ThemeService').getTheme(ctx.user);
       const stockLabel = product.stockCount === -1
@@ -331,7 +335,10 @@ module.exports = function registerShop(bot) {
       const shopReturnFolder = currentFolder === 'shop' || String(currentFolder || '').startsWith('cat:')
         ? currentFolder
         : 'shop';
-      const productBackRow = [withStyle(Markup.button.callback('🔙 Back', `nav:go:${shopReturnFolder}`), 'danger')];
+      const productBackRow = [
+        withStyle(Markup.button.callback('🔙 Back', `nav:go:${shopReturnFolder}`), 'danger'),
+        Markup.button.callback('🏠 ပင်မ Menu', 'nav:home'),
+      ];
       productKeyboard = Markup.inlineKeyboard([
         [orderButton],
         ...(shareUrl ? [[withStyle(Markup.button.url('📤 Share', shareUrl), 'primary')]] : []),
