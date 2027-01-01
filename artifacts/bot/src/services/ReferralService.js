@@ -26,8 +26,17 @@ const { checkReferralFraud, checkTopupFraud } = require('./FraudDetector');
 
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+// Codes are stored uppercase; lookups normalize to uppercase so a deep link
+// typed/shared in any case still resolves (see registerReferral).
+function normalizeRefCode(refCode) {
+  return String(refCode || '').trim().toUpperCase();
+}
+
 function buildCode(telegramId) {
-  const suffix = Array.from({ length: 4 }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join('');
+  // 8-char random suffix (was 4): same <last-3-digits><suffix> format, far
+  // fewer collisions/guesses. Existing shorter codes keep working — lookup
+  // is by exact stored value, not by length.
+  const suffix = Array.from({ length: 8 }, () => CHARS[Math.floor(Math.random() * CHARS.length)]).join('');
   const prefix = String(telegramId).slice(-3);
   return `${prefix}${suffix}`;
 }
@@ -37,16 +46,39 @@ async function getOrCreateCode(telegramId) {
   if (!user) throw new Error('User not found');
   if (user.referralCode) return user.referralCode;
 
-  let code;
-  let attempts = 0;
-  do {
-    code = buildCode(telegramId);
-    if (++attempts > 20) throw new Error('Could not generate unique referral code');
-  } while (await User.findOne({ referralCode: code }));
-
-  user.referralCode = code;
-  await user.save();
-  return code;
+  // Atomic claim: only set the code while it is still null/missing, so two
+  // concurrent calls can never mint two different codes for one user — the
+  // loser re-reads and returns the winner's code.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const code = buildCode(telegramId);
+    try {
+      if (typeof User.findOneAndUpdate !== 'function') {
+        // Lightweight test doubles only; production uses the atomic branch.
+        if (await User.findOne({ referralCode: code })) continue;
+        user.referralCode = code;
+        await user.save();
+        return code;
+      }
+      const claimed = await User.findOneAndUpdate(
+        { _id: user._id, $or: [{ referralCode: null }, { referralCode: { $exists: false } }] },
+        { $set: { referralCode: code } },
+        { new: true }
+      );
+      if (claimed) return claimed.referralCode || code;
+      // No match: a concurrent call already set a code (or the user is gone).
+      const fresh = await User.findById(user._id);
+      if (fresh?.referralCode) return fresh.referralCode;
+      if (!fresh) throw new Error('User not found');
+      // Still codeless (e.g. legacy empty value raced us) — retry the claim.
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      // Code collided with another user's code, or a concurrent claim won.
+      const fresh = await User.findById(user._id).catch(() => null);
+      if (fresh?.referralCode) return fresh.referralCode;
+      // Otherwise mint a fresh code and retry.
+    }
+  }
+  throw new Error('Could not generate unique referral code');
 }
 
 function getReferralLink(code, tag = null) {
@@ -97,51 +129,97 @@ function maskName(username, firstName) {
 // ── Register referral (called from /start deep link) ─────────────────────────
 
 async function registerReferral(newUserId, refCode, telegram = null) {
+  const code = normalizeRefCode(refCode);
+  if (!code) return null;
+
   const referee = await User.findById(newUserId);
   if (!referee) return null;
+
+  // Newness gate: only a user who has never deposited can be referred.
+  // Without this, an existing customer could retroactively attach a
+  // "referrer" (e.g. their own alt) and farm commission + welcome bonus
+  // on top-ups they were going to make anyway.
+  if ((referee.totalDeposited || 0) !== 0) return null;
+  if (referee.isBlocked) return null;
 
   // Already referred?
   const existing = await Referral.findOne({ refereeId: newUserId });
   if (existing) return null;
 
-  // Find referrer by code
-  const referrer = await User.findOne({ referralCode: refCode });
+  // Find referrer by code (case-insensitive: codes are stored uppercase)
+  const referrer = await User.findOne({ referralCode: code });
   if (!referrer) return null;
 
-  // No self-referral
+  // No self-referral, and a blocked account cannot earn referral rewards.
   if (referrer._id.toString() === newUserId.toString()) return null;
+  if (referrer.isBlocked) return null;
 
   // Read live commission config
   const status = await SystemStatus.get();
   if (!status.referralEnabled) return null;
 
-  const referral = await Referral.create({
-    referrerId:     referrer._id,
-    refereeId:      newUserId,
-    referralCode:   refCode,
-    status:         'Pending',
-    commissionMode: status.referralCommissionMode || 'first',
-    commissionRate: status.referralCommissionRate || 2,
-  });
+  let referral;
+  try {
+    referral = await Referral.create({
+      referrerId:     referrer._id,
+      refereeId:      newUserId,
+      referralCode:   code,
+      status:         'Pending',
+      commissionMode: status.referralCommissionMode || 'first',
+      commissionRate: status.referralCommissionRate || 2,
+    });
+  } catch (err) {
+    // refereeId is unique: a concurrent /start won the race. Not an error.
+    if (err?.code === 11000) return null;
+    throw err;
+  }
 
-  // ── Run fraud detection ────────────────────────────────────────────────────
-  const { shouldBlock, flags } = await checkReferralFraud({
-    newUserId,
-    referrerId: referrer._id,
-    refCode,
-    telegram,
-    referral,
-  });
+  // ── Run fraud detection (fail-closed) ─────────────────────────────────────
+  // If the fraud check itself throws we must NOT leave a payable Pending
+  // referral behind: freeze it for admin review and deny silently.
+  let fraud;
+  try {
+    fraud = await checkReferralFraud({
+      newUserId,
+      referrerId: referrer._id,
+      refCode: code,
+      telegram,
+      referral,
+    });
+  } catch (err) {
+    console.error('[Referral] Fraud check failed — freezing referral:', err.message);
+    referral.status           = 'Frozen';
+    referral.isFraudSuspected = true;
+    referral.fraudReason      = 'fraud_check_error';
+    try {
+      await referral.save();
+    } catch (_) {
+      // Last resort: conditional update so it still cannot be paid out
+      // (processTopupCommission requires Pending/Active + not fraud).
+      if (typeof Referral.updateOne === 'function') {
+        await Referral.updateOne(
+          { _id: referral._id },
+          { $set: { status: 'Frozen', isFraudSuspected: true, fraudReason: 'fraud_check_error' } }
+        ).catch((e) => console.error('[Referral] Freeze after fraud-check error failed:', e.message));
+      }
+    }
+    await auditLog(referee.telegramId, 'REFERRAL_FRAUD_FROZEN', referral._id.toString(), 'System', {
+      referrerId: referrer.telegramId,
+      flags: ['fraud_check_error'],
+    }).catch(() => {});
+    return null;
+  }
 
+  const { shouldBlock, flags } = fraud || {};
   if (shouldBlock) {
     referral.status           = 'Frozen';
     referral.isFraudSuspected = true;
-    referral.fraudReason      = flags.map((f) => f.type).join(', ');
+    referral.fraudReason      = (flags || []).map((f) => f.type).join(', ');
     await referral.save();
 
     await auditLog(referee.telegramId, 'REFERRAL_FRAUD_FROZEN', referral._id.toString(), 'System', {
       referrerId: referrer.telegramId,
-      flags: flags.map((f) => f.type),
+      flags: (flags || []).map((f) => f.type),
     });
 
     return null; // silently deny — no bonus notice to suspicious user
@@ -157,7 +235,7 @@ async function registerReferral(newUserId, refCode, telegram = null) {
 
   await auditLog(referee.telegramId, 'REFERRAL_REGISTERED', referral._id.toString(), 'System', {
     referrerId: referrer.telegramId,
-    code: refCode,
+    code,
   });
 
   return { referral, referrer };
@@ -228,9 +306,152 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
     budgetReserved = reservation.reserved;
   }
 
-  const commissionTxId = topupTxId ? `referral:commission:${topupTxId}` : null;
+  // ── Claim-first ───────────────────────────────────────────────────────────
+  // Atomically claim this commission event on the referral BEFORE any money
+  // moves. Only the claim winner credits commission/welcome; a concurrent
+  // duplicate approval loses the claim, releases its budget reservation and
+  // returns null without paying. Wallet txIds stay deterministic, so a
+  // retry after a partial credit failure cannot double-pay.
+  //
+  // Callers should always pass the source top-up txId. When they don't
+  // (legacy callers), mint one for the claim/history so the event is still
+  // uniquely recorded — note this cannot deduplicate a retry of the SAME
+  // legacy call in 'every' mode, since each retry mints a fresh id
+  // ('first' mode is still protected by the bonusPaid claim predicate).
+  const effectiveTxId = topupTxId || `legacy-${Date.now()}-${require('crypto').randomUUID()}`;
+  const commissionTxId = `referral:commission:${effectiveTxId}`;
 
-  // ── Award referrer commission ─────────────────────────────────────────────
+  const isFirstTopup = !referral.bonusPaid;
+  // Policy: all rewards paid in Mental Coins only — fold any KS welcome
+  // bonus into MC (50 + 200 = 250 MC by default).
+  const welcomeCoins = isFirstTopup
+    ? (status.referralWelcomeBonusCoins || 50) + (status.referralWelcomeBonusKS || 200)
+    : 0;
+
+  const historyEntry = {
+    topupAmount,
+    commissionRate: rate,
+    commissionKS,
+    commissionCoins: commissionType === 'Coin' ? commissionKS : 0,
+    paidAt: new Date(),
+    txId: effectiveTxId,
+  };
+  const incKS    = commissionType === 'Coin' ? 0 : commissionKS;
+  const incCoins = commissionType === 'Coin' ? commissionKS : 0;
+  const prevState = {
+    bonusPaid: !!referral.bonusPaid,
+    status: referral.status,
+    completedAt: referral.completedAt || null,
+    topupAmount: referral.topupAmount || null,
+    refereeBonusCoins: referral.refereeBonus?.coins || 0,
+  };
+
+  const releaseBudget = async () => {
+    if (budgetReserved && typeof SystemStatus.releaseReferralBudget === 'function') {
+      budgetReserved = false;
+      await SystemStatus.releaseReferralBudget(commissionKS).catch(() => {});
+    }
+  };
+
+  const claimFilter = {
+    _id: referral._id,
+    status: { $in: ['Pending', 'Active'] },
+    isFraudSuspected: false,
+    'commissionHistory.txId': { $ne: effectiveTxId },
+    ...(referral.commissionMode === 'first' ? { bonusPaid: false } : {}),
+  };
+  const claimOps = {
+    $inc: { totalCommissionKS: incKS, totalCommissionCoins: incCoins },
+    $set: {
+      bonusPaid: true,
+      completedAt: referral.completedAt || new Date(),
+      topupAmount: referral.topupAmount || topupAmount,
+      status: referral.commissionMode === 'first' ? 'Completed' : 'Active',
+      // Record the welcome amount actually owed so a later reversal can
+      // debit exactly that, even if admin config changes meanwhile.
+      ...(isFirstTopup ? { 'refereeBonus.coins': welcomeCoins } : {}),
+    },
+    $push: { commissionHistory: historyEntry },
+  };
+
+  let updatedReferral;
+  try {
+    if (typeof Referral.findOneAndUpdate === 'function') {
+      updatedReferral = await Referral.findOneAndUpdate(claimFilter, claimOps, { new: true });
+    } else {
+      // Lightweight test doubles may expose only document.save(); production
+      // uses the atomic findOneAndUpdate branch above.
+      referral.totalCommissionKS = (referral.totalCommissionKS || 0) + incKS;
+      referral.totalCommissionCoins = (referral.totalCommissionCoins || 0) + incCoins;
+      Object.assign(referral, claimOps.$set);
+      if (isFirstTopup) referral.refereeBonus = { ...(referral.refereeBonus || {}), coins: welcomeCoins };
+      referral.commissionHistory = [...(referral.commissionHistory || []), historyEntry];
+      await referral.save();
+      updatedReferral = referral;
+    }
+  } catch (err) {
+    await releaseBudget();
+    throw err;
+  }
+  if (!updatedReferral) {
+    // Race loser / already claimed: no credits, and don't leak the budget.
+    await releaseBudget();
+    return null;
+  }
+
+  // Undo the claim if a credit fails, so the event can be retried cleanly.
+  // Any credit that already landed keeps its deterministic txId, so the
+  // retry's re-credit is an idempotent no-op in WalletService.
+  const rollbackClaim = async () => {
+    try {
+      if (typeof Referral.findOneAndUpdate !== 'function') {
+        referral.commissionHistory = (referral.commissionHistory || []).filter((e) => e.txId !== effectiveTxId);
+        referral.totalCommissionKS = (referral.totalCommissionKS || 0) - incKS;
+        referral.totalCommissionCoins = (referral.totalCommissionCoins || 0) - incCoins;
+        referral.bonusPaid = prevState.bonusPaid;
+        referral.status = prevState.status;
+        referral.completedAt = prevState.completedAt;
+        referral.topupAmount = prevState.topupAmount;
+        referral.refereeBonus = { ...(referral.refereeBonus || {}), coins: prevState.refereeBonusCoins };
+        await referral.save();
+        return;
+      }
+      const afterPull = await Referral.findOneAndUpdate(
+        { _id: referral._id, 'commissionHistory.txId': effectiveTxId },
+        {
+          $pull: { commissionHistory: { txId: effectiveTxId } },
+          $inc: { totalCommissionKS: -incKS, totalCommissionCoins: -incCoins },
+        },
+        { new: true }
+      );
+      if (!afterPull) return;
+      // Restore pre-claim flags only if no other commission event remains;
+      // a concurrent 'every'-mode claim must not be clobbered back to
+      // Pending/unpaid.
+      const remaining = (afterPull.commissionHistory || []).length;
+      const restore = remaining === 0
+        ? {
+            bonusPaid: prevState.bonusPaid,
+            status: prevState.status,
+            completedAt: prevState.completedAt,
+            topupAmount: prevState.topupAmount,
+            'refereeBonus.coins': prevState.refereeBonusCoins,
+          }
+        : {
+            bonusPaid: true,
+            status: referral.commissionMode === 'first' ? 'Completed' : 'Active',
+          };
+      if (typeof Referral.updateOne === 'function') {
+        await Referral.updateOne({ _id: referral._id }, { $set: restore });
+      } else {
+        await Referral.findOneAndUpdate({ _id: referral._id }, { $set: restore }, { new: true });
+      }
+    } catch (e) {
+      console.error('[ReferralService] Claim rollback failed:', e.message);
+    }
+  };
+
+  // ── Award referrer commission + referee welcome (claim winner only) ──────
   try {
     if (commissionKS > 0) {
       if (commissionType === 'KS' || commissionType === 'Both') {
@@ -244,82 +465,29 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
         await creditCoin(referrer._id, commissionKS, {
           type: 'Bonus',
           txId: commissionTxId,
-          note: `Referral coin commission — source ${topupTxId || 'legacy'}`,
+          note: `Referral coin commission — source ${effectiveTxId}`,
         });
       }
     }
-  } catch (err) {
-    if (budgetReserved && typeof SystemStatus.releaseReferralBudget === 'function') {
-      await SystemStatus.releaseReferralBudget(commissionKS).catch(() => {});
-    }
-    throw err;
-  }
 
-  // ── Welcome bonus for referee (first top-up only) ─────────────────────────
-  const isFirstTopup = !referral.bonusPaid;
-  let welcomeKS    = 0;
-  let welcomeCoins = 0;
-
-  if (isFirstTopup) {
-    // Policy: all rewards paid in Mental Coins only — fold any KS welcome bonus into MC.
-    welcomeKS    = 0;
-    welcomeCoins = (status.referralWelcomeBonusCoins || 50) + (status.referralWelcomeBonusKS || 200);
-
-    if (welcomeCoins > 0) {
+    // Welcome bonus for referee (first top-up only; 250 MC folded, above)
+    if (isFirstTopup && welcomeCoins > 0) {
       await creditCoin(referee._id, welcomeCoins, {
         type: 'Bonus',
         txId: `referral:welcome:${referral._id}`,
         note: 'Welcome bonus — joined via referral',
       });
     }
+  } catch (err) {
+    // Commission and/or welcome credit failed: undo the claim and release
+    // the budget reservation so a retry re-claims cleanly. A credit that
+    // already landed keeps its deterministic txId, so re-crediting on
+    // retry is an idempotent no-op — never a double payment, and the
+    // budget is not leaked by a welcome failure.
+    await rollbackClaim();
+    await releaseBudget();
+    throw err;
   }
-
-  // ── Update referral record atomically ─────────────────────────────────────
-  // The history txId predicate prevents two concurrent approvals from adding
-  // the same commission event twice. Wallet ledger txIds provide the second
-  // idempotency guard if a retry happens after the wallet credit.
-  const historyEntry = {
-    topupAmount,
-    commissionRate: rate,
-    commissionKS,
-    commissionCoins: commissionType === 'Coin' ? commissionKS : 0,
-    paidAt: new Date(),
-    txId: topupTxId,
-  };
-  const updateFilter = {
-    _id: referral._id,
-    status: { $in: ['Pending', 'Active'] },
-    isFraudSuspected: false,
-    ...(topupTxId ? { 'commissionHistory.txId': { $ne: topupTxId } } : {}),
-    ...(referral.commissionMode === 'first' ? { bonusPaid: false } : {}),
-  };
-  const updateOps = {
-    $inc: {
-      totalCommissionKS: commissionType === 'Coin' ? 0 : commissionKS,
-      totalCommissionCoins: commissionType === 'Coin' ? commissionKS : 0,
-    },
-    $set: {
-      bonusPaid: true,
-      completedAt: referral.completedAt || new Date(),
-      topupAmount: referral.topupAmount || topupAmount,
-      status: referral.commissionMode === 'first' ? 'Completed' : 'Active',
-    },
-    $push: { commissionHistory: historyEntry },
-  };
-  let updatedReferral;
-  if (typeof Referral.findOneAndUpdate === 'function') {
-    updatedReferral = await Referral.findOneAndUpdate(updateFilter, updateOps, { new: true });
-  } else {
-    // Lightweight test doubles may expose only document.save(); production uses
-    // the atomic findOneAndUpdate branch above.
-    referral.totalCommissionKS = (referral.totalCommissionKS || 0) + updateOps.$inc.totalCommissionKS;
-    referral.totalCommissionCoins = (referral.totalCommissionCoins || 0) + updateOps.$inc.totalCommissionCoins;
-    Object.assign(referral, updateOps.$set);
-    referral.commissionHistory = [...(referral.commissionHistory || []), historyEntry];
-    await referral.save();
-    updatedReferral = referral;
-  }
-  if (!updatedReferral) return null;
 
   // ── Referral campaign hook (first completion only) ────────────────────────
   if (updatedReferral.commissionHistory.length === 1) {
@@ -331,12 +499,14 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
     }
   }
 
+  // Money and claim are already settled — an audit failure must not make
+  // the caller retry (the retry would correctly no-op, but look failed).
   await auditLog(referee.telegramId, 'REFERRAL_COMMISSION_PAID', referral._id.toString(), 'System', {
     referrerId: referrer.telegramId,
     topupAmount,
     commissionKS,
     rate,
-  });
+  }).catch((err) => console.warn('[ReferralService] audit failed:', err.message));
 
   // ── Notify referrer (with tier badge) ────────────────────────────────────
   if (telegram) {
@@ -385,7 +555,7 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
     }
   }
 
-  return { referral, commissionKS, rate, isFirstTopup };
+  return { referral: updatedReferral, commissionKS, rate, isFirstTopup };
 }
 
 // ── Reverse a commission when the source top-up is refunded/charged back ────────
@@ -394,19 +564,37 @@ async function reverseTopupCommission(topupTxId, actorId = 'System', reason = 'S
 
   const referral = await Referral.findOne({ 'commissionHistory.txId': topupTxId });
   if (!referral) return null;
-  const entry = (referral.commissionHistory || []).find((item) => item.txId === topupTxId);
+  const history = referral.commissionHistory || [];
+  const entryIndex = history.findIndex((item) => item.txId === topupTxId);
+  const entry = history[entryIndex];
   if (!entry || entry.reversed) return null;
 
-  const reversalTxId = `referral:reversal:${topupTxId}`;
-  if (entry.commissionCoins > 0) {
-    await debitCoin(referral.referrerId, entry.commissionCoins, {
-      type: 'Debit',
-      txId: reversalTxId,
-      note: `Referral commission reversal — ${reason}`,
-    });
+  const commissionCoins = Math.abs(entry.commissionCoins || 0);
+  // The referee welcome bonus (250 MC folded) was paid alongside the FIRST
+  // commission event, so reversing that entry must reverse it too. Prefer
+  // the amount recorded at claim time (refereeBonus.coins); legacy referrals
+  // predate that recording, so fall back to the configured 50+200.
+  const isFirstEntry = entryIndex === 0;
+  let welcomeCoins = 0;
+  if (isFirstEntry) {
+    welcomeCoins = referral.refereeBonus?.coins > 0 ? referral.refereeBonus.coins : 0;
+    if (!welcomeCoins) {
+      try {
+        const status = await SystemStatus.get();
+        welcomeCoins = (status.referralWelcomeBonusCoins || 50) + (status.referralWelcomeBonusKS || 200);
+      } catch (_) {
+        welcomeCoins = 250;
+      }
+    }
   }
 
-  const updated = await Referral.findOneAndUpdate(
+  const reversalTxId = `referral:reversal:${topupTxId}`;
+  const welcomeReversalTxId = `referral:welcome-reversal:${referral._id}`;
+
+  // Claim the reversal first (reversed flag) so concurrent refund webhooks
+  // cannot both debit / both release budget. Debits below use deterministic
+  // txIds, so they are idempotent even if this claim is rolled back.
+  const claimed = await Referral.findOneAndUpdate(
     {
       _id: referral._id,
       commissionHistory: { $elemMatch: { txId: topupTxId, reversed: { $ne: true } } },
@@ -417,19 +605,115 @@ async function reverseTopupCommission(topupTxId, actorId = 'System', reason = 'S
         'commissionHistory.$.reversedAt': new Date(),
         'commissionHistory.$.reversalTxId': reversalTxId,
       },
-      $inc: { totalCommissionCoins: -Math.abs(entry.commissionCoins || 0) },
     },
     { new: true }
   );
-  if (!updated) return null;
+  if (!claimed) return null;
+
+  const unclaim = async () => {
+    await Referral.findOneAndUpdate(
+      {
+        _id: referral._id,
+        commissionHistory: { $elemMatch: { txId: topupTxId, reversed: true } },
+      },
+      {
+        $set: {
+          'commissionHistory.$.reversed': false,
+          'commissionHistory.$.reversedAt': null,
+          'commissionHistory.$.reversalTxId': null,
+        },
+      },
+      { new: true }
+    ).catch((e) => console.error('[ReferralService] Reversal unclaim failed:', e.message));
+  };
+
+  // Debit commission (referrer) and welcome (referee) independently. If a
+  // balance was already spent, WalletService refuses the debit — that must
+  // not throw forever on every refund retry: record the unrecovered amount
+  // as debt and keep the entry reversed. NOTE: the commissionHistory
+  // subdocument schema (models/Referral.js, strict) has no
+  // reversalDebtCoins field, so the debt is recorded via audit log +
+  // return value using existing fields only; adding the schema field is a
+  // follow-up for the model owner.
+  let commissionDebtCoins = 0;
+  let welcomeDebtCoins = 0;
+  const debitOrDebt = async (userId, amount, txId, note) => {
+    if (!(amount > 0)) return 0;
+    try {
+      await debitCoin(userId, amount, { type: 'Debit', txId, note });
+      return 0;
+    } catch (err) {
+      if (/insufficient/i.test(err.message || '')) return amount;
+      throw err;
+    }
+  };
+
+  try {
+    commissionDebtCoins = await debitOrDebt(
+      referral.referrerId, commissionCoins, reversalTxId,
+      `Referral commission reversal — ${reason}`
+    );
+    welcomeDebtCoins = await debitOrDebt(
+      referral.refereeId, welcomeCoins, welcomeReversalTxId,
+      `Referral welcome bonus reversal — ${reason}`
+    );
+  } catch (err) {
+    // Non-balance failure (e.g. DB down): unclaim so the refund can be
+    // retried; any debit that landed is txId-idempotent on retry.
+    await unclaim();
+    throw err;
+  }
+
+  const debtCoins = commissionDebtCoins + welcomeDebtCoins;
+  const recoveredCommissionCoins = commissionCoins - commissionDebtCoins;
+
+  // Totals reflect money actually recovered; an unrecovered (debt) portion
+  // is still in the referrer's hands, so it stays counted.
+  const updated = claimed;
+  if (recoveredCommissionCoins > 0 && typeof Referral.updateOne === 'function') {
+    await Referral.updateOne(
+      { _id: referral._id },
+      { $inc: { totalCommissionCoins: -recoveredCommissionCoins } }
+    ).catch((e) => console.error('[ReferralService] Reversal totals update failed:', e.message));
+  }
+
+  // Release the reward-budget reservation only for commission actually
+  // recovered (the welcome bonus was never budget-reserved).
+  // releaseReferralBudget itself no-ops outside the current day/month
+  // window, so reversing an old top-up cannot inflate today's budget.
+  if (recoveredCommissionCoins > 0 && typeof SystemStatus.releaseReferralBudget === 'function') {
+    await SystemStatus.releaseReferralBudget(recoveredCommissionCoins).catch(() => {});
+  }
 
   await auditLog(actorId, 'REFERRAL_COMMISSION_REVERSED', referral._id.toString(), 'Referral', {
     topupTxId,
     reversalTxId,
-    amountCoins: entry.commissionCoins || 0,
+    amountCoins: commissionCoins,
+    welcomeCoins,
+    welcomeReversalTxId: isFirstEntry ? welcomeReversalTxId : null,
+    debtCoins,
     reason,
-  });
-  return { referral: updated, entry, reversalTxId };
+  }).catch(() => {});
+  if (debtCoins > 0) {
+    await auditLog(actorId, 'REFERRAL_REVERSAL_DEBT', referral._id.toString(), 'Referral', {
+      topupTxId,
+      reversalTxId,
+      commissionDebtCoins,
+      welcomeDebtCoins,
+      debtCoins,
+      reason,
+    }).catch(() => {});
+  }
+  return {
+    referral: updated,
+    entry,
+    reversalTxId,
+    welcomeReversalTxId: isFirstEntry ? welcomeReversalTxId : null,
+    welcomeCoins,
+    debtCoins,
+    commissionDebtCoins,
+    welcomeDebtCoins,
+  };
 }
 
 // ── Legacy alias kept so old callers don't break during transition ─────────────
@@ -577,6 +861,7 @@ async function adminAdjustCommission(adminTid, userTid, amount, note = '') {
 
 module.exports = {
   getOrCreateCode,
+  normalizeRefCode,
   getReferralLink,
   registerReferral,
   processTopupCommission,

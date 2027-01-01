@@ -21,32 +21,45 @@ function rewardText(c) {
   return c.rewardLabel || 'Product';
 }
 
+// Ensure the referrer's campaign entry exists AND carries this referee as a
+// participant (pending). Used at registration time and as a backfill at
+// completion time — a referral registered before the campaign started (or
+// whose pending registration was missed) must still be countable, and the
+// pending->qualified transition in the counting update is the duplicate
+// guard, so the participant row has to exist before counting.
+async function ensureParticipant(camp, referrer, referee) {
+  const entryFilter = { campaignId: camp._id, telegramId: referrer.telegramId };
+  const participantMissing = {
+    ...entryFilter,
+    participants: { $not: { $elemMatch: { refereeId: referee._id } } },
+  };
+  const participant = {
+    refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date(),
+  };
+  try {
+    await RefCampaignEntry.updateOne(
+      participantMissing,
+      {
+        $setOnInsert: { userId: referrer._id, countedRefs: 0, totalRefs: 0, rewardsClaimed: 0 },
+        $push: { participants: participant },
+      },
+      { upsert: true }
+    );
+  } catch (err) {
+    // A concurrent registration may create the unique campaign/user entry
+    // first. Retry without upsert; never duplicate the referee.
+    if (err?.code !== 11000) throw err;
+    await RefCampaignEntry.updateOne(participantMissing, {
+      $push: { participants: participant },
+    });
+  }
+}
+
 async function registerPendingReferralForCampaigns(referrer, referee) {
   if (!referrer || !referee) return;
   const campaigns = await RefCampaign.getActiveMany();
   for (const camp of campaigns) {
-    const entryFilter = { campaignId: camp._id, telegramId: referrer.telegramId };
-    const participantMissing = {
-      ...entryFilter,
-      participants: { $not: { $elemMatch: { refereeId: referee._id } } },
-    };
-    try {
-      await RefCampaignEntry.updateOne(
-        participantMissing,
-        {
-          $setOnInsert: { userId: referrer._id, countedRefs: 0, totalRefs: 0, rewardsClaimed: 0 },
-          $push: { participants: { refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date() } },
-        },
-        { upsert: true }
-      );
-    } catch (err) {
-      // A concurrent referral registration may create the unique campaign/user
-      // entry first. Re-read/update without upsert; never duplicate the referee.
-      if (err?.code !== 11000) throw err;
-      await RefCampaignEntry.updateOne(participantMissing, {
-        $push: { participants: { refereeId: referee._id, telegramId: referee.telegramId, status: 'pending', joinedAt: new Date() } },
-      });
-    }
+    await ensureParticipant(camp, referrer, referee);
   }
 }
 
@@ -63,6 +76,11 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
     const camp = campaignOverride || await RefCampaign.getActive();
     if (!camp) return null;
     const participantFilter = referee ? { campaignId: camp._id, telegramId: referrer.telegramId, 'participants.refereeId': referee._id } : null;
+
+    // Backfill entry + pending participant if registration missed it (e.g.
+    // referral predates the campaign), so reject/qualified transitions and
+    // the counting guard below always have a participant row to act on.
+    if (referee) await ensureParticipant(camp, referrer, referee);
 
     // Anti-gaming: invited user's first top-up must meet the campaign minimum
     if (camp.minRefereeTopup > 0 && topupAmount < camp.minRefereeTopup) {
@@ -111,17 +129,12 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
       }
     }
 
-    if (participantFilter) {
-      // A referee can trigger multiple top-up callbacks. Only the first
-      // pending -> qualified transition is allowed to increment campaign stats.
-      const transition = await RefCampaignEntry.updateOne(
-        { campaignId: camp._id, telegramId: referrer.telegramId, participants: { $elemMatch: { refereeId: referee._id, status: 'pending' } } },
-        { $set: { 'participants.$.status': 'qualified', 'participants.$.topupAmount': topupAmount, 'participants.$.reason': null } }
-      );
-      if (transition && (transition.modifiedCount === 0 || transition.nModified === 0)) return null;
-    }
+    // NOTE: the participant is NOT marked qualified here. Qualification
+    // happens inside the atomic counting update below, in the same write
+    // that checks the invite caps — previously a cap-rejected referral was
+    // already burned as 'qualified' without ever being counted.
 
-    // Ensure entry exists (idempotent upsert)
+    // Ensure entry exists (idempotent upsert; no-op when referee backfill ran)
     await RefCampaignEntry.updateOne(
       { campaignId: camp._id, telegramId: referrer.telegramId },
       { $setOnInsert: { userId: referrer._id, countedRefs: 0, totalRefs: 0, rewardsClaimed: 0 } },
@@ -145,12 +158,29 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         { dailyInviteDate: { $ne: dayKey } },
       ];
     }
+    // Duplicate guard + qualification in the SAME atomic update as the cap
+    // check and counter increment: only a still-pending participant can be
+    // counted, and they become qualified exactly when counted. A cap
+    // rejection leaves them pending instead of falsely qualified.
+    if (referee) {
+      countFilter.participants = { $elemMatch: { refereeId: referee._id, status: 'pending' } };
+    }
     let entry = await RefCampaignEntry.findOneAndUpdate(
       countFilter,
-      { $inc: { totalRefs: 1, countedRefs: 1, dailyInviteCount: camp.maxDailyInvites > 0 ? 1 : 0 }, $set: { dailyInviteDate: dayKey } },
+      {
+        $inc: { totalRefs: 1, countedRefs: 1, dailyInviteCount: camp.maxDailyInvites > 0 ? 1 : 0 },
+        $set: {
+          dailyInviteDate: dayKey,
+          ...(referee ? {
+            'participants.$.status': 'qualified',
+            'participants.$.topupAmount': topupAmount,
+            'participants.$.reason': null,
+          } : {}),
+        },
+      },
       { new: true }
     );
-    if (!entry) return null; // invite cap reached — not counted
+    if (!entry) return null; // invite cap reached, or already qualified/rejected — not counted
 
     const granted = [];
     const coupons = []; // product_free reward coupon codes issued this round
@@ -190,15 +220,20 @@ async function onReferralCompletedForCampaign(referrer, telegram, referee = null
         break;
       }
 
-      // (3) Deliver reward
+      // (3) Deliver reward. Deterministic txId keyed by the reserved
+      // rewardsClaimed value: if delivery throws after the wallet actually
+      // credited and the reservations roll back, the retry re-reserves the
+      // same rewardsClaimed and WalletService dedupes on this txId instead
+      // of paying twice.
+      const rewardTxId = `refcampaign:${camp._id}:${entry._id}:${entry.rewardsClaimed}`;
       try {
         if (camp.rewardType === 'mc') {
           await creditCoin(referrer._id, camp.rewardAmount, {
-            type: 'Bonus', note: `Ref campaign reward: ${camp.title}`,
+            type: 'Bonus', txId: rewardTxId, note: `Ref campaign reward: ${camp.title}`,
           });
         } else if (camp.rewardType === 'ks') {
           await creditKS(referrer._id, camp.rewardAmount, {
-            type: 'Bonus', note: `Ref campaign reward: ${camp.title}`,
+            type: 'Bonus', txId: rewardTxId, note: `Ref campaign reward: ${camp.title}`,
           });
         } else if (camp.rewardType === 'product_free' || camp.rewardType === 'product_price') {
           // Product reward — issue a personal coupon for the selected bot product.

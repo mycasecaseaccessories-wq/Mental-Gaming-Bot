@@ -51,6 +51,7 @@ const redeemCodeSchema = new mongoose.Schema(
       {
         userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         at:     { type: Date, default: Date.now },
+        entryId: { type: String, default: null },
       },
     ],
 

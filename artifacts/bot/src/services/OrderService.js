@@ -16,7 +16,7 @@ const GameCode = require('../models/GameCode');
 const User = require('../models/User');
 const Promo = require('../models/Promo');
 const AccountGiveawayClaim = require('../models/AccountGiveawayClaim');
-const { debitKS, creditKS } = require('./WalletService');
+const { debitKS, creditKS, creditCoin } = require('./WalletService');
 const Transaction = require('../models/Transaction');
 const { auditLog } = require('./logger');
 const { config } = require('../../config/settings');
@@ -64,6 +64,20 @@ async function checkStockWarning(product, telegram) {
     }
   }
   return true;
+}
+
+/**
+ * A shop-giveaway coupon is a personal 100%-off code for exactly ONE unit
+ * (one unit of stock was reserved at claim time). Redeeming it with
+ * quantity > 1 would hand out the extra units free without reserving or
+ * decrementing stock for them — reject anything but quantity 1.
+ */
+function assertGiveawayCouponQuantity(giveawayClaim, quantity) {
+  if (giveawayClaim && quantity !== 1) {
+    const err = new Error('Giveaway coupon can only be used for quantity 1. Please order 1 unit with this coupon.');
+    err.code = 'GIVEAWAY_COUPON_QTY';
+    throw err;
+  }
 }
 
 // ── Create order (deducts wallet atomically) ─────────────────────────────────
@@ -119,16 +133,28 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
     if (promoCode) {
       const promo = await Promo.findOne({ code: String(promoCode).toUpperCase().trim() }).session(session);
       if (promo) {
-        const claimed = await AccountGiveawayClaim.findOneAndUpdate(
-          {
-            couponId: promo._id,
-            shopStockReserved: true,
-            shopStockConsumed: false,
-          },
-          { $set: { shopStockConsumed: true } },
-          { new: true, session }
-        );
-        usedGiveawayReservation = !!claimed;
+        // Is this coupon a shop-giveaway coupon? (Claim exists for it —
+        // covers both the reserved-stock and unlimited-stock cases.)
+        const giveawayClaim = await AccountGiveawayClaim.findOne({ couponId: promo._id })
+          .select('_id shopStockReserved shopStockConsumed')
+          .session(session)
+          .lean();
+        // 100% coupon + multi-qty = free extra units. Reject before any
+        // reservation is consumed; the transaction abort leaves the claim
+        // untouched so the winner can retry with quantity 1.
+        assertGiveawayCouponQuantity(giveawayClaim, requestedQuantity);
+        if (giveawayClaim?.shopStockReserved && !giveawayClaim.shopStockConsumed) {
+          const claimed = await AccountGiveawayClaim.findOneAndUpdate(
+            {
+              _id: giveawayClaim._id,
+              shopStockReserved: true,
+              shopStockConsumed: false,
+            },
+            { $set: { shopStockConsumed: true } },
+            { new: true, session }
+          );
+          usedGiveawayReservation = !!claimed;
+        }
       }
     }
 
@@ -334,6 +360,18 @@ async function cancelAndRefund(orderId, adminId, reason) {
       });
       await Order.updateOne({ _id: order._id }, { $set: { refundTransactionId: transaction.txId } });
       order.refundTransactionId = transaction.txId;
+    } else if (order.amount === 0 && order.coinCost > 0) {
+      // Coin-reward redemption (amount 0, MC spent in coinCost): refund the
+      // coins. Deterministic txId — creditCoin is idempotent on it, so a
+      // retry after a partial failure can never refund twice.
+      const coinTxId = `REFUND-COIN-${order._id}`;
+      await creditCoin(order.userId._id, order.coinCost, {
+        type: 'Refund',
+        note: `Coin refund for cancelled order #${String(orderId).slice(-8).toUpperCase()}`,
+        txId: coinTxId,
+      });
+      await Order.updateOne({ _id: order._id }, { $set: { refundTransactionId: coinTxId } });
+      order.refundTransactionId = coinTxId;
     }
   } catch (err) {
     // Refund failed — restore the order so it can be retried/completed;
@@ -479,6 +517,7 @@ async function addDigitalCodes(productId, codes, adminId) {
 }
 
 module.exports = {
+  assertGiveawayCouponQuantity,
   createOrder,
   markProcessing,
   completeOrder,

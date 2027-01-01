@@ -14,7 +14,7 @@
 
 const { Scenes, Markup } = require('telegraf');
 const User        = require('../models/User');
-const Transaction = require('../models/Transaction');
+const { creditCoin } = require('../services/WalletService');
 
 const BONUS_COINS = 100;
 
@@ -118,34 +118,39 @@ const KB = {
 // ── Award helper ──────────────────────────────────────────────────────────────
 
 async function awardBonus(telegramId) {
-  const user = await User.findOne({ telegramId });
-  if (!user || user.onboardingBonusClaimed) return user;
-
-  const balanceBefore = user.balanceCoin;
-  const balanceAfter  = balanceBefore + BONUS_COINS;
-
-  const updated = await User.findOneAndUpdate(
-    { telegramId },
-    { $inc: { balanceCoin: BONUS_COINS }, $set: { onboardingDone: true, onboardingBonusClaimed: true } },
+  // Atomic claim FIRST: only the caller that flips onboardingBonusClaimed
+  // from not-true to true may credit. Concurrent finish taps / scene
+  // re-entries lose the claim and credit nothing. (Previously the balance
+  // was incremented unconditionally and a manual Transaction with the
+  // invalid status 'Confirmed' was written alongside.)
+  const claimed = await User.findOneAndUpdate(
+    { telegramId, onboardingBonusClaimed: { $ne: true } },
+    { $set: { onboardingDone: true, onboardingBonusClaimed: true } },
     { new: true }
   );
+  if (!claimed) {
+    // Already claimed (or no such user) — return current state, no credit.
+    return User.findOne({ telegramId });
+  }
 
-  // Record transaction
   try {
-    await Transaction.create({
-      userId:        user._id,
-      type:          'Bonus',
-      wallet:        'Coin',
-      amount:        BONUS_COINS,
-      balanceBefore,
-      balanceAfter,
-      txId:          `ONBOARD_${user._id}`,
-      note:          'Welcome bonus — new user onboarding tour completed',
-      status:        'Confirmed',
+    // WalletService owns the balance move + ledger entry; the deterministic
+    // txId makes a retry after a partial failure idempotent.
+    const credited = await creditCoin(claimed._id, BONUS_COINS, {
+      type: 'Bonus',
+      txId: `ONBOARD_${telegramId}`,
+      note: 'Welcome bonus — new user onboarding tour completed',
     });
-  } catch (_) {} // duplicate prevention — txId is unique
-
-  return updated;
+    return credited || claimed;
+  } catch (err) {
+    // Credit failed: release the claim so the bonus is not burned without
+    // being paid (onboardingDone stays true — the tour itself is finished).
+    await User.updateOne(
+      { _id: claimed._id, onboardingBonusClaimed: true },
+      { $set: { onboardingBonusClaimed: false } }
+    ).catch(() => {});
+    throw err;
+  }
 }
 
 async function markSkipped(telegramId) {
@@ -259,5 +264,9 @@ onboardingScene.action('ob_skip', async (ctx) => {
 // ob_finish calls ctx.scene.leave() before these buttons are visible to the user,
 // so the scene is already exited by the time they are tapped.
 // Global handlers are registered in shop.js (onboard_goto_shop) and wallet.js (onboard_goto_wallet).
+
+// Exposed for tests / reuse; the scene remains the default export.
+onboardingScene.awardBonus = awardBonus;
+onboardingScene.BONUS_COINS = BONUS_COINS;
 
 module.exports = onboardingScene;

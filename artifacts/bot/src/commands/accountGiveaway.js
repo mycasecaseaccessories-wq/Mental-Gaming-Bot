@@ -19,7 +19,9 @@ const AccountProduct = require('../models/AccountProduct');
 const AccountCredential = require('../models/AccountCredential');
 const AccountSlot = require('../models/AccountSlot');
 const Product = require('../models/Product');
+const Promo = require('../models/Promo');
 const Order = require('../models/Order');
+const OrderArchive = require('../models/OrderArchive');
 const User = require('../models/User');
 const SystemStatus = require('../models/SystemStatus');
 const { config } = require('../../config/settings');
@@ -55,23 +57,106 @@ function requiredChannelsOf(ga) {
   return [];
 }
 
-async function clearGiveawayClaims(ga) {
-  // Return finite shop units that were reserved by claimed coupons but never
-  // consumed by an order. Then remove campaign-scoped claim history.
+/**
+ * CSV cell with spreadsheet formula-injection defence: a value whose first
+ * non-space character is = + - @ (or a tab/CR) would execute as a formula
+ * when the export is opened in Excel/Sheets, so prefix it with a single
+ * quote (displayed literally) before standard CSV quoting.
+ */
+function csvCell(v) {
+  let s = String(v ?? '');
+  if (/^\s*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+/** Strict non-negative integer for wizard input ("50" ok; "5.5"/"-3"/"50abc" not). */
+function parseStrictInt(text) {
+  const s = String(text ?? '').trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/** Telegram chat-member eligibility: restricted users who are still members count. */
+function isChannelMember(m) {
+  if (!m) return false;
+  if (['member', 'administrator', 'creator'].includes(m.status)) return true;
+  return m.status === 'restricted' && m.is_member === true;
+}
+
+/**
+ * Fresh atomic quota guard for the claim path. Evaluated against the CURRENT
+ * document (not the possibly-stale copy loaded for display): active, not past
+ * endAt (null = no deadline), and claimedCount below maxClaims (0 = unlimited).
+ */
+function quotaFilter(gaId, now = new Date()) {
+  return {
+    _id: gaId,
+    isActive: true,
+    $or: [{ endAt: null }, { endAt: { $gt: now } }],
+    $expr: {
+      $or: [
+        { $lte: [{ $ifNull: ['$maxClaims', 0] }, 0] },
+        { $lt: ['$claimedCount', '$maxClaims'] },
+      ],
+    },
+  };
+}
+
+/**
+ * Clear a giveaway's claims (delete / repick):
+ *  1. Deactivate minted-but-unconsumed shop coupons (currentUses 0) so a
+ *     cleared winner cannot still redeem a 100% coupon afterwards. Coupons
+ *     already redeemed are left alone.
+ *  2. Return finite shop stock reserved at claim time but never consumed —
+ *     via a per-claim atomic shopStockReserved true→false transition, so a
+ *     double-tap / concurrent clear can never return the same unit twice:
+ *     only claims THIS call transitioned count toward the stock $inc.
+ *  3. Remove the campaign-scoped claim history.
+ * `deps` is injectable for tests.
+ */
+async function clearGiveawayClaims(ga, deps = {}) {
+  const Claim = deps.Claim || AccountGiveawayClaim;
+  const PromoModel = deps.Promo || Promo;
+  const ProductModel = deps.Product || Product;
+
+  const claims = await Claim.find({ giveawayId: ga._id })
+    .select('_id couponId shopStockReserved shopStockConsumed')
+    .lean();
+
+  const couponIds = claims.map((c) => c.couponId).filter(Boolean);
+  let deactivatedCoupons = 0;
+  if (couponIds.length) {
+    // No catch: if deactivation fails, abort before deleting claims so the
+    // coupon IDs are not lost and the admin can retry the clear.
+    const res = await PromoModel.updateMany(
+      { _id: { $in: couponIds }, currentUses: 0 },
+      { $set: { isActive: false } }
+    );
+    deactivatedCoupons = res?.modifiedCount || 0;
+  }
+
+  let returnedStock = 0;
   if (ga?.kind === 'shop' && ga.shopProductId) {
-    const reserved = await AccountGiveawayClaim.countDocuments({
-      giveawayId: ga._id,
-      shopStockReserved: true,
-      shopStockConsumed: false,
-    });
-    if (reserved > 0) {
-      await Product.updateOne(
+    for (const claim of claims) {
+      if (!claim.shopStockReserved || claim.shopStockConsumed) continue;
+      const transitioned = await Claim.findOneAndUpdate(
+        { _id: claim._id, shopStockReserved: true, shopStockConsumed: false },
+        { $set: { shopStockReserved: false } },
+        { new: true }
+      ).catch(() => null);
+      if (transitioned) returnedStock++;
+    }
+    if (returnedStock > 0) {
+      await ProductModel.updateOne(
         { _id: ga.shopProductId, stockCount: { $ne: -1 } },
-        { $inc: { stockCount: reserved } }
+        { $inc: { stockCount: returnedStock } }
       ).catch(() => {});
     }
   }
-  await AccountGiveawayClaim.deleteMany({ giveawayId: ga._id });
+
+  await Claim.deleteMany({ giveawayId: ga._id });
+  return { returnedStock, deactivatedCoupons, clearedClaims: claims.length };
 }
 
 // ── Kind-agnostic helpers ────────────────────────────────────────────────────
@@ -149,17 +234,25 @@ async function checkRequirements(ga, ctx) {
 
   if (ga.requirePurchase) {
     const user = await User.findByTelegramId(ctx.from.id);
-    const bought = user
-      ? await Order.exists({ userId: user._id, status: 'Success' })
-      : false;
-    checks.push({ ok: !!bought, label: `🛒 Order တစ်ခါ အောင်မြင်စွာ ဝယ်ဖူးရမယ်` });
+    // Paid purchases only (amount > 0 — a free/coin/giveaway order does not
+    // count), including orders archived out of the live collection.
+    let bought = false;
+    if (user) {
+      const filter = { userId: user._id, status: 'Success', amount: { $gt: 0 } };
+      const [live, archived] = await Promise.all([
+        Order.exists(filter),
+        OrderArchive.exists(filter).catch(() => null),
+      ]);
+      bought = !!(live || archived);
+    }
+    checks.push({ ok: bought, label: `🛒 Order တစ်ခါ အောင်မြင်စွာ ဝယ်ဖူးရမယ်` });
   }
 
   for (const channel of requiredChannelsOf(ga)) {
     let joined = false;
     try {
       const m = await ctx.telegram.getChatMember(channel.chatId, ctx.from.id);
-      joined = ['member', 'administrator', 'creator'].includes(m?.status);
+      joined = isChannelMember(m);
     } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
     checks.push({
       ok: joined,
@@ -543,7 +636,7 @@ async function refreshAnnouncement(telegram, giveawayId, claimedCount, stockLeft
 
 // ── Module ───────────────────────────────────────────────────────────────────
 
-module.exports = function registerAccountGiveaway(bot) {
+function registerAccountGiveaway(bot) {
   // ══ USER SIDE ═══════════════════════════════════════════════════════════════
 
   // Entry (list or single) — no id
@@ -595,7 +688,14 @@ module.exports = function registerAccountGiveaway(bot) {
     // 2. Claim record FIRST — unique index blocks double claims
     let claim;
     try {
-      claim = await AccountGiveawayClaim.create({ giveawayId: ga._id, telegramId: ctx.from.id });
+      claim = await AccountGiveawayClaim.create({
+        giveawayId: ga._id,
+        telegramId: ctx.from.id,
+        status: 'pending',
+        kind: meta.kind,
+        productTitle: meta.sub ? `${meta.title} — ${meta.sub}` : meta.title,
+        username: ctx.from.username || null,
+      });
     } catch (err) {
       if (err?.code === 11000) {
         return ctx.answerCbQuery(
@@ -607,17 +707,19 @@ module.exports = function registerAccountGiveaway(bot) {
       return ctx.answerCbQuery('❌ တစ်ခုခုမှားနေပါတယ် — ခဏနေ ပြန်စမ်းပါ', { show_alert: true });
     }
 
+    // Rollback DELETES the pending claim (never persists 'failed') so the
+    // unique {giveawayId, telegramId} index cannot block a legitimate retry.
     const rollbackClaim = () => AccountGiveawayClaim.deleteOne({ _id: claim._id }).catch(() => {});
+    const markDelivered = (extra = {}) => AccountGiveawayClaim.updateOne(
+      { _id: claim._id },
+      { $set: { ...extra, status: 'delivered', deliveredAt: new Date() } }
+    ).catch(() => {});
 
-    // 3. Atomically take a quota slot (guards active + deadline + max)
-    const quotaGuard = {
-      _id: ga._id,
-      isActive: true,
-      ...(ga.endAt ? { endAt: { $gt: new Date() } } : {}),
-      ...(ga.maxClaims > 0 ? { claimedCount: { $lt: ga.maxClaims } } : {}),
-    };
+    // 3. Atomically take a quota slot. The filter is evaluated fresh against
+    // the stored document (active + endAt null-or-future + maxClaims), never
+    // against the possibly-stale `ga` copy loaded above.
     const updated = await AccountGiveaway.findOneAndUpdate(
-      quotaGuard,
+      quotaFilter(ga._id),
       { $inc: { claimedCount: 1 } },
       { new: true }
     );
@@ -625,7 +727,13 @@ module.exports = function registerAccountGiveaway(bot) {
       await rollbackClaim();
       return ctx.answerCbQuery('😢 နောက်ကျသွားပါပြီ — quota ကုန် (သို့) ပြီးဆုံးသွားပါပြီ', { show_alert: true });
     }
-    const releaseQuota = () => AccountGiveaway.updateOne({ _id: ga._id }, { $inc: { claimedCount: -1 } }).catch(() => {});
+    // FCFS position of this claim.
+    const quotaSeq = updated.claimedCount;
+    await AccountGiveawayClaim.updateOne({ _id: claim._id }, { $set: { quotaSeq } }).catch(() => {});
+    const releaseQuota = () => AccountGiveaway.updateOne(
+      { _id: ga._id, claimedCount: { $gt: 0 } },
+      { $inc: { claimedCount: -1 } }
+    ).catch(() => {});
 
     // 4. Dispatch by kind ──────────────────────────────────────────────────────
 
@@ -671,10 +779,8 @@ module.exports = function registerAccountGiveaway(bot) {
         await releaseQuota();
         return ctx.answerCbQuery('❌ တစ်ခုခုမှားနေပါတယ် — ခဏနေ ပြန်စမ်းပါ', { show_alert: true });
       }
-      await AccountGiveawayClaim.updateOne(
-        { _id: claim._id },
-        { $set: { couponId: promo._id, shopStockReserved, shopStockConsumed: false } }
-      ).catch(() => {});
+      // Coupon minted = delivered (winner can always find it in /mycoupons).
+      await markDelivered({ couponId: promo._id, shopStockReserved, shopStockConsumed: false });
       await ctx.answerCbQuery('🎉 ရပါပြီ!');
       await auditLog(ctx.from.id, 'CLAIM_GIVEAWAY_SHOP', promo._id.toString(), 'System', {
         product: p.name, code: promo.code, giveawayId: ga._id.toString(),
@@ -765,7 +871,7 @@ module.exports = function registerAccountGiveaway(bot) {
         return ctx.answerCbQuery('❌ တစ်ခုခုမှားနေပါတယ် — ခဏနေ ပြန်စမ်းပါ', { show_alert: true });
       }
 
-      await AccountGiveawayClaim.updateOne({ _id: claim._id }, { $set: { slotId: slot._id } }).catch(() => {});
+      await markDelivered({ slotId: slot._id });
       await ctx.answerCbQuery('🎉 ရပါပြီ!');
       await auditLog(ctx.from.id, 'CLAIM_GIVEAWAY_SLOT', cred._id.toString(), 'System', {
         product: `${p.serviceName} ${p.planLabel}`, giveawayId: ga._id.toString(),
@@ -847,7 +953,7 @@ module.exports = function registerAccountGiveaway(bot) {
       try { await cred.save(); } catch (e) { console.error('[Giveaway] ⚠️ expiry sync failed:', e.message); }
     }
 
-    await AccountGiveawayClaim.updateOne({ _id: claim._id }, { $set: { credentialId: cred._id } }).catch(() => {});
+    await markDelivered({ credentialId: cred._id });
     await ctx.answerCbQuery('🎉 ရပါပြီ!');
     await auditLog(ctx.from.id, 'CLAIM_GIVEAWAY_ACCOUNT', cred._id.toString(), 'System', {
       product: `${p.serviceName} ${p.planLabel}`, giveawayId: ga._id.toString(),
@@ -970,7 +1076,16 @@ module.exports = function registerAccountGiveaway(bot) {
     if (!p) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
     let ga = await AccountGiveaway.findOne({ productId: p._id });
     if (!ga) {
-      ga = await AccountGiveaway.create({ kind: 'account', productId: p._id, createdBy: ctx.from.id });
+      try {
+        ga = await AccountGiveaway.create({ kind: 'account', productId: p._id, createdBy: ctx.from.id });
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        ga = await AccountGiveaway.findOne({ productId: p._id }); // created concurrently
+        if (!ga) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ', { show_alert: true });
+        await ctx.answerCbQuery('ℹ️ ဒီ product အတွက် giveaway ရှိပြီးသားပါ');
+        const existing = await buildGaDetail(ga._id);
+        return editOrReply(ctx, existing.text, existing.keyboard);
+      }
       await auditLog(ctx.from.id, 'CREATE_GIVEAWAY', ga._id.toString(), 'System', {
         product: `${p.serviceName} ${p.planLabel}`,
       });
@@ -988,7 +1103,16 @@ module.exports = function registerAccountGiveaway(bot) {
     if (!p) return ctx.answerCbQuery('❌ Product မတွေ့ပါ', { show_alert: true });
     let ga = await AccountGiveaway.findOne({ shopProductId: p._id });
     if (!ga) {
-      ga = await AccountGiveaway.create({ kind: 'shop', shopProductId: p._id, createdBy: ctx.from.id });
+      try {
+        ga = await AccountGiveaway.create({ kind: 'shop', shopProductId: p._id, createdBy: ctx.from.id });
+      } catch (err) {
+        if (err?.code !== 11000) throw err;
+        ga = await AccountGiveaway.findOne({ shopProductId: p._id }); // created concurrently
+        if (!ga) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ', { show_alert: true });
+        await ctx.answerCbQuery('ℹ️ ဒီ product အတွက် giveaway ရှိပြီးသားပါ');
+        const existing = await buildGaDetail(ga._id);
+        return editOrReply(ctx, existing.text, existing.keyboard);
+      }
       await auditLog(ctx.from.id, 'CREATE_GIVEAWAY', ga._id.toString(), 'System', { product: p.name, kind: 'shop' });
       await ctx.answerCbQuery('✅ Giveaway အသစ် ဖန်တီးပြီး');
     } else {
@@ -1060,10 +1184,10 @@ module.exports = function registerAccountGiveaway(bot) {
     const ids = claims.map((x) => x.telegramId);
     const users = await User.find({ telegramId: { $in: ids } }).select('telegramId username first_name').lean();
     const byId = new Map(users.map((u) => [String(u.telegramId), u]));
-    const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = ['telegram_id,username,first_name,claimed_at', ...claims.map((claim) => {
       const user = byId.get(String(claim.telegramId)) || {};
-      return [claim.telegramId, user.username || '', user.first_name || '', new Date(claim.createdAt).toISOString()].map(quote).join(',');
+      // csvCell prefixes formula-leading cells (= + - @) against injection.
+      return [claim.telegramId, user.username || claim.username || '', user.first_name || '', new Date(claim.createdAt).toISOString()].map(csvCell).join(',');
     })].join('\n');
     const file = Buffer.from('\uFEFF' + csv, 'utf8');
     await ctx.replyWithDocument({ source: file, filename: `giveaway-${ctx.match[1]}-participants.csv` }, { caption: `📥 Participants: ${claims.length}` });
@@ -1092,11 +1216,26 @@ module.exports = function registerAccountGiveaway(bot) {
     return ctx.reply(`✅ *Claim တွေ့ပါပြီ*\n👤 ${user.username ? '@' + user.username : user.first_name || 'User'}\n🆔 \`${user.telegramId}\`\n🕒 ${new Date(claim.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`, { parse_mode: 'Markdown' });
   });
   bot.action(/^accga_end:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
-    const ga = await AccountGiveaway.findById(ctx.match[1]);
-    if (!ga) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
-    ga.isActive = false;
-    ga.endAt = new Date();
-    await ga.save();
+    const now = new Date();
+    // Conditional transition: only end a giveaway that is still live (active,
+    // or inactive but not yet past its deadline). A double-tap / already-ended
+    // giveaway does not rewrite endAt or re-audit.
+    const ga = await AccountGiveaway.findOneAndUpdate(
+      {
+        _id: ctx.match[1],
+        $or: [{ isActive: true }, { endAt: null }, { endAt: { $gt: now } }],
+      },
+      { $set: { isActive: false, endAt: now } },
+      { new: true }
+    );
+    if (!ga) {
+      const exists = await AccountGiveaway.exists({ _id: ctx.match[1] });
+      if (!exists) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
+      await ctx.answerCbQuery('ℹ️ ဒီ Giveaway အဆုံးသတ်ပြီးသားပါ', { show_alert: true });
+      const detail = await buildGaDetail(ctx.match[1]);
+      if (detail) await editOrReply(ctx, detail.text, detail.keyboard);
+      return;
+    }
     await auditLog(ctx.from.id, 'END_GIVEAWAY', ga._id.toString(), 'Admin', { claimedCount: ga.claimedCount });
     await ctx.answerCbQuery('⏹ Giveaway အဆုံးသတ်ပြီး');
     const detail = await buildGaDetail(ga._id);
@@ -1139,7 +1278,13 @@ module.exports = function registerAccountGiveaway(bot) {
     data.announcementButtonUrl = null;
     data.deleteAt = null;
     data.createdBy = ctx.from.id;
-    const clone = await AccountGiveaway.create(data);
+    let clone;
+    try {
+      clone = await AccountGiveaway.create(data);
+    } catch (err) {
+      if (err?.code === 11000) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ — အခြား product ရွေးပါ', { show_alert: true });
+      throw err;
+    }
     await auditLog(ctx.from.id, 'DUPLICATE_GIVEAWAY', clone._id.toString(), 'Admin', { sourceGiveawayId: source._id.toString(), productId });
     await ctx.answerCbQuery('📋 Copy ဖန်တီးပြီး');
     const detail = await buildGaDetail(clone._id);
@@ -1165,6 +1310,7 @@ module.exports = function registerAccountGiveaway(bot) {
     if (clash) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ', { show_alert: true });
     const ga = await AccountGiveaway.findById(gaId);
     if (!ga) return ctx.answerCbQuery('❌ Giveaway မတွေ့ပါ', { show_alert: true });
+    await clearGiveawayClaims(ga); // before re-pointing: stock/coupons belong to the old product
     ga.kind = 'account';
     ga.productId = p._id;
     ga.shopProductId = undefined;
@@ -1175,8 +1321,12 @@ module.exports = function registerAccountGiveaway(bot) {
     ga.announcementBody = null;
     ga.announcementButtonUrl = null;
     ga.deleteAt = null;
-    await clearGiveawayClaims(ga);
-    await ga.save();
+    try {
+      await ga.save();
+    } catch (err) {
+      if (err?.code === 11000) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ', { show_alert: true });
+      throw err;
+    }
     await auditLog(ctx.from.id, 'SET_GIVEAWAY_PRODUCT', ga._id.toString(), 'System', {
       product: `${p.serviceName} ${p.planLabel}`,
     });
@@ -1205,7 +1355,12 @@ module.exports = function registerAccountGiveaway(bot) {
     ga.announcementBody = null;
     ga.announcementButtonUrl = null;
     ga.deleteAt = null;
-    await ga.save();
+    try {
+      await ga.save();
+    } catch (err) {
+      if (err?.code === 11000) return ctx.answerCbQuery('❌ ဒီ product အတွက် giveaway ရှိပြီးသားပါ', { show_alert: true });
+      throw err;
+    }
     await auditLog(ctx.from.id, 'SET_GIVEAWAY_PRODUCT', ga._id.toString(), 'System', { product: p.name, kind: 'shop' });
     await ctx.answerCbQuery('✅ Product ပြောင်းပြီး');
     const detail = await buildGaDetail(ga._id);
@@ -1217,6 +1372,7 @@ module.exports = function registerAccountGiveaway(bot) {
     const meta = gaMeta(ga);
     if (!meta) return ctx.answerCbQuery('❌ Giveaway မရှိသေးပါ', { show_alert: true });
 
+    let updated;
     if (!ga.isActive) {
       const s = await gaStock(ga);
       if (s.count === 0) return ctx.answerCbQuery('❌ Stock မရှိလို့ မစနိုင်ပါ — 📥 Stock အရင်ထည့်ပါ', { show_alert: true });
@@ -1226,22 +1382,46 @@ module.exports = function registerAccountGiveaway(bot) {
       if (ga.maxClaims > 0 && ga.claimedCount >= ga.maxClaims) {
         return ctx.answerCbQuery('❌ Claim quota ပြည့်နေပါပြီ — 📦 အရေအတွက်ကို claimed count ထက်ပိုသတ်မှတ်ပါ', { show_alert: true });
       }
-      ga.isActive = true;
+      // Conditional toggle-on: still inactive, endAt null-or-future, quota not
+      // full — evaluated fresh, so a concurrent end/edit cannot be undone.
+      updated = await AccountGiveaway.findOneAndUpdate(
+        {
+          _id: ga._id,
+          isActive: false,
+          $or: [{ endAt: null }, { endAt: { $gt: new Date() } }],
+          $expr: {
+            $or: [
+              { $lte: [{ $ifNull: ['$maxClaims', 0] }, 0] },
+              { $lt: ['$claimedCount', '$maxClaims'] },
+            ],
+          },
+        },
+        { $set: { isActive: true } },
+        { new: true }
+      );
+      if (!updated) return ctx.answerCbQuery('❌ အခြေအနေ ပြောင်းသွားပါပြီ — ပြန်စစ်ပြီး ထပ်နှိပ်ပါ', { show_alert: true });
     } else {
-      ga.isActive = false;
+      updated = await AccountGiveaway.findOneAndUpdate(
+        { _id: ga._id, isActive: true },
+        { $set: { isActive: false } },
+        { new: true }
+      );
+      if (!updated) return ctx.answerCbQuery('ℹ️ ရပ်ပြီးသားပါ', { show_alert: true });
     }
-    await ga.save();
-    await auditLog(ctx.from.id, 'TOGGLE_GIVEAWAY', ga._id.toString(), 'System', { isActive: ga.isActive });
-    await ctx.answerCbQuery(ga.isActive ? '🟢 စတင်ပြီး!' : '🔴 ရပ်လိုက်ပြီ');
+    await auditLog(ctx.from.id, 'TOGGLE_GIVEAWAY', ga._id.toString(), 'System', { isActive: updated.isActive });
+    await ctx.answerCbQuery(updated.isActive ? '🟢 စတင်ပြီး!' : '🔴 ရပ်လိုက်ပြီ');
     const detail = await buildGaDetail(ga._id);
     await editOrReply(ctx, detail.text, detail.keyboard);
   });
 
   bot.action(/^accga_purch:([a-f0-9]{24})$/, adminOnly(), async (ctx) => {
-    const ga = await AccountGiveaway.findById(ctx.match[1]);
+    // Atomic flip — no read-modify-write race on double-tap.
+    const ga = await AccountGiveaway.findOneAndUpdate(
+      { _id: ctx.match[1] },
+      [{ $set: { requirePurchase: { $not: [{ $ifNull: ['$requirePurchase', false] }] } } }],
+      { new: true }
+    );
     if (!ga) return ctx.answerCbQuery('❌ Giveaway မရှိသေးပါ', { show_alert: true });
-    ga.requirePurchase = !ga.requirePurchase;
-    await ga.save();
     await ctx.answerCbQuery(ga.requirePurchase ? '🛒 ဝယ်ဖူးမှ ရမယ် — ON' : '🛒 OFF');
     const detail = await buildGaDetail(ga._id);
     await editOrReply(ctx, detail.text, detail.keyboard);
@@ -1282,9 +1462,12 @@ module.exports = function registerAccountGiveaway(bot) {
       return next();
     }
 
-    const n = parseInt(ctx.message.text.trim().replace(/[^\d]/g, ''), 10);
-    if (isNaN(n) || n < 0) {
-      const prompt = await ctx.reply('❌ ကိန်းဂဏန်းပဲ ရိုက်ပါ (0 = ပိတ်):', Markup.forceReply());
+    // Strict integer only — "5.5", "-3", "50abc", "1e3" are rejected rather
+    // than silently mangled into a different restriction than typed.
+    const caps = { max: 1000000, days: 3650, age: 36500 };
+    const n = parseStrictInt(ctx.message.text);
+    if (n === null || n > (caps[wiz.field] ?? 1000000)) {
+      const prompt = await ctx.reply('❌ ကိန်းဂဏန်း အပြည့်ပဲ ရိုက်ပါ (0 = ပိတ်):', Markup.forceReply());
       ctx.session.accGaWiz = { ...wiz, promptId: prompt.message_id };
       return;
     }
@@ -1507,4 +1690,12 @@ _(Channel အသစ်ထည့်ချင်ရင် /channels မှာ အ�
       );
     } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
   });
-};
+}
+
+module.exports = registerAccountGiveaway;
+// Exported for tests (pure helpers + injectable clear).
+module.exports.csvCell = csvCell;
+module.exports.parseStrictInt = parseStrictInt;
+module.exports.isChannelMember = isChannelMember;
+module.exports.quotaFilter = quotaFilter;
+module.exports.clearGiveawayClaims = clearGiveawayClaims;

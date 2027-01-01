@@ -13,12 +13,84 @@ import { getCollection } from "../lib/mongodb";
 import { telegramAuth, type StoreUser } from "../middlewares/telegramAuth";
 import { logger } from "../lib/logger";
 import { safePublicImageUrl } from "../lib/publicImageUrl";
+import { sendMessage } from "../lib/telegramApi";
 
 const router: IRouter = Router();
 router.use(telegramAuth);
 
 function asUser(req: Request): StoreUser {
   return req.storeUser as StoreUser;
+}
+
+// ── Restriction enforcement (mirrors bot PenaltyService) ─────────────────────
+interface RestrictionDoc {
+  _id: ObjectId;
+  balanceCoin: number;
+  isBlocked?: boolean;
+  restrictedRights?: string[];
+  restrictedUntil?: Date | null;
+}
+
+// Expired time-based restriction lifts specific rights; 'all'/isBlocked stay.
+function isRestricted(u: RestrictionDoc, right: string, now = new Date()): boolean {
+  if (u.isBlocked) return true;
+  const rights = u.restrictedRights ?? [];
+  if (rights.includes("all")) return true;
+  if (u.restrictedUntil && now >= new Date(u.restrictedUntil)) return false;
+  return rights.includes(right);
+}
+
+async function loadFreshUser(userId: ObjectId): Promise<RestrictionDoc | null> {
+  const users = await getCollection<RestrictionDoc>("users");
+  return users.findOne({ _id: userId });
+}
+
+// Returns true when the request may proceed; otherwise sends 403/404.
+async function enforceRewardsRight(
+  userId: ObjectId, res: Response
+): Promise<RestrictionDoc | null> {
+  const fresh = await loadFreshUser(userId);
+  if (!fresh) {
+    res.status(404).json({ error: "User not found" });
+    return null;
+  }
+  if (isRestricted(fresh, "rewards")) {
+    res.status(403).json({ error: "restricted", right: "rewards" });
+    return null;
+  }
+  return fresh;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Best-effort admin notification for a product redemption order, via the
+// existing Telegram API client + ADMIN_ID (same mechanism store.ts uses).
+// Never blocks or fails the redemption itself.
+async function notifyAdminProductRedemption(opts: {
+  telegramId: number;
+  productName: string;
+  shortId: string;
+  source: string;
+  coinCost: number;
+}): Promise<void> {
+  const raw = process.env["ADMIN_ID"];
+  const adminId = raw ? Number(raw) : NaN;
+  if (!Number.isFinite(adminId)) {
+    logger.warn("ADMIN_ID not configured — reward product redemption not notified to admin");
+    return;
+  }
+  const text =
+    `🎁 <b>Reward product redemption</b>\n\n` +
+    `📦 ${escapeHtml(opts.productName)}\n` +
+    `🧾 Order: <code>${escapeHtml(opts.shortId)}</code> (Pending)\n` +
+    `👤 User: <code>${opts.telegramId}</code>\n` +
+    `🪙 Coin cost: ${opts.coinCost} MC\n` +
+    `🔖 Source: ${escapeHtml(opts.source)}`;
+  await sendMessage(adminId, text, "HTML").catch((err) =>
+    logger.warn({ err }, "admin reward-redemption notification failed")
+  );
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -67,7 +139,7 @@ interface RewardItemDoc {
   stockCount?: number;
   perUserLimit?: number;
   redeemCount?: number;
-  redeemedBy?: { userId: ObjectId; at: Date }[];
+  redeemedBy?: { userId: ObjectId; at: Date; entryId?: string }[];
   status?: string;
   sortOrder?: number;
 }
@@ -86,8 +158,9 @@ interface RedeemCodeDoc {
   currentUses?: number;
   perUserLimit?: number;
   expiryDate?: Date | null;
-  usedBy?: { userId: ObjectId; at: Date }[];
+  usedBy?: { userId: ObjectId; at: Date; entryId?: string }[];
   isActive?: boolean;
+  status?: string;
 }
 
 interface PromoDoc {
@@ -173,7 +246,9 @@ async function uniqueCouponCode(): Promise<string> {
   throw new Error("Could not generate a unique coupon code");
 }
 
-async function debitCoins(userId: ObjectId, cost: number, note: string, balanceBefore: number): Promise<number> {
+async function debitCoins(
+  userId: ObjectId, cost: number, note: string, txId?: string
+): Promise<number> {
   const users = await getCollection<{ _id: ObjectId; balanceCoin: number }>("users");
   const debited = await users.findOneAndUpdate(
     { _id: userId, balanceCoin: { $gte: cost } },
@@ -183,26 +258,45 @@ async function debitCoins(userId: ObjectId, cost: number, note: string, balanceB
   if (!debited) throw new Error("Not enough Mental Coins.");
   const now = new Date();
   const txs = await getCollection<Record<string, unknown>>("transactions");
-  await txs.insertOne({
-    _id: new ObjectId(), userId, type: "Debit", wallet: "Coin",
-    amount: -cost, balanceBefore, balanceAfter: debited.balanceCoin,
-    status: "Completed", note, createdAt: now, timestamp: now,
-  });
+  try {
+    await txs.insertOne({
+      _id: new ObjectId(), userId, type: "Debit", wallet: "Coin",
+      amount: -cost,
+      // Derived from the atomic debit result, never a stale pre-read.
+      balanceBefore: debited.balanceCoin + cost,
+      balanceAfter: debited.balanceCoin,
+      status: "Completed", note, ...(txId ? { txId } : {}),
+      createdAt: now, timestamp: now,
+    });
+  } catch (err) {
+    await users.updateOne({ _id: userId }, { $inc: { balanceCoin: cost } }).catch(() => {});
+    throw err;
+  }
   return debited.balanceCoin;
 }
 
-async function creditCoins(userId: ObjectId, amount: number, note: string): Promise<void> {
+async function creditCoins(
+  userId: ObjectId, amount: number, note: string, txId?: string
+): Promise<number> {
   const users = await getCollection<{ _id: ObjectId; balanceCoin: number }>("users");
   const after = await users.findOneAndUpdate(
     { _id: userId }, { $inc: { balanceCoin: amount } }, { returnDocument: "after" }
   );
+  if (!after) throw new Error("User not found");
   const now = new Date();
   const txs = await getCollection<Record<string, unknown>>("transactions");
-  await txs.insertOne({
-    _id: new ObjectId(), userId, type: "Refund", wallet: "Coin",
-    amount, balanceBefore: (after?.balanceCoin ?? amount) - amount,
-    balanceAfter: after?.balanceCoin ?? amount, status: "Completed", note, createdAt: now, timestamp: now,
-  });
+  try {
+    await txs.insertOne({
+      _id: new ObjectId(), userId, type: "Refund", wallet: "Coin",
+      amount, balanceBefore: after.balanceCoin - amount,
+      balanceAfter: after.balanceCoin, status: "Completed", note,
+      ...(txId ? { txId } : {}), createdAt: now, timestamp: now,
+    });
+  } catch (err) {
+    await users.updateOne({ _id: userId }, { $inc: { balanceCoin: -amount } }).catch(() => {});
+    throw err;
+  }
+  return after.balanceCoin;
 }
 
 async function issuePersonalCoupon(
@@ -239,13 +333,20 @@ async function createRedemptionOrder(
   userId: ObjectId, product: ProductDoc, checkoutData: CheckoutValue[], coinCost: number, source: string
 ): Promise<{ _id: ObjectId; shortId: string }> {
   const products = await getCollection<ProductDoc>("products");
+  const orderId = new ObjectId();
   let stockReserved = false;
   let coinDebited = false;
 
   try {
-    if (product.stockCount !== -1) {
+    // Only a finite numeric stock is reserved; -1/missing means unlimited.
+    if (typeof product.stockCount === "number" && product.stockCount !== -1) {
       const reserved = await products.updateOne(
-        { _id: product._id, isActive: true, stockCount: { $gte: 1 } },
+        {
+          _id: product._id,
+          isActive: { $ne: false },
+          status: { $nin: ["hidden"] },
+          stockCount: { $gte: 1 },
+        } as never,
         { $inc: { stockCount: -1 } },
       );
       if (reserved.modifiedCount !== 1) throw new Error("Product is out of stock");
@@ -253,14 +354,14 @@ async function createRedemptionOrder(
     }
 
     if (coinCost > 0) {
-      const users = await getCollection<{ _id: ObjectId; balanceCoin: number }>("users");
-      const u = await users.findOne({ _id: userId });
-      await debitCoins(userId, coinCost, `Coin reward: ${product.name}`, u?.balanceCoin ?? 0);
+      await debitCoins(
+        userId, coinCost, `Coin reward: ${product.name}`,
+        `coin-reward:${orderId.toString()}`
+      );
       coinDebited = true;
     }
 
     const now = new Date();
-    const orderId = new ObjectId();
     const orders = await getCollection<Record<string, unknown>>("orders");
     await orders.insertOne({
       _id: orderId,
@@ -282,13 +383,17 @@ async function createRedemptionOrder(
       updatedAt: now,
     });
     stockReserved = false;
+    coinDebited = false;
     return { _id: orderId, shortId: orderId.toString().slice(-8).toUpperCase() };
   } catch (err) {
     if (stockReserved) {
       await products.updateOne({ _id: product._id }, { $inc: { stockCount: 1 } }).catch(() => {});
     }
     if (coinDebited) {
-      await creditCoins(userId, coinCost, "Reward redemption failed — coin refund").catch(() => {});
+      await creditCoins(
+        userId, coinCost, "Reward redemption failed — coin refund",
+        `coin-reward-refund:${orderId.toString()}`
+      ).catch(() => {});
     }
     throw err;
   }
@@ -344,41 +449,177 @@ router.get("/items", async (req: Request, res: Response) => {
 });
 
 // ── POST /rewards/items/:id/redeem ──────────────────────────────────────────────
+// Reserve-first: one atomic conditional update claims status/stock/per-user
+// limit and records the redemption entry BEFORE coins move or a coupon/order
+// is created. Any later failure rolls the reservation back (only the entry
+// this request added, identified by entryId).
+async function reserveRewardItem(
+  itemId: ObjectId, userId: ObjectId, entryId: string
+): Promise<RewardItemDoc | null> {
+  const items = await getCollection<RewardItemDoc>("rewarditems");
+  const now = new Date();
+  const userEntryCount = {
+    $size: {
+      $filter: {
+        input: { $ifNull: ["$redeemedBy", []] },
+        as: "e",
+        cond: { $eq: ["$$e.userId", userId] },
+      },
+    },
+  };
+  const reserved = await items.findOneAndUpdate(
+    {
+      _id: itemId,
+      status: "active",
+      $expr: {
+        $and: [
+          // stock: -1/missing = unlimited, otherwise must be > 0
+          {
+            $or: [
+              { $eq: [{ $ifNull: ["$stockCount", -1] }, -1] },
+              { $gt: ["$stockCount", 0] },
+            ],
+          },
+          // per-user limit: 0/missing = unlimited, otherwise count < limit
+          {
+            $or: [
+              { $eq: [{ $ifNull: ["$perUserLimit", 0] }, 0] },
+              { $lt: [userEntryCount, "$perUserLimit"] },
+            ],
+          },
+        ],
+      },
+    } as never,
+    [
+      {
+        $set: {
+          redeemCount: { $add: [{ $ifNull: ["$redeemCount", 0] }, 1] },
+          stockCount: {
+            $cond: [
+              { $eq: [{ $ifNull: ["$stockCount", -1] }, -1] },
+              "$stockCount",
+              { $subtract: ["$stockCount", 1] },
+            ],
+          },
+          redeemedBy: {
+            $concatArrays: [
+              { $ifNull: ["$redeemedBy", []] },
+              [{ userId, at: now, entryId }],
+            ],
+          },
+        },
+      },
+    ] as never,
+    { returnDocument: "after" }
+  );
+  return reserved;
+}
+
+async function rollbackRewardItemReservation(
+  itemId: ObjectId, entryId: string
+): Promise<void> {
+  const items = await getCollection<RewardItemDoc>("rewarditems");
+  await items.updateOne(
+    { _id: itemId } as never,
+    [
+      {
+        $set: {
+          redeemCount: {
+            $max: [0, { $subtract: [{ $ifNull: ["$redeemCount", 0] }, 1] }],
+          },
+          stockCount: {
+            $cond: [
+              { $eq: [{ $ifNull: ["$stockCount", -1] }, -1] },
+              "$stockCount",
+              { $add: ["$stockCount", 1] },
+            ],
+          },
+          redeemedBy: {
+            $filter: {
+              input: { $ifNull: ["$redeemedBy", []] },
+              as: "e",
+              cond: { $ne: ["$$e.entryId", entryId] },
+            },
+          },
+        },
+      },
+    ] as never
+  );
+}
+
 router.post("/items/:id/redeem", async (req: Request, res: Response) => {
   const u = asUser(req);
   const idParam = String(req.params["id"] ?? "");
   if (!idParam || !ObjectId.isValid(idParam)) return res.status(400).json({ error: "Invalid reward id" });
 
+  const freshUser = await enforceRewardsRight(u._id, res);
+  if (!freshUser) return;
+
   const items = await getCollection<RewardItemDoc>("rewarditems");
   const item = await items.findOne({ _id: new ObjectId(idParam) });
   if (!item) return res.status(404).json({ error: "Reward not found." });
 
+  // Validate everything that can fail cheaply BEFORE reserving, so a bad
+  // submission never burns stock or a per-user slot.
   const inStock = item.stockCount === -1 || (typeof item.stockCount === "number" ? item.stockCount > 0 : true);
   if (item.status !== "active" || !inStock) return res.status(409).json({ error: "This reward is not available right now." });
   const perUserLimit = item.perUserLimit ?? 0;
   if (perUserLimit > 0 && userCount(item.redeemedBy, u._id) >= perUserLimit) {
     return res.status(409).json({ error: "You have reached the redemption limit for this reward." });
   }
-  if (u.balanceCoin < item.coinPrice) {
-    return res.status(402).json({ error: "not_enough_coins", needed: item.coinPrice, balance: u.balanceCoin });
+  if (freshUser.balanceCoin < item.coinPrice) {
+    return res.status(402).json({ error: "not_enough_coins", needed: item.coinPrice, balance: freshUser.balanceCoin });
+  }
+
+  let product: ProductDoc | null = null;
+  let checkoutValues: CheckoutValue[] = [];
+  if (item.rewardType === "coupon") {
+    if (!item.couponDiscountType || !item.couponValue) return res.status(500).json({ error: "Reward is misconfigured." });
+  } else {
+    if (!item.productId) return res.status(500).json({ error: "Reward is misconfigured." });
+    const products = await getCollection<ProductDoc>("products");
+    product = await products.findOne({ _id: item.productId });
+    if (!productAvailable(product)) return res.status(409).json({ error: "The linked product is no longer available." });
+    if (!productInStock(product)) return res.status(409).json({ error: "The linked product is out of stock." });
+    const fields = await resolveCheckoutFields(product);
+    const collected = collectCheckout(fields, req.body);
+    if (collected.error) return res.status(400).json({ error: collected.error });
+    checkoutValues = collected.values;
+  }
+
+  const entryId = new ObjectId().toString();
+  const reserved = await reserveRewardItem(item._id, u._id, entryId);
+  if (!reserved) {
+    // Lost a race: report the now-current reason.
+    const current = await items.findOne({ _id: item._id });
+    if (!current) return res.status(404).json({ error: "Reward not found." });
+    if (
+      (current.perUserLimit ?? 0) > 0 &&
+      userCount(current.redeemedBy, u._id) >= (current.perUserLimit ?? 0)
+    ) {
+      return res.status(409).json({ error: "You have reached the redemption limit for this reward." });
+    }
+    return res.status(409).json({ error: "This reward is not available right now." });
   }
 
   try {
     if (item.rewardType === "coupon") {
-      if (!item.couponDiscountType || !item.couponValue) return res.status(500).json({ error: "Reward is misconfigured." });
-      const newBal = await debitCoins(u._id, item.coinPrice, `Coin reward: ${item.name}`, u.balanceCoin);
+      const newBal = item.coinPrice > 0
+        ? await debitCoins(u._id, item.coinPrice, `Coin reward: ${item.name}`, `reward-item:${entryId}`)
+        : freshUser.balanceCoin;
       let promo: PromoDoc;
       try {
         promo = await issuePersonalCoupon(
           u._id,
-          { discountType: item.couponDiscountType, value: item.couponValue, minOrder: item.couponMinOrder ?? 0, expiryDays: item.couponExpiryDays ?? null },
+          { discountType: item.couponDiscountType!, value: item.couponValue!, minOrder: item.couponMinOrder ?? 0, expiryDays: item.couponExpiryDays ?? null },
           "reward_item"
         );
       } catch (e) {
-        await creditCoins(u._id, item.coinPrice, "Reward coupon failed — coin refund").catch(() => {});
+        if (item.coinPrice > 0) {
+          await creditCoins(u._id, item.coinPrice, "Reward coupon failed — coin refund", `reward-item-refund:${entryId}`).catch(() => {});
+        }
         throw e;
       }
-      await recordItemRedemption(item, u._id);
       return res.json({
         type: "coupon",
         coupon: { code: promo.code, discountType: promo.discountType, value: promo.value, minOrderAmount: promo.minOrderAmount ?? 0, expiryDate: promo.expiryDate ?? null },
@@ -386,43 +627,41 @@ router.post("/items/:id/redeem", async (req: Request, res: Response) => {
       });
     }
 
-    // product reward
-    if (!item.productId) return res.status(500).json({ error: "Reward is misconfigured." });
-    const products = await getCollection<ProductDoc>("products");
-    const product = await products.findOne({ _id: item.productId });
-    if (!productAvailable(product)) return res.status(409).json({ error: "The linked product is no longer available." });
-    if (!productInStock(product)) return res.status(409).json({ error: "The linked product is out of stock." });
-
-    const fields = await resolveCheckoutFields(product);
-    const checkoutData = collectCheckout(fields, req.body);
-    if (checkoutData.error) return res.status(400).json({ error: checkoutData.error });
-
-    const order = await createRedemptionOrder(u._id, product, checkoutData.values, item.coinPrice, "reward_item");
-    await recordItemRedemption(item, u._id);
+    const order = await createRedemptionOrder(u._id, product!, checkoutValues, item.coinPrice, "reward_item");
+    await notifyAdminProductRedemption({
+      telegramId: u.telegramId, productName: product!.name,
+      shortId: order.shortId, source: "reward_item", coinCost: item.coinPrice,
+    });
+    const afterUser = await loadFreshUser(u._id);
     return res.json({
       type: "product",
-      order: { id: order._id.toString(), shortId: order.shortId, productName: product.name, status: "Pending" },
-      newBalanceCoin: u.balanceCoin - item.coinPrice,
+      order: { id: order._id.toString(), shortId: order.shortId, productName: product!.name, status: "Pending" },
+      newBalanceCoin: afterUser?.balanceCoin ?? freshUser.balanceCoin - item.coinPrice,
     });
   } catch (err) {
+    await rollbackRewardItemReservation(item._id, entryId).catch((e) =>
+      logger.error({ err: e }, "reward item reservation rollback failed")
+    );
     logger.error({ err }, "reward item redeem failed");
-    return res.status(500).json({ error: (err as Error).message || "Redemption failed." });
+    const message = (err as Error).message || "Redemption failed.";
+    if (message === "Not enough Mental Coins.") {
+      const current = await loadFreshUser(u._id);
+      return res.status(402).json({
+        error: "not_enough_coins", needed: item.coinPrice,
+        balance: current?.balanceCoin ?? freshUser.balanceCoin,
+      });
+    }
+    if (message === "Product is out of stock") {
+      return res.status(409).json({ error: "The linked product is out of stock." });
+    }
+    return res.status(500).json({ error: message });
   }
 });
-
-async function recordItemRedemption(item: RewardItemDoc, userId: ObjectId): Promise<void> {
-  const items = await getCollection<RewardItemDoc>("rewarditems");
-  const update: Record<string, unknown> = {
-    $inc: { redeemCount: 1 },
-    $push: { redeemedBy: { userId, at: new Date() } },
-  };
-  if (item.stockCount !== -1) (update["$inc"] as Record<string, number>)["stockCount"] = -1;
-  await items.updateOne({ _id: item._id }, update);
-}
 
 // ── GET /rewards/codes/:code/preview ────────────────────────────────────────────
 router.get("/codes/:code/preview", async (req: Request, res: Response) => {
   const u = asUser(req);
+  if (!(await enforceRewardsRight(u._id, res))) return;
   const raw = String(req.params["code"] ?? "").toUpperCase().trim();
   if (!raw) return res.status(400).json({ error: "Enter a code." });
 
@@ -430,7 +669,7 @@ router.get("/codes/:code/preview", async (req: Request, res: Response) => {
   const code = await codes.findOne({ code: raw });
   if (!code) return res.status(404).json({ error: "Invalid redeem code." });
   if (!codeValid(code)) return res.status(409).json({ error: "This code has expired or is no longer active." });
-  if ((code.perUserLimit ?? 1) > 0 && userCount(code.usedBy, u._id) >= (code.perUserLimit ?? 1)) {
+  if (codePerUserLimit(code) > 0 && userCount(code.usedBy, u._id) >= codePerUserLimit(code)) {
     return res.status(409).json({ error: "You have already redeemed this code." });
   }
 
@@ -461,6 +700,7 @@ router.get("/codes/:code/preview", async (req: Request, res: Response) => {
 // ── POST /rewards/codes/redeem — body { code, ...fields } ────────────────────────
 router.post("/codes/redeem", async (req: Request, res: Response) => {
   const u = asUser(req);
+  if (!(await enforceRewardsRight(u._id, res))) return;
   const raw = String((req.body as { code?: string }).code ?? "").toUpperCase().trim();
   if (!raw) return res.status(400).json({ error: "Enter a code." });
 
@@ -468,7 +708,7 @@ router.post("/codes/redeem", async (req: Request, res: Response) => {
   const code = await codes.findOne({ code: raw });
   if (!code) return res.status(404).json({ error: "Invalid redeem code." });
   if (!codeValid(code)) return res.status(409).json({ error: "This code has expired or is no longer active." });
-  if ((code.perUserLimit ?? 1) > 0 && userCount(code.usedBy, u._id) >= (code.perUserLimit ?? 1)) {
+  if (codePerUserLimit(code) > 0 && userCount(code.usedBy, u._id) >= codePerUserLimit(code)) {
     return res.status(409).json({ error: "You have already redeemed this code." });
   }
 
@@ -492,8 +732,8 @@ router.post("/codes/redeem", async (req: Request, res: Response) => {
 
   // Atomically consume one use (guards isActive/expiry/maxUses/per-user in the
   // filter itself) so concurrent requests can never over-redeem a free code.
-  const consumed = await tryConsumeCode(code, u._id);
-  if (!consumed) return res.status(409).json({ error: "This code has expired or is no longer available." });
+  const entryId = await tryConsumeCode(code, u._id);
+  if (!entryId) return res.status(409).json({ error: "This code has expired or is no longer available." });
 
   try {
     if (code.rewardType === "coupon") {
@@ -509,12 +749,16 @@ router.post("/codes/redeem", async (req: Request, res: Response) => {
     }
 
     const order = await createRedemptionOrder(u._id, product!, checkoutValues, 0, "redeem_code");
+    await notifyAdminProductRedemption({
+      telegramId: u.telegramId, productName: product!.name,
+      shortId: order.shortId, source: "redeem_code", coinCost: 0,
+    });
     return res.json({
       type: "product",
       order: { id: order._id.toString(), shortId: order.shortId, productName: product!.name, status: "Pending" },
     });
   } catch (err) {
-    await rollbackCodeUse(code, u._id).catch(() => {});
+    await rollbackCodeUse(code, entryId).catch(() => {});
     logger.error({ err }, "redeem code failed");
     return res.status(500).json({ error: (err as Error).message || "Redemption failed." });
   }
@@ -522,45 +766,93 @@ router.post("/codes/redeem", async (req: Request, res: Response) => {
 
 function codeValid(c: RedeemCodeDoc): boolean {
   if (c.isActive === false) return false;
+  if (c.status === "hidden" || c.status === "inactive") return false;
   if (c.expiryDate && new Date() > new Date(c.expiryDate)) return false;
   if (c.maxUses !== null && c.maxUses !== undefined && (c.currentUses ?? 0) >= c.maxUses) return false;
   return true;
 }
 
-/**
- * Atomically reserve one use of a redeem code. Returns false when the code is
- * inactive, expired, exhausted, or (when single-use per user) already used by
- * this user — enforced in the filter so simultaneous requests can't both win.
- */
-async function tryConsumeCode(code: RedeemCodeDoc, userId: ObjectId): Promise<boolean> {
-  const codes = await getCollection<RedeemCodeDoc>("redeemcodes");
-  const now = new Date();
-  const perUserLimit = code.perUserLimit ?? 1;
-  const filter: Record<string, unknown> = {
-    _id: code._id,
-    isActive: { $ne: false },
-    $or: [{ expiryDate: null }, { expiryDate: { $exists: false } }, { expiryDate: { $gt: now } }],
-    $expr: {
-      $or: [
-        { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
-        { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] },
-      ],
-    },
-  };
-  if (perUserLimit <= 1) filter["usedBy.userId"] = { $ne: userId };
-  const updated = await codes.findOneAndUpdate(
-    filter,
-    { $inc: { currentUses: 1 }, $push: { usedBy: { userId, at: now } } } as never,
-    { returnDocument: "after" }
-  );
-  return !!updated;
+// perUserLimit: missing defaults to 1; 0 (or negative) means unlimited;
+// any positive value is enforced atomically in tryConsumeCode.
+function codePerUserLimit(c: RedeemCodeDoc): number {
+  const limit = c.perUserLimit ?? 1;
+  return limit > 0 ? limit : 0;
 }
 
-async function rollbackCodeUse(code: RedeemCodeDoc, userId: ObjectId): Promise<void> {
+/**
+ * Atomically reserve one use of a redeem code. Returns the unique entryId
+ * recorded for this use, or null when the code is inactive/hidden, expired,
+ * exhausted, or this user already hit the per-user limit — all enforced in
+ * the filter itself so simultaneous requests can never over-redeem.
+ */
+async function tryConsumeCode(code: RedeemCodeDoc, userId: ObjectId): Promise<string | null> {
+  const codes = await getCollection<RedeemCodeDoc>("redeemcodes");
+  const now = new Date();
+  const entryId = new ObjectId().toString();
+  const userEntryCount = {
+    $size: {
+      $filter: {
+        input: { $ifNull: ["$usedBy", []] },
+        as: "e",
+        cond: { $eq: ["$$e.userId", userId] },
+      },
+    },
+  };
+  const updated = await codes.findOneAndUpdate(
+    {
+      _id: code._id,
+      isActive: { $ne: false },
+      status: { $nin: ["hidden", "inactive"] },
+      $or: [{ expiryDate: null }, { expiryDate: { $exists: false } }, { expiryDate: { $gt: now } }],
+      $expr: {
+        $and: [
+          {
+            $or: [
+              { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
+              { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] },
+            ],
+          },
+          // Re-read the limit from the document itself so an admin edit
+          // between preview and redeem is honored; 0/missing = unlimited
+          // only when the stored value says so (missing defaults to 1,
+          // matching codePerUserLimit via the $ifNull below).
+          {
+            $or: [
+              { $lte: [{ $ifNull: ["$perUserLimit", 1] }, 0] },
+              { $lt: [userEntryCount, { $ifNull: ["$perUserLimit", 1] }] },
+            ],
+          },
+        ],
+      },
+    } as never,
+    { $inc: { currentUses: 1 }, $push: { usedBy: { userId, at: now, entryId } } } as never,
+    { returnDocument: "after" }
+  );
+  return updated ? entryId : null;
+}
+
+// Pull only the entry this request added (by entryId), never every entry
+// belonging to the user.
+async function rollbackCodeUse(code: RedeemCodeDoc, entryId: string): Promise<void> {
   const codes = await getCollection<RedeemCodeDoc>("redeemcodes");
   await codes.updateOne(
-    { _id: code._id },
-    { $inc: { currentUses: -1 }, $pull: { usedBy: { userId } } } as never
+    { _id: code._id } as never,
+    [
+      {
+        $set: {
+          currentUses: {
+            $max: [0, { $subtract: [{ $ifNull: ["$currentUses", 0] }, 1] }],
+          },
+          usedBy: {
+            $filter: {
+              input: { $ifNull: ["$usedBy", []] },
+              as: "e",
+              cond: { $ne: ["$$e.entryId", entryId] },
+            },
+          },
+        },
+      },
+    ] as never
   );
 }
 

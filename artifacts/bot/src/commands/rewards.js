@@ -15,6 +15,7 @@ const RewardItem = require('../models/RewardItem');
 const RewardService = require('../services/RewardService');
 const { price } = require('../utils/ui');
 const Nav = require('../services/NavigationService');
+const { checkRestrictions } = require('../middlewares/checkRestrictions');
 
 function couponSummary(doc) {
   const v = doc.couponDiscountType === 'Flat' ? `${price(doc.couponValue)} off` : `${doc.couponValue}% off`;
@@ -106,19 +107,19 @@ async function deliverCoupon(ctx, promo) {
 
 module.exports = function registerRewards(bot) {
 
-  bot.hears(['🎁 Rewards', '🎁 ဆုများ', '🎁 Coin Rewards', '🎁 ကွိုင်ဆုများ'], showHub);
-  bot.command('rewards', showHub);
+  bot.hears(['🎁 Rewards', '🎁 ဆုများ', '🎁 Coin Rewards', '🎁 ကွိုင်ဆုများ'], checkRestrictions('rewards'), showHub);
+  bot.command('rewards', checkRestrictions('rewards'), showHub);
 
-  bot.action('rw_hub', async (ctx) => { await ctx.answerCbQuery(); return showHub(ctx); });
-  bot.action('rw_items', async (ctx) => { await ctx.answerCbQuery(); return showItems(ctx); });
+  bot.action('rw_hub', checkRestrictions('rewards'), async (ctx) => { await ctx.answerCbQuery(); return showHub(ctx); });
+  bot.action('rw_items', checkRestrictions('rewards'), async (ctx) => { await ctx.answerCbQuery(); return showItems(ctx); });
 
-  bot.action(/^rw_view:([a-f0-9]{24})$/i, async (ctx) => {
+  bot.action(/^rw_view:([a-f0-9]{24})$/i, checkRestrictions('rewards'), async (ctx) => {
     await ctx.answerCbQuery();
     return showItemDetail(ctx, ctx.match[1]);
   });
 
   // ── Redeem a coin reward item ──────────────────────────────────────────────
-  bot.action(/^rw_redeem:([a-f0-9]{24})$/i, async (ctx) => {
+  bot.action(/^rw_redeem:([a-f0-9]{24})$/i, checkRestrictions('rewards'), async (ctx) => {
     const id = ctx.match[1];
     const item = await RewardItem.findById(id);
     if (!item) { await ctx.answerCbQuery('Reward not found', { show_alert: true }); return; }
@@ -141,13 +142,13 @@ module.exports = function registerRewards(bot) {
   });
 
   // ── Redeem code entry ──────────────────────────────────────────────────────
-  bot.action('rw_code', async (ctx) => {
+  bot.action('rw_code', checkRestrictions('rewards'), async (ctx) => {
     await ctx.answerCbQuery();
     ctx.session.awaitingRedeemCode = true;
     await ctx.reply('🎟 Type your redeem code:', { ...Markup.forceReply() });
   });
 
-  bot.command('redeem', async (ctx) => {
+  bot.command('redeem', checkRestrictions('rewards'), async (ctx) => {
     const args = ctx.message.text.split(/\s+/).slice(1);
     if (!args.length) {
       ctx.session.awaitingRedeemCode = true;
@@ -168,6 +169,10 @@ module.exports = function registerRewards(bot) {
     let user;
     try {
       user = await User.findByTelegramId(ctx.from.id);
+      const rights = (user && user.restrictedRights) || [];
+      if (!user || user.isBlocked || rights.includes('all') || rights.includes('rewards')) {
+        return ctx.reply('🚫 Your Reward Features rights are suspended.');
+      }
       const check = await RewardService.checkRedeemCode(user, codeStr);
       if (!check.ok) return ctx.reply(`❌ ${check.error}`, { parse_mode: 'Markdown' });
 

@@ -62,12 +62,42 @@ function getDayReward(streakDay) {
   return DAILY_REWARD[idx];
 }
 
+// ── Streak helpers (pure, exported for tests) ────────────────────────────────
+// A streak is "broken" only when there WAS a previous check-in and it was
+// neither today nor yesterday. First-ever check-in (no last date) is not a
+// broken streak.
+function isStreakBrokenFor(lastCheckInDate, today, yesterday) {
+  return !!lastCheckInDate && lastCheckInDate !== today && lastCheckInDate !== yesterday;
+}
+
+// Reward the NEXT check-in will earn, given the user's current state:
+//  - already checked in today → tomorrow continues the streak (streak + 1)
+//  - last check-in yesterday  → today continues the streak (streak + 1)
+//  - streak broken / first-ever → next check-in restarts at Day 1
+function nextRewardFor(user, today, yesterday, alreadyCheckedIn) {
+  const streak = (user && user.checkInStreak) || 0;
+  if (alreadyCheckedIn || (user && user.lastCheckInDate === yesterday)) {
+    return getDayReward(streak + 1);
+  }
+  return getDayReward(1);
+}
+
+function assertCheckInAllowed(user) {
+  const rights = user.restrictedRights || [];
+  if (user.isBlocked || rights.includes('all') || rights.includes('checkin')) {
+    const err = new Error('🚫 Your Daily Check-In rights are suspended.');
+    err.code = 'restricted:checkin';
+    throw err;
+  }
+}
+
 // ── Check if user can check in today ─────────────────────────────────────────
 async function getCheckInStatus(telegramId) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) return null;
 
   const today = getMSTToday();
+  const yesterday = getMSTYesterday();
   const alreadyCheckedIn = await CheckIn.findOne({ userId: user._id, date: today });
 
   return {
@@ -78,32 +108,48 @@ async function getCheckInStatus(telegramId) {
     totalCheckIns: user.totalCheckIns || 0,
     lastCheckInDate: user.lastCheckInDate || null,
     todayDate: today,
-    nextReward: getDayReward((user.checkInStreak || 0) + 1),
+    isStreakBroken: !alreadyCheckedIn && isStreakBrokenFor(user.lastCheckInDate, today, yesterday),
+    nextReward: nextRewardFor(user, today, yesterday, !!alreadyCheckedIn),
   };
 }
 
 // ── Perform check-in ──────────────────────────────────────────────────────────
+// Order: create the day's record (unique userId+date index is the race
+// backstop) → conditional user streak update (lastCheckInDate != today) →
+// credit with a deterministic txId. Any failure after the record is created
+// rolls back the record AND the streak fields, so a failed check-in does not
+// burn the day; the txId makes a retry after a partial credit idempotent.
 async function doCheckIn(telegramId) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) throw new Error('User not found');
+  assertCheckInAllowed(user);
 
   const today     = getMSTToday();
   const yesterday = getMSTYesterday();
+
+  // Snapshot pre-check-in streak fields (for rollback + broken-streak flag).
+  // isStreakBroken must be computed BEFORE lastCheckInDate is overwritten.
+  const prev = {
+    checkInStreak:   user.checkInStreak || 0,
+    longestStreak:   user.longestStreak || 0,
+    totalCheckIns:   user.totalCheckIns || 0,
+    lastCheckInDate: user.lastCheckInDate || null,
+  };
+  const lastDate = prev.lastCheckInDate;
+  const streakBroken = isStreakBrokenFor(lastDate, today, yesterday);
+
+  if (lastDate === today) throw new Error('already_checked_in');
 
   // Already checked in today?
   const existing = await CheckIn.findOne({ userId: user._id, date: today });
   if (existing) throw new Error('already_checked_in');
 
   // Calculate new streak
-  const lastDate  = user.lastCheckInDate;
-  let newStreak   = 1;
-
+  let newStreak = 1;
   if (lastDate === yesterday) {
-    newStreak = (user.checkInStreak || 0) + 1;
-  } else if (lastDate === today) {
-    throw new Error('already_checked_in');
+    newStreak = prev.checkInStreak + 1;
   }
-  // else: streak broken → reset to 1
+  // else: first-ever or streak broken → (re)start at 1
 
   // Get daily reward
   const dayReward = getDayReward(newStreak);
@@ -121,39 +167,84 @@ async function doCheckIn(telegramId) {
     milestoneLabel = milestone.label;
   }
 
-  // Save check-in record
-  const record = await CheckIn.create({
-    userId:    user._id,
-    telegramId,
-    date:      today,
-    streakDay: newStreak,
-    coinReward: totalCoins,
-    ksReward:   totalKS,
-    isMilestone,
-    milestoneLabel,
-  });
-
-  // Update user streak fields
-  user.checkInStreak   = newStreak;
-  user.lastCheckInDate = today;
-  user.totalCheckIns   = (user.totalCheckIns || 0) + 1;
-  if (newStreak > (user.longestStreak || 0)) {
-    user.longestStreak = newStreak;
-  }
-  await user.save();
-
-  // Credit rewards
-  if (totalCoins > 0) {
-    await creditCoin(user._id, totalCoins, {
-      type: 'Bonus',
-      note: `Daily check-in — Streak Day ${newStreak}`,
+  // Save check-in record. A concurrent check-in loses on the unique
+  // (userId, date) index — map that to the normal already-checked-in outcome.
+  let record;
+  try {
+    record = await CheckIn.create({
+      userId:    user._id,
+      telegramId,
+      date:      today,
+      streakDay: newStreak,
+      coinReward: totalCoins,
+      ksReward:   totalKS,
+      isMilestone,
+      milestoneLabel,
     });
+  } catch (err) {
+    if (err && err.code === 11000) throw new Error('already_checked_in');
+    throw err;
   }
-  if (totalKS > 0) {
-    await creditKS(user._id, totalKS, {
-      type: 'Bonus',
-      note: `Daily check-in milestone — Streak Day ${newStreak}`,
-    });
+
+  let userUpdated = false;
+  async function rollback() {
+    // Remove the record so the day can be retried.
+    await CheckIn.deleteOne({ _id: record._id }).catch((e) =>
+      console.error('[CheckInService] record rollback failed', record._id, e.message));
+    if (userUpdated) {
+      // Restore streak fields, but only while the doc still shows today's
+      // check-in (never clobber a newer state).
+      await User.findOneAndUpdate(
+        { _id: user._id, lastCheckInDate: today },
+        { $set: { ...prev } }
+      ).catch((e) =>
+        console.error('[CheckInService] streak rollback failed', user._id, e.message));
+    }
+  }
+
+  try {
+    // Conditional streak update: only if today has not already been recorded
+    // on the user doc. $ne also matches null/missing (first-ever check-in).
+    const updated = await User.findOneAndUpdate(
+      { _id: user._id, lastCheckInDate: { $ne: today } },
+      {
+        $set: {
+          checkInStreak:   newStreak,
+          lastCheckInDate: today,
+          longestStreak:   Math.max(prev.longestStreak, newStreak),
+        },
+        $inc: { totalCheckIns: 1 },
+      },
+      { new: true }
+    );
+    if (!updated) {
+      // Someone/something already recorded today on the user doc.
+      await rollback();
+      throw new Error('already_checked_in');
+    }
+    userUpdated = true;
+
+    // Credit rewards. Deterministic txId per user+day: if a credit lands but
+    // a later step fails and the user retries, WalletService returns the
+    // original transaction instead of paying twice. KS uses a suffixed txId
+    // so it is not mistaken for the coin credit's idempotency key.
+    if (totalCoins > 0) {
+      await creditCoin(user._id, totalCoins, {
+        type: 'Bonus',
+        note: `Daily check-in — Streak Day ${newStreak}`,
+        txId: `checkin:${user._id}:${today}`,
+      });
+    }
+    if (totalKS > 0) {
+      await creditKS(user._id, totalKS, {
+        type: 'Bonus',
+        note: `Daily check-in milestone — Streak Day ${newStreak}`,
+        txId: `checkin:${user._id}:${today}:ks`,
+      });
+    }
+  } catch (err) {
+    if (err.message !== 'already_checked_in') await rollback();
+    throw err;
   }
 
   await auditLog(telegramId, 'DAILY_CHECKIN', record._id.toString(), 'CheckIn', {
@@ -170,7 +261,7 @@ async function doCheckIn(telegramId) {
     ksReward:        totalKS,
     isMilestone,
     milestoneLabel,
-    isStreakBroken:  newStreak === 1 && (user.checkInStreak > 1 || lastDate !== yesterday),
+    isStreakBroken:  streakBroken,
     user:            updatedUser,
     nextReward:      getDayReward(newStreak + 1),
   };
@@ -270,4 +361,8 @@ module.exports = {
   DAILY_REWARD,
   MILESTONES,
   getMSTToday,
+  getMSTDate,
+  getMSTYesterday,
+  isStreakBrokenFor,
+  nextRewardFor,
 };
