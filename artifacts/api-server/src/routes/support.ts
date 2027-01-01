@@ -149,8 +149,8 @@ router.get("/tickets/:id", async (req: Request, res: Response) => {
 // POST /support/ai-chat — quick AI answer before creating a ticket
 router.post("/ai-chat", async (req: Request, res: Response) => {
   const u = asUser(req);
-  const body = req.body as { message?: string };
-  const message = String(body.message || "").trim();
+  const body = (req.body && typeof req.body === "object" ? req.body : {}) as { message?: unknown };
+  const message = (typeof body.message === "string" ? body.message : "").trim().slice(0, 2000);
 
   if (!message || message.length < 2) {
     return res.status(400).json({ error: "Message is required" });
@@ -168,10 +168,11 @@ If you can't help or the issue needs human review (refunds, order disputes, acco
 
   try {
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text: message }] }],

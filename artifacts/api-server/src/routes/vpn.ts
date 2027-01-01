@@ -48,7 +48,15 @@ async function publicKey(k: KeyDoc) {
 }
 
 async function debitWallet(req: Request, amount: number, note: string): Promise<boolean> {
+  if (!Number.isFinite(amount) || amount <= 0) return false;
   const u = req.storeUser!;
+  // Idempotency: a client retry with the same key must not debit twice.
+  const idem = String(req.headers["idempotency-key"] || "").slice(0, 128);
+  const txId = idem ? `VPN-${u.telegramId}-${idem}` : null;
+  if (txId) {
+    const existing = await (await getCollection("transactions")).findOne({ txId });
+    if (existing) return false;
+  }
   const users = await getCollection("users");
   const debited = await users.findOneAndUpdate(
     { _id: u._id, balanceKS: { $gte: amount } },
@@ -60,7 +68,7 @@ async function debitWallet(req: Request, amount: number, note: string): Promise<
   const now = new Date();
   try {
     await txs.insertOne({
-    _id: new ObjectId(), userId: u._id, type: "Purchase", wallet: "KS",
+    _id: new ObjectId(), userId: u._id, type: "Purchase", wallet: "KS", txId,
     amount: -amount, balanceBefore: (debited as unknown as { balanceKS: number }).balanceKS + amount,
     balanceAfter: (debited as unknown as { balanceKS: number }).balanceKS,
     status: "Completed", paymentMethod: null, description: note, note,
@@ -176,7 +184,8 @@ router.post("/purchase", async (req: Request, res: Response) => {
   try {
     const serverId = safeId(req.body?.serverId);
     const planId = safeId(req.body?.planId);
-    const months = [1, 3, 6, 12].includes(Number(req.body?.months)) ? Number(req.body.months) : 1;
+    const months = Number(req.body?.months);
+    if (![1, 3, 6, 12].includes(months)) return res.status(400).json({ error: "months must be 1, 3, 6 or 12" });
     if (!serverId || !planId) return res.status(400).json({ error: "serverId and planId required" });
     const [server, plan, cfg] = await Promise.all([
       (await getCollection<ServerDoc>("outlineservers")).findOne({ _id: serverId, isActive: true }),
@@ -186,6 +195,7 @@ router.post("/purchase", async (req: Request, res: Response) => {
     if (!server) return res.status(503).json({ error: "Server not available" });
     if (!plan) return res.status(404).json({ error: "Plan not found" });
     const total = priceForMonths(plan.priceKs, months, cfg);
+    if (total <= 0) return res.status(400).json({ error: "Invalid plan price" });
     const paid = await debitWallet(req, total, `Outline VPN ${plan.name} x${months}mo (${server.region || server.name})`);
     if (!paid) {
       return res.status(402).json({
@@ -214,11 +224,14 @@ router.post("/purchase", async (req: Request, res: Response) => {
 router.post("/keys/:id/renew", async (req: Request, res: Response) => {
   try {
     const keyId = safeId(req.params["id"]);
-    const months = [1, 3, 6, 12].includes(Number(req.body?.months)) ? Number(req.body.months) : 1;
+    const months = Number(req.body?.months);
+    if (![1, 3, 6, 12].includes(months)) return res.status(400).json({ error: "months must be 1, 3, 6 or 12" });
     if (!keyId) return res.status(400).json({ error: "Invalid key id" });
     const keysCol = await getCollection<KeyDoc>("outlinekeys");
     const key = await keysCol.findOne({ _id: keyId, telegramId: req.storeUser!.telegramId });
-    if (!key || !key.planId) return res.status(404).json({ error: "Key not renewable" });
+    if (!key || !key.planId || key.status !== "active" || (key as { isDisabled?: boolean }).isDisabled) {
+      return res.status(404).json({ error: "Key not renewable" });
+    }
     const [plan, cfg, server] = await Promise.all([
       (await getCollection<PlanDoc>("outlineplans")).findOne({ _id: key.planId }),
       getVpnConfig(),
@@ -226,6 +239,7 @@ router.post("/keys/:id/renew", async (req: Request, res: Response) => {
     ]);
     if (!plan) return res.status(404).json({ error: "Plan not found" });
     const total = priceForMonths(plan.priceKs, months, cfg);
+    if (total <= 0) return res.status(400).json({ error: "Invalid plan price" });
     const paid = await debitWallet(req, total, `Outline VPN renew ${plan.name} x${months}mo`);
     if (!paid) {
       return res.status(402).json({
@@ -245,11 +259,10 @@ router.post("/keys/:id/renew", async (req: Request, res: Response) => {
       if (plan.dataLimitGb) {
         const newLimit = (key.dataLimitGb || 0) + plan.dataLimitGb * months;
         set["dataLimitGb"] = newLimit;
-        if (server) {
-          await outlineRequest(server, "PUT", `/access-keys/${key.keyId}/data-limit`, {
-            limit: { bytes: Math.round(newLimit * GB) },
-          }).catch(() => {});
-        }
+        if (!server) throw new Error("VPN server not found");
+        await outlineRequest(server, "PUT", `/access-keys/${key.keyId}/data-limit`, {
+          limit: { bytes: Math.round(newLimit * GB) },
+        });
       }
       await keysCol.updateOne(
         { _id: key._id },
@@ -276,6 +289,13 @@ router.post("/keys/:id/region", async (req: Request, res: Response) => {
     const keysCol = await getCollection<KeyDoc>("outlinekeys");
     const key = await keysCol.findOne({ _id: keyId, telegramId: req.storeUser!.telegramId });
     if (!key) return res.status(404).json({ error: "Key not found" });
+    if (
+      key.status !== "active" ||
+      (key as { isDisabled?: boolean }).isDisabled ||
+      (key.expiresAt && new Date(key.expiresAt) <= new Date())
+    ) {
+      return res.status(409).json({ error: "Only an active, unexpired key can change region" });
+    }
     if (key.serverId.toString() === serverId.toString()) {
       return res.status(409).json({ error: "Already on this region" });
     }

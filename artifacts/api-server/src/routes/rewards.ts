@@ -226,7 +226,7 @@ function productInStock(p: ProductDoc): boolean {
   return p.stockCount === -1 || (typeof p.stockCount === "number" ? p.stockCount > 0 : true);
 }
 function productAvailable(p: ProductDoc | null): p is ProductDoc {
-  return !!p && p.isActive !== false && p.status !== "hidden";
+  return !!p && p.isActive !== false && p.status !== "hidden" && p.status !== "coming_soon" && p.status !== "out_of_stock";
 }
 
 function couponSummary(d: { couponDiscountType?: DiscountType | null; couponValue?: number | null; couponMinOrder?: number }) {
@@ -654,7 +654,8 @@ router.post("/items/:id/redeem", async (req: Request, res: Response) => {
     if (message === "Product is out of stock") {
       return res.status(409).json({ error: "The linked product is out of stock." });
     }
-    return res.status(500).json({ error: message });
+    // Generic outward error; internal detail stays in logs.
+    return res.status(500).json({ error: "Redemption failed." });
   }
 });
 
@@ -760,7 +761,7 @@ router.post("/codes/redeem", async (req: Request, res: Response) => {
   } catch (err) {
     await rollbackCodeUse(code, entryId).catch(() => {});
     logger.error({ err }, "redeem code failed");
-    return res.status(500).json({ error: (err as Error).message || "Redemption failed." });
+    return res.status(500).json({ error: "Redemption failed." });
   }
 });
 

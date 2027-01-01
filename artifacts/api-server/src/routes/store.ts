@@ -1266,7 +1266,7 @@ router.post(
     const methodRaw = String(body.paymentMethod || "").trim();
     const shortCode = shortCodeFor(methodRaw);
 
-    if (!Number.isFinite(amount) || amount < 1000) {
+    if (!Number.isInteger(amount) || amount < 1000) {
       return res.status(400).json({ error: "Minimum top-up is 1,000 KS" });
     }
     if (amount > 5_000_000) {
@@ -1400,7 +1400,7 @@ router.post(
     try {
       const caption =
         `🆕 *Mini App Top-Up Request*\n\n` +
-        `👤 User: ${u.first_name || u.username || u.telegramId} ` +
+        `👤 User: ${String(u.first_name || u.username || u.telegramId).replace(/([_*`\[\]])/g, "\\$1")} ` +
         `(\`${u.telegramId}\`)\n` +
         `💰 Amount: *${amount.toLocaleString()} KS*\n` +
         `💳 Method: *${shortCode}*\n` +

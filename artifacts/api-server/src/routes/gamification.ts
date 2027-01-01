@@ -247,7 +247,7 @@ router.get("/spin/status", async (req: Request, res: Response) => {
 // one and subtracts nothing.
 router.post("/spin", async (req: Request, res: Response) => {
   const u = asUser(req);
-  const usePaid = !!(req.body as { usePaid?: boolean }).usePaid;
+  const usePaid = (req.body as { usePaid?: unknown } | null)?.usePaid === true;
   const now = new Date();
   const spinId = crypto.randomUUID();
 

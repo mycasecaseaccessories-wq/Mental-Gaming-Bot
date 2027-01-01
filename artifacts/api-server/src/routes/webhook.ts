@@ -57,13 +57,24 @@ async function writeWebhookEvent(opts: {
   externalRef?: string;
 }): Promise<{ id: string }> {
   const col = await getCollection("webhookevents");
+  // Replay/dedup: same source+externalRef+eventType is stored once.
+  if (opts.externalRef) {
+    await col.createIndex(
+      { source: 1, externalRef: 1, eventType: 1 },
+      { unique: true, sparse: true, name: "uniq_webhook_source_ref_event" }
+    ).catch(() => {}); // pre-existing duplicates: dedup check below still applies
+    const existing = await col.findOne({
+      source: opts.source, externalRef: opts.externalRef, eventType: opts.eventType,
+    } as never);
+    if (existing) return { id: String((existing as { _id: unknown })._id) };
+  }
 
   const doc = {
     source:      opts.source,
     eventType:   opts.eventType,
     payload:     opts.payload,
     rawBody:     opts.rawBody,
-    signature:   opts.signature || null,
+    signature:   null, // never persist HMAC material (DB read = replay)
     ipAddress:   opts.ipAddress,
     status:      "pending",
     orderId:     null,
@@ -94,7 +105,7 @@ router.post(
     const rawBody  = (req as any).rawBody ?? JSON.stringify(req.body);
     const sig      = req.headers["x-signature"] as string | undefined;
     const secret   = process.env["WEBHOOK_SECRET"];
-    const clientIp = (req.headers["x-forwarded-for"] as string || req.ip || "").split(",")[0].trim();
+    const clientIp = req.ip || "";
 
     if (!secret && process.env["NODE_ENV"] === "production") {
       logger.error("WEBHOOK_SECRET is required in production");
@@ -109,7 +120,8 @@ router.post(
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body : {}) as Record<string, unknown>;
 
     // Determine payment source from headers or body
     const source = (req.headers["x-provider"] as string) ||
@@ -162,7 +174,7 @@ router.post(
     const rawBody  = (req as any).rawBody ?? JSON.stringify(req.body);
     const sig      = req.headers["x-signature"] as string | undefined;
     const secret   = process.env["WEBHOOK_SECRET"];
-    const clientIp = (req.headers["x-forwarded-for"] as string || req.ip || "").split(",")[0].trim();
+    const clientIp = req.ip || "";
 
     if (!secret && process.env["NODE_ENV"] === "production") {
       logger.error("WEBHOOK_SECRET is required in production");
@@ -176,7 +188,8 @@ router.post(
       return;
     }
 
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body : {}) as Record<string, unknown>;
 
     const source = (req.headers["x-provider"] as string) ||
                    (body.provider as string) ||

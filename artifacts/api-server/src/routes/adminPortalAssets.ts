@@ -104,7 +104,7 @@ async function updatePortalCatalog(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Invalid catalog id" });
       return;
     }
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
     if (!Object.hasOwn(body, "imageUrl")) {
       res.status(400).json({ error: "Image URL is required" });
       return;
@@ -141,7 +141,7 @@ function isWebp(buffer: Buffer): boolean {
 
 async function uploadPortalImage(req: Request, res: Response): Promise<void> {
   try {
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
     const dataBase64 = body["dataBase64"];
     if (
       body["contentType"] !== "image/webp" ||
