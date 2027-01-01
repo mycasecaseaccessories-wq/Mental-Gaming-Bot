@@ -53,6 +53,7 @@ Nav.register({
         Markup.button.callback('💳 Topup History', 'topup_history'),
       ],
       [Markup.button.callback(t(ctx, 'wallet.btn_coinhistory'), 'coin_history')],
+      Nav.homeButton(),
     ]);
 
     return { text, keyboard };

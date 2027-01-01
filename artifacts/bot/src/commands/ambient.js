@@ -45,6 +45,9 @@ const ADMIN_SESSION_KEYS = [
   'rm_manual_product',
   // Announcement schedule custom HH:MM input must bypass ambient replies.
   'announceScheduleAwaitingTime',
+  // Customer suggestion/feedback text submission + admin reply to it.
+  'customerFeedback',
+  'customerFeedbackAdminReply',
 ];
 
 // ── Typing simulation ─────────────────────────────────────────────────────────

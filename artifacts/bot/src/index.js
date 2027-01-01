@@ -14,6 +14,7 @@ const { attachUser }            = require('./middlewares/authUser');
 const { antiSpam }              = require('./middlewares/antiSpam');
 const { errorHandler, setupGlobalErrorHandlers } = require('./middlewares/errorHandler');
 const { navigationMiddleware }  = require('./middlewares/navigationMiddleware');
+const { callbackGuard, registerUnknownCallbackFallback } = require('./middlewares/callbackGuard');
 const { maintenanceCheck }      = require('./middlewares/maintenanceCheck');
 
 const rateManagerScene  = require('./scenes/rateManagerScene');
@@ -42,6 +43,7 @@ const stage = new Scenes.Stage([
 
 bot.use(errorHandler());
 bot.use(antiSpam());
+bot.use(callbackGuard()); // drop double-tap duplicate callbacks
 bot.use(session());
 bot.use(maintenanceCheck());   // ← maintenance/holiday gate (after session, before auth)
 bot.use(stage.middleware());
@@ -101,6 +103,7 @@ function loadCommands(bot) {
     'gameNews.js',          // ← Game update channel capture + /gamenews (owner)
     'outlineAdmin.js',      // ← Outline VPN admin panel — text wizard must precede ambient
     'outlineUser.js',       // ← Outline VPN user commands
+    'customerFeedback.js',  // ← Suggestion/Feedback main-menu buttons + text flow — must precede ambient
     'admin.js',
     'help.js',
     'ambient.js',           // ← LAST: catch-all ambient AI text handler
@@ -303,6 +306,9 @@ async function bootstrap() {
 
   await connectDB();
   loadCommands(bot);
+  // Stale/unknown inline buttons get a friendly answer instead of silence.
+  // Must stay after loadCommands so real handlers win.
+  registerUnknownCallbackFallback(bot);
 
   // Owner-only: /setmenu — re-applies the Mini App menu button on demand
   const { adminOnly } = require('./middlewares/adminCheck');
@@ -388,7 +394,7 @@ async function bootstrap() {
 
   // These are non-essential post-launch setup tasks. A Telegram API error here
   // must not terminate the process or take down the recurring scheduler.
-  await registerBotCommands().catch((err) => {
+  await registerCommands().catch((err) => {
     console.error('[Bot] ⚠️ Command registration failed:', err.message);
   });
 

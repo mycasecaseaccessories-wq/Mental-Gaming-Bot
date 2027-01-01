@@ -117,6 +117,7 @@ Nav.register({
       ],
       [Markup.button.callback(t(ctx, 'menu.gameids'), 'profile_gameids')],
       [Markup.button.callback(t(ctx, 'profile.btn_settings'), 'nav:go:settings_view')],
+      Nav.homeButton(),
     ]);
 
     return { text, keyboard };

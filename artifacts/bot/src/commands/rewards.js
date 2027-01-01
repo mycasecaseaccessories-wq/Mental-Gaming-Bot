@@ -27,6 +27,7 @@ async function hubKeyboard() {
     [Markup.button.callback('🎰 Spin Wheel',     'rh_spin')],
     [Markup.button.callback('🪙 Coin Rewards',   'rw_items')],
     [Markup.button.callback('🎟 Redeem a Code',  'rw_code')],
+    [Markup.button.callback('🏠 ပင်မ Menu', 'nav:home')],
   ]);
 }
 

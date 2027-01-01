@@ -16,6 +16,7 @@ module.exports = function registerStoreHub(bot) {
       [Markup.button.callback(t(ctx, 'menu.shop'), 'store_shop')],
       [Markup.button.callback(t(ctx, 'menu.accounts'), 'store_accounts')],
       [Markup.button.callback(t(ctx, 'menu.outline_vpn'), 'store_vpn')],
+      Nav.homeButton(),
     ];
 
     await ctx.reply(

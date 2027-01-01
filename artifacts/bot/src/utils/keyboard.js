@@ -25,6 +25,33 @@ function mainMenuKeyboard(ctxOrLang, webAppConfig = null, outlineBotUsername = n
   return Markup.keyboard(rows).resize();
 }
 
+/**
+ * Main menu with the same Mini App / Ref Campaign rows /start sends.
+ * Home/Back paths that re-send the reply keyboard must use this, otherwise
+ * those rows silently disappear until the next /start.
+ */
+async function mainMenuKeyboardFor(ctx) {
+  let webAppConfig = null;
+  let hasActiveRefCampaign = false;
+  try {
+    const SystemStatus = require('../models/SystemStatus');
+    const status = await SystemStatus.get();
+    const url = status?.miniAppButtonUrl
+      || process.env.MINI_APP_URL
+      || 'https://mental-gaming-store.vercel.app/';
+    webAppConfig = {
+      enabled: status?.miniAppButtonEnabled !== false,
+      url,
+      text: status?.miniAppButtonText || '🛍️ Mental Gaming Store',
+    };
+  } catch (_) { /* fall back to plain menu */ }
+  try {
+    const RefCampaign = require('../models/RefCampaign');
+    hasActiveRefCampaign = (await RefCampaign.countDocuments({ isActive: true })) > 0;
+  } catch (_) { /* no campaign row */ }
+  return mainMenuKeyboard(ctx, webAppConfig, null, hasActiveRefCampaign);
+}
+
 function adminMenuKeyboard(role = 'OWNER') {
   const r = role === 'STAFF' ? 'SUPPORT' : role;
   if (r === 'SUPPORT') {
@@ -110,6 +137,7 @@ function userActionKeyboard(telegramId, isBlocked) {
 
 module.exports = {
   mainMenuKeyboard,
+  mainMenuKeyboardFor,
   adminMenuKeyboard,
   adminSectionKeyboard,
   confirmKeyboard,

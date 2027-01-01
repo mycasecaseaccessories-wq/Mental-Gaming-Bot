@@ -70,7 +70,7 @@ function ordersKeyboard(page, totalPages, filter, orderRows) {
     ...orderRows,
   ];
   if (navBtns.length) rows.push(navBtns);
-  rows.push(Nav.backButton('🔙 Main Menu'));
+  rows.push(Nav.homeButton('🏠 Main Menu'));
 
   return Markup.inlineKeyboard(rows);
 }
@@ -94,7 +94,7 @@ Nav.register({
         }]),
         keyboard: Markup.inlineKeyboard([
           [Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')],
-          Nav.backButton('🔙 Main Menu'),
+          Nav.homeButton('🏠 Main Menu'),
         ]),
       };
     }

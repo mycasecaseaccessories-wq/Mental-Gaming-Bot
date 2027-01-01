@@ -23,6 +23,7 @@ function hubKeyboard(ctx) {
      Markup.button.callback(t(ctx, 'vpn.renew'), 'vpn_renew_list')],
     [Markup.button.callback(t(ctx, 'vpn.region'), 'vpn_region_list'),
      Markup.button.callback(t(ctx, 'vpn.guide'), 'vpn_guide')],
+    [Markup.button.callback('🏠 ပင်မ Menu', 'nav:home')],
   ]);
 }
 

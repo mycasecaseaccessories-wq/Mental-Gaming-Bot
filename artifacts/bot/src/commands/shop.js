@@ -73,7 +73,7 @@ function backRow() {
   return Nav.backButton().map((button) => withStyle(button, 'danger'));
 }
 
-const { mainMenuKeyboard } = require('../utils/keyboard');
+const { mainMenuKeyboardFor } = require('../utils/keyboard');
 
 Nav.register({
   id: 'main',
@@ -98,7 +98,7 @@ Nav.register({
     ]);
 
     // Reply keyboard (persistent buttons) — no inline buttons on the main menu
-    return { text, keyboard: mainMenuKeyboard(ctx) };
+    return { text, keyboard: await mainMenuKeyboardFor(ctx) };
   },
 });
 

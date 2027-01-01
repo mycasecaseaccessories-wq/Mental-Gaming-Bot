@@ -149,7 +149,7 @@ function buildSettingsKeyboard(currentTheme, currentLang = 'en') {
     langOptions.map((o) =>
       Markup.button.callback(o.key === currentLang ? `${o.label} ✓` : o.label, `lang_set:${o.key}`)
     ),
-    [Markup.button.callback('🔙 Main Menu', 'nav:back')],
+    [Markup.button.callback('🏠 Main Menu', 'nav:home')],
   ]);
 }
 

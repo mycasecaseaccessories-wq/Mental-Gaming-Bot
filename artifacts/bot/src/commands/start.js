@@ -89,6 +89,9 @@ function buildWebAppConfig(status) {
 module.exports = function registerStart(bot) {
 
   bot.start(async (ctx) => {
+    // /start is the home reset: drop stale navigation history so Back
+    // buttons from before cannot resurrect an old menu stack.
+    try { require('../services/NavigationService').clearHistory(ctx); } catch (_) {}
     const name    = ctx.from.first_name || ctx.from.username || 'there';
     const tier    = ctx.user?.membershipTier || 'Silver';
     const payload = ctx.startPayload;
