@@ -135,10 +135,20 @@ accountCredentialSchema.statics.retireExpiredStock = async function () {
  */
 accountCredentialSchema.statics.claimSlots = async function (productId, qty, saleFields = {}) {
   const n = Math.max(1, parseInt(qty, 10) || 1);
+  // Only a payment-pending claim (paid flow: claim first, debit after) records
+  // paymentPendingUnits — those units are what releaseStalePaymentClaims puts
+  // back if the buyer abandons. A free/giveaway claim must NOT set them, or a
+  // later stale-release could free slots that were legitimately given away.
+  const paymentPending = saleFields?.paymentPending === true;
   return this.findOneAndUpdate(
     {
       productId,
       status: 'available',
+      // Never claim from a credential with a payment still in flight: its
+      // usedSlots may yet be rolled back, and a second claim would race the
+      // pending-flag clearing in the paid flow. The buyer simply gets the
+      // next credential (or out-of-stock until the stale claim is released).
+      paymentPending: { $ne: true },
       ...freshStock(),
       $expr: { $lte: [{ $add: ['$usedSlots', n] }, '$capacity'] },
     },
@@ -146,7 +156,7 @@ accountCredentialSchema.statics.claimSlots = async function (productId, qty, sal
       { $set: {
         usedSlots: { $add: ['$usedSlots', n] },
         ...saleFields,
-        paymentPendingUnits: n,
+        ...(paymentPending ? { paymentPendingUnits: n } : {}),
       } },
       { $set: { status: { $cond: [{ $gte: ['$usedSlots', '$capacity'] }, 'sold', 'available'] } } },
     ],
@@ -166,6 +176,7 @@ accountCredentialSchema.statics.peekClaimable = function (productId, qty) {
   return this.findOne({
     productId,
     status: 'available',
+    paymentPending: { $ne: true }, // mirror claimSlots selection exactly
     ...freshStock(),
     $expr: { $lte: [{ $add: ['$usedSlots', n] }, '$capacity'] },
   }).sort({ createdAt: 1 });

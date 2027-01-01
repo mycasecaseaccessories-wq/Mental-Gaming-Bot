@@ -21,6 +21,10 @@ const userSchema = new mongoose.Schema(
 
     // ── Spin Wheel ───────────────────────────────────────────────────────────
     lastSpinAt: { type: Date, default: null },
+    // Banked "Free Spin" prizes. Claimed atomically ($inc -1, guarded > 0)
+    // before the daily free spin; winning one increments this instead of
+    // nulling lastSpinAt (which raced with the daily-limit claim).
+    freeSpinTickets: { type: Number, default: 0, min: 0 },
 
     // ── Daily Check-In ───────────────────────────────────────────────────────
     checkInStreak:   { type: Number, default: 0, min: 0 },

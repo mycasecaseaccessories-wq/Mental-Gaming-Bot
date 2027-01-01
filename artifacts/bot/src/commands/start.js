@@ -44,7 +44,8 @@ async function setJoinSourceOnce(telegramId, source, ref, tag = null) {
 
 // ── Visual referral notice ────────────────────────────────────────────────────
 
-function buildInviteNotice(referrerName, welcomeKS, welcomeCoins) {
+function buildInviteNotice(referrerName, welcomeCoins) {
+  // Welcome bonus is paid entirely in Mental Coins (50 + 200 folded = 250 MC).
   return (
     `\n` +
     `\`┌─────────────────────────┐\`\n` +
@@ -52,8 +53,7 @@ function buildInviteNotice(referrerName, welcomeKS, welcomeCoins) {
     `\`└─────────────────────────┘\`\n` +
     `You were invited by *${referrerName}*!\n\n` +
     `Make your *first top-up* to claim:\n` +
-    `  💰 *+${welcomeKS.toLocaleString()} KS* welcome bonus\n` +
-    `  🪙 *+${welcomeCoins} Mental Coins*\n\n`
+    `  🪙 *+${welcomeCoins} Mental Coins* welcome bonus\n\n`
   );
 }
 
@@ -106,7 +106,6 @@ module.exports = function registerStart(bot) {
       const refParts = payload.slice(4).split('_');
       const refCode = refParts.shift();
       const refTag = refParts.join('_').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64) || null;
-      await setJoinSourceOnce(ctx.from.id, 'referral', refCode, refTag);
 
       try {
         const [user, status] = await Promise.all([
@@ -117,12 +116,17 @@ module.exports = function registerStart(bot) {
         if (user && status.referralEnabled) {
           const result = await registerReferral(user._id, refCode, ctx.telegram);
           if (result) {
+            // Attribution is written ONLY after a successful registration:
+            // an invalid / self / disabled / already-referred code must not
+            // burn the write-once joinSource, so a later genuine referral
+            // (or direct start) can still claim it.
+            await setJoinSourceOnce(ctx.from.id, 'referral', refCode, refTag);
             const referrerName = result.referrer.username
               ? `@${result.referrer.username}`
               : result.referrer.first_name || 'a friend';
-            const welcomeKS    = status.referralWelcomeBonusKS    || 200;
-            const welcomeCoins = status.referralWelcomeBonusCoins || 50;
-            referralNotice = buildInviteNotice(referrerName, welcomeKS, welcomeCoins);
+            const welcomeCoins = (status.referralWelcomeBonusCoins || 50)
+              + (status.referralWelcomeBonusKS || 200);
+            referralNotice = buildInviteNotice(referrerName, welcomeCoins);
           }
         }
       } catch (err) {

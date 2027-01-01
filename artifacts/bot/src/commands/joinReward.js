@@ -5,6 +5,7 @@
 const { Markup } = require('telegraf');
 const mongoose = require('mongoose');
 const { adminOnly } = require('../middlewares/adminCheck');
+const { checkRestrictions } = require('../middlewares/checkRestrictions');
 const { creditCoin } = require('../services/WalletService');
 const { auditLog } = require('../services/logger');
 const JoinReward = require('../models/JoinReward');
@@ -20,6 +21,19 @@ function linkOf(r) {
   if (r.channelLink) return r.channelLink;
   if (r.channelId.startsWith('@')) return `https://t.me/${r.channelId.slice(1)}`;
   return null;
+}
+
+// Telegram chat-member statuses that count as "in the channel". A
+// 'restricted' member is still in the channel when is_member is true.
+function isChannelMember(member) {
+  if (!member) return false;
+  if (['member', 'administrator', 'creator'].includes(member.status)) return true;
+  return member.status === 'restricted' && member.is_member === true;
+}
+
+function rewardsRestricted(user) {
+  const rights = (user && user.restrictedRights) || [];
+  return !!user && (user.isBlocked || rights.includes('all') || rights.includes('rewards'));
 }
 
 // ── User view ────────────────────────────────────────────────────────────────
@@ -50,10 +64,10 @@ async function showJoinBonuses(ctx) {
 
 module.exports = function registerJoinReward(bot) {
   // ══ USER ═══════════════════════════════════════════════════════════════════
-  bot.command('joinbonus', showJoinBonuses);
-  bot.hears(['📣 Join Bonus', '📣 ချန်နယ်ဆု'], showJoinBonuses);
+  bot.command('joinbonus', checkRestrictions('rewards'), showJoinBonuses);
+  bot.hears(['📣 Join Bonus', '📣 ချန်နယ်ဆု'], checkRestrictions('rewards'), showJoinBonuses);
 
-  bot.action(/^jb_claim:(.+)$/, async (ctx) => {
+  bot.action(/^jb_claim:(.+)$/, checkRestrictions('rewards'), async (ctx) => {
     const r = await JoinReward.findById(ctx.match[1]);
     if (!r || !r.isActive) return ctx.answerCbQuery('❌ ဒီ bonus မရှိတော့ပါ', { show_alert: true });
 
@@ -68,12 +82,16 @@ module.exports = function registerJoinReward(bot) {
       console.error('[JoinBonus] getChatMember failed:', err.message);
       return ctx.answerCbQuery('⚠️ စစ်လို့မရပါ — bot က channel မှာ admin ဖြစ်ရပါမယ်။ Admin ကို အကြောင်းကြားပေးပါ။', { show_alert: true });
     }
-    if (!['member', 'administrator', 'creator'].includes(member.status)) {
+    if (!isChannelMember(member)) {
       return ctx.answerCbQuery('❌ Channel အရင်ဝင်ပြီးမှ Claim နှိပ်ပါ။', { show_alert: true });
     }
 
     const user = await User.findByTelegramId(ctx.from.id);
     if (!user) return ctx.answerCbQuery('❌ /start အရင်နှိပ်ပါ', { show_alert: true });
+    // Service-level backstop behind the checkRestrictions middleware.
+    if (rewardsRestricted(user)) {
+      return ctx.answerCbQuery('🚫 Your Reward Features rights are suspended.', { show_alert: true });
+    }
 
     // Claim record, coin credit, and counter must commit together. The unique
     // claim index still protects concurrent clicks, while the transaction
@@ -81,6 +99,20 @@ module.exports = function registerJoinReward(bot) {
     const session = await mongoose.startSession();
     session.startTransaction();
     try {
+      // Conditional counter claim first: if the reward was disabled while
+      // membership was being verified, matchedCount is 0 and the whole
+      // transaction (claim record + credit) aborts — no payout for an
+      // inactive reward.
+      const counter = await JoinReward.updateOne(
+        { _id: r._id, isActive: true },
+        { $inc: { claimCount: 1 } },
+        { session },
+      );
+      if (!counter.matchedCount) {
+        const inactive = new Error('join_reward_inactive');
+        inactive.code = 'join_reward_inactive';
+        throw inactive;
+      }
       await JoinRewardClaim.create(
         [{ rewardId: r._id, telegramId: ctx.from.id, mcGiven: r.mcReward }],
         { session },
@@ -88,12 +120,13 @@ module.exports = function registerJoinReward(bot) {
       await creditCoin(user._id, r.mcReward, {
         type: 'Bonus',
         note: `Join bonus: ${r.title}`,
+        txId: `join-reward:${r._id}:${user._id}`,
         session,
       });
-      await JoinReward.updateOne({ _id: r._id }, { $inc: { claimCount: 1 } }, { session });
       await session.commitTransaction();
     } catch (err) {
       await session.abortTransaction();
+      if (err?.code === 'join_reward_inactive') return ctx.answerCbQuery('❌ ဒီ bonus မရှိတော့ပါ', { show_alert: true });
       if (err?.code === 11000) return ctx.answerCbQuery('✅ ရပြီးသားပါ', { show_alert: true });
       console.error('[JoinBonus] atomic claim failed:', err.message);
       return ctx.answerCbQuery('⚠️ ဆုချီးမြှင့်မှု မအောင်မြင်ပါ။ ခဏနေ ပြန်စမ်းပါ။', { show_alert: true });
@@ -281,3 +314,7 @@ module.exports = function registerJoinReward(bot) {
     return next();
   });
 };
+
+// Exported for unit tests (register function remains the default export).
+module.exports.isChannelMember = isChannelMember;
+module.exports.rewardsRestricted = rewardsRestricted;
