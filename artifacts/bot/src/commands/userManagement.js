@@ -9,7 +9,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const {
   warnUser, unwarnUser, banUser, unbanUser, bulkUnbanUsers,
   restrictUser, unrestrictUser,
@@ -894,8 +894,7 @@ module.exports = function registerUserManagement(bot) {
 
   // ── Session text handler for inline actions ────────────────────────────────
   bot.on('text', async (ctx, next) => {
-    const adminId = require('../../config/settings').config.bot.adminId;
-    if (ctx.from.id !== adminId) return next();
+    if (!(await hasManagerRole(ctx.from.id))) return next();
 
     // ── Search flow ─────────────────────────────────────────────────────────
     if (ctx.session?.umSearchPending) {

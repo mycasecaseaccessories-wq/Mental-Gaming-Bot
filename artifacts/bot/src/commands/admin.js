@@ -1,4 +1,4 @@
-const { adminOnly, requireRole, requirePermission } = require('../middlewares/adminCheck');
+const { adminOnly, requireRole, requirePermission, hasManagerRole } = require('../middlewares/adminCheck');
 const adminOrders = require('./adminOrders');
 const { fetchLiveRates, getAllRates } = require('../services/currencyService');
 const { auditLog } = require('../services/logger');
@@ -1260,7 +1260,7 @@ module.exports = function registerAdmin(bot) {
 
   bot.action('admin_audit_action', adminOnly(), async (ctx) => {
     await ctx.answerCbQuery();
-    const logs = await AuditLog.find().sort({ createdAt: -1 }).limit(10);
+    const logs = await AuditLog.find().sort({ timestamp: -1 }).limit(10);
     if (!logs.length) return ctx.reply('📋 No audit log entries yet.', {
       ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'nav:go:admin_main')]]),
     });
@@ -1821,7 +1821,7 @@ module.exports = function registerAdmin(bot) {
   // ── Audit log refresh ──────────────────────────────────────────────────────
   bot.action('audit_refresh', adminOnly(), async (ctx) => {
     await ctx.answerCbQuery('Refreshing...');
-    const logs = await AuditLog.find().sort({ createdAt: -1 }).limit(10);
+    const logs = await AuditLog.find().sort({ timestamp: -1 }).limit(10);
     if (!logs.length) return ctx.editMessageText('📋 No audit log entries yet.').catch(() => ctx.reply('📋 No entries yet.'));
     const lines = logs.map((l, i) => {
       const ts = new Date(l.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' });
@@ -1837,6 +1837,18 @@ module.exports = function registerAdmin(bot) {
   // ── Manual price setter (from rate manager scene) ──────────────────────────
   bot.on('message', async (ctx, next) => {
     const text = ctx.message?.text?.trim();
+
+    // Wizard completions mutate prices/stock — re-check MANAGER at completion
+    // time; entry-point gating alone trusts stale session state.
+    const hasAdminWizard = !!(ctx.session?.flashSaleWiz || ctx.session?.photoProductId
+      || ctx.session?.editProductField || ctx.session?.rm);
+    if (hasAdminWizard && !(await hasManagerRole(ctx.from?.id))) {
+      ctx.session.flashSaleWiz = null;
+      ctx.session.photoProductId = null;
+      ctx.session.editProductField = null;
+      ctx.session.rm = null;
+      return next();
+    }
 
     // Cancel any pending session
     if (text === '/cancel') {

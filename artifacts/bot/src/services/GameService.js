@@ -22,7 +22,8 @@ const { creditCoin, debitCoin } = require('./WalletService');
 // does not depend on the host process timezone.
 const { getMSTDate } = require('./CheckInService');
 
-const SPIN_COST_COINS = 50;
+// Paid spin 150 MC (user decision 2027-01-02; prize EV ~137.5 MC, weights unchanged).
+const SPIN_COST_COINS = 150;
 const DAILY_FREE_SPIN = true;
 
 const PRIZE_POOL = [

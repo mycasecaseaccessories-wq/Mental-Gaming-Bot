@@ -510,7 +510,7 @@ module.exports = function registerSystemManagement(bot) {
   });
 
   // tpl_cancel:<contextType>:<contextId>
-  bot.action(/^tpl_cancel:(\w+):(.+)$/, async (ctx) => {
+  bot.action(/^tpl_cancel:(\w+):(.+)$/, requireRole('STAFF'), async (ctx) => {
     await ctx.answerCbQuery('Cancelled');
     await ctx.deleteMessage().catch(() => {});
   });

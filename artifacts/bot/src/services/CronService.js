@@ -246,6 +246,122 @@ async function releaseStaleAccountClaims(telegram) {
   }
 }
 
+
+// ── Job: Sweep orphaned giveaway claims ───────────────────────────────────────
+// A claim is created 'pending' BEFORE delivery; rollback paths delete it and
+// success marks it 'delivered'. A crash in between leaves an orphan pending
+// claim that blocks the user's retry (unique index) and leaks a quota slot.
+// Sweep claims pending >30 min:
+//   - delivery record present (coupon/slot/credential id) → mark delivered
+//   - delivery evidence found (coupon/slot/credential minted for this user
+//     after the claim) → mark delivered with that id (never double-reward)
+//   - no evidence → atomically pending→failed (only one sweeper wins), then
+//     release the quota slot / reserved shop stock and delete the claim so
+//     the user can retry. A crash between transition and release leaks at
+//     most one quota slot rather than double-releasing.
+async function sweepOrphanGiveawayClaims(telegram, { olderThanMinutes = 30, limit = 100 } = {}) {
+  const AccountGiveawayClaim = require('../models/AccountGiveawayClaim');
+  const AccountGiveaway = require('../models/AccountGiveaway');
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60_000);
+  const result = { scanned: 0, delivered: 0, released: 0, failed: 0 };
+  try {
+    const orphans = await AccountGiveawayClaim.find({
+      status: 'pending',
+      createdAt: { $lt: cutoff },
+    }).sort({ createdAt: 1 }).limit(limit).lean();
+    result.scanned = orphans.length;
+
+    for (const claim of orphans) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const evidence = await findGiveawayDeliveryEvidence(claim);
+        if (evidence) {
+          // eslint-disable-next-line no-await-in-loop
+          await AccountGiveawayClaim.updateOne(
+            { _id: claim._id, status: 'pending' },
+            { $set: { ...evidence, status: 'delivered', deliveredAt: new Date() } }
+          );
+          result.delivered++;
+          continue;
+        }
+        // Atomic claim of the orphan: only the transition winner releases.
+        // eslint-disable-next-line no-await-in-loop
+        const transitioned = await AccountGiveawayClaim.findOneAndUpdate(
+          { _id: claim._id, status: 'pending' },
+          { $set: { status: 'failed' } },
+          { new: true }
+        );
+        if (!transitioned) continue;
+        if (claim.quotaSeq != null) {
+          // eslint-disable-next-line no-await-in-loop
+          await AccountGiveaway.updateOne(
+            { _id: claim.giveawayId, claimedCount: { $gt: 0 } },
+            { $inc: { claimedCount: -1 } }
+          ).catch(() => {});
+        }
+        if (claim.shopStockReserved && !claim.shopStockConsumed) {
+          const giveaway = await AccountGiveaway.findById(claim.giveawayId).lean().catch(() => null);
+          if (giveaway?.shopProductId) {
+            const Product = require('../models/Product');
+            // eslint-disable-next-line no-await-in-loop
+            await Product.updateOne(
+              { _id: giveaway.shopProductId, stockCount: { $gte: 0 } },
+              { $inc: { stockCount: 1 } }
+            ).catch(() => {});
+          }
+        }
+        // eslint-disable-next-line no-await-in-loop
+        await AccountGiveawayClaim.deleteOne({ _id: claim._id, status: 'failed' });
+        result.released++;
+      } catch (err) {
+        result.failed++;
+        console.error('[CronService] giveaway claim sweep item:', err.message);
+      }
+    }
+    if (result.delivered || result.released) {
+      console.log(`[CronService] 🎁 Giveaway claim sweep: delivered=${result.delivered} released=${result.released}`);
+    }
+    return result;
+  } catch (err) {
+    console.error('[CronService] ❌ Giveaway claim sweep:', err.message);
+    return { ...result, error: err.message };
+  }
+}
+
+async function findGiveawayDeliveryEvidence(claim) {
+  if (claim.couponId) return { couponId: claim.couponId };
+  if (claim.slotId) return { slotId: claim.slotId };
+  if (claim.credentialId) return { credentialId: claim.credentialId };
+  const since = claim.createdAt;
+  if (claim.kind === 'shop') {
+    const User = require('../models/User');
+    const user = await User.findOne({ telegramId: claim.telegramId }).select('_id').lean();
+    if (!user) return null;
+    const promo = await Promo.findOne({
+      restrictedToUserId: user._id,
+      source: 'reward',
+      description: /^Free giveaway:/,
+      createdAt: { $gte: since },
+    }).sort({ createdAt: 1 }).lean();
+    return promo ? { couponId: promo._id } : null;
+  }
+  const AccountSlot = require('../models/AccountSlot');
+  const slot = await AccountSlot.findOne({
+    buyerTelegramId: claim.telegramId,
+    pricePaid: 0,
+    soldAt: { $gte: since },
+  }).sort({ soldAt: 1 }).lean();
+  if (slot) return { slotId: slot._id };
+  const AccountCredential = require('../models/AccountCredential');
+  const cred = await AccountCredential.findOne({
+    buyerTelegramId: claim.telegramId,
+    pricePaid: 0,
+    status: 'sold',
+    soldAt: { $gte: since },
+  }).sort({ soldAt: 1 }).lean();
+  return cred ? { credentialId: cred._id } : null;
+}
+
 // ── Job 8: Expire unpaid order reservations ────────────────────────────────────
 async function expirePendingReservations(telegram) {
   if (!Number.isFinite(Number(process.env.ORDER_RESERVATION_MINUTES)) || Number(process.env.ORDER_RESERVATION_MINUTES) <= 0) {
@@ -647,6 +763,11 @@ function startCronJobs(telegram) {
     cron.schedule('*/10 * * * *', () => cleanupGiveaways(telegram).catch((e) => console.error('[Cron] giveaways:', e.message)), { timezone: 'UTC' })
   );
 
+  // Orphaned pending giveaway claims (crash between claim and delivery).
+  scheduledJobs.push(
+    cron.schedule('*/10 * * * *', () => sweepOrphanGiveawayClaims(telegram).catch((e) => console.error('[Cron] giveaway claims:', e.message)), { timezone: 'UTC' })
+  );
+
   // Recovery tick for persisted announcement schedules. The node-cron job above
   // remains the primary trigger, while this lightweight timer ensures a due
   // schedule is picked up after a missed minute, event-loop stall, or VPS time
@@ -729,6 +850,7 @@ module.exports = {
   manualBackup:          triggerBackup,
   manualChannelPosts:    tickChannelAutoPosts,
   manualGiveaways:       cleanupGiveaways,
+  manualGiveawayClaimSweep: sweepOrphanGiveawayClaims,
   manualAnnouncementAutomation: tickAnnouncementAutomation,
   manualReservationExpiry: expirePendingReservations,
   manualAccountClaimCleanup: releaseStaleAccountClaims,

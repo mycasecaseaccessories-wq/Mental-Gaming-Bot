@@ -32,7 +32,8 @@ const gameConfigSchema = new mongoose.Schema(
     tierPlatinumDiscount: { type: Number, default: 5 },
 
     // ── Spin Wheel ───────────────────────────────────────────────────────────
-    spinCostCoins: { type: Number, default: 50 },
+    // Paid spin 150 MC (user decision 2027-01-02; prize EV ~137.5 MC).
+    spinCostCoins: { type: Number, default: 150 },
 
     spinWeightThanks:    { type: Number, default: 55 },
     spinWeightCoins50:   { type: Number, default: 25 },

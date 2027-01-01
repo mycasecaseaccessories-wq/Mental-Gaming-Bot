@@ -4,7 +4,7 @@
  */
 const { Markup } = require('telegraf');
 const mongoose = require('mongoose');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { checkRestrictions } = require('../middlewares/checkRestrictions');
 const { creditCoin } = require('../services/WalletService');
 const { auditLog } = require('../services/logger');
@@ -270,7 +270,7 @@ module.exports = function registerJoinReward(bot) {
   // ── Admin wizard text steps ─────────────────────────────────────────────────
   bot.on('text', async (ctx, next) => {
     const st = ctx.session?.jbAdmin;
-    if (!st || ctx.from.id !== config.bot.adminId) return next();
+    if (!st || !(await hasManagerRole(ctx.from.id))) return next();
     const input = ctx.message.text.trim();
 
     if (st.step === 'channel') {

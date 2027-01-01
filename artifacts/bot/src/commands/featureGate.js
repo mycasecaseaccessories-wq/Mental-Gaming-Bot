@@ -25,6 +25,7 @@
 
 const { Markup } = require('telegraf');
 const { adminOnly, requireRole } = require('../middlewares/adminCheck');
+const { auditLog } = require('../services/logger');
 const SystemStatus = require('../models/SystemStatus');
 const User = require('../models/User');
 
@@ -169,6 +170,7 @@ module.exports = function registerFeatureGate(bot) {
       { $set: { unlockTargetUsers: n } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     const totalUsers = await User.countDocuments({});
     const reached = totalUsers >= n;
     await ctx.reply(
@@ -194,6 +196,7 @@ module.exports = function registerFeatureGate(bot) {
       { $addToSet: { manuallyUnlockedFeatures: id }, $pull: { manuallyLockedFeatures: id } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     await ctx.reply(`🟢 *${feature.label}* is now force-unlocked.`, { parse_mode: 'Markdown' });
   });
 
@@ -213,6 +216,7 @@ module.exports = function registerFeatureGate(bot) {
       { $addToSet: { manuallyLockedFeatures: id }, $pull: { manuallyUnlockedFeatures: id } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     await ctx.reply(`🔴 *${feature.label}* is now force-locked.`, { parse_mode: 'Markdown' });
   });
 
@@ -229,6 +233,7 @@ module.exports = function registerFeatureGate(bot) {
       { $pull: { manuallyUnlockedFeatures: id, manuallyLockedFeatures: id } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     await ctx.reply(
       `↩ *${feature.label}* override removed — now follows auto gate rules.`,
       { parse_mode: 'Markdown' }
@@ -246,6 +251,7 @@ module.exports = function registerFeatureGate(bot) {
       { $set: { featureGateEnabled: newVal } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     const data = await resolveGateStatus();
     await ctx.editMessageText(dashboardText(data), {
       parse_mode: 'Markdown',
@@ -269,6 +275,7 @@ module.exports = function registerFeatureGate(bot) {
         { $pull: { manuallyLockedFeatures: id }, $addToSet: { manuallyUnlockedFeatures: id } },
         { upsert: true }
       );
+      await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     } else if (unlocked.includes(id)) {
       // Was force-unlocked → lock it
       await SystemStatus.findOneAndUpdate(
@@ -276,6 +283,7 @@ module.exports = function registerFeatureGate(bot) {
         { $pull: { manuallyUnlockedFeatures: id }, $addToSet: { manuallyLockedFeatures: id } },
         { upsert: true }
       );
+      await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     } else {
       // Auto state — check if currently unlocked or locked
       const totalUsers = await User.countDocuments({});
@@ -289,6 +297,7 @@ module.exports = function registerFeatureGate(bot) {
           { $addToSet: { manuallyLockedFeatures: id } },
           { upsert: true }
         );
+        await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
       } else {
         // Auto-locked → force unlock
         await SystemStatus.findOneAndUpdate(
@@ -296,6 +305,7 @@ module.exports = function registerFeatureGate(bot) {
           { $addToSet: { manuallyUnlockedFeatures: id } },
           { upsert: true }
         );
+        await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
       }
     }
 
@@ -316,6 +326,7 @@ module.exports = function registerFeatureGate(bot) {
       { $pull: { manuallyUnlockedFeatures: id, manuallyLockedFeatures: id } },
       { upsert: true }
     );
+    await auditLog(ctx.from.id, 'FEATURE_GATE_UPDATE', null, 'System', { via: ctx.message?.text?.split(' ')[0] || ctx.match?.[0] || 'toggle' });
     const data = await resolveGateStatus();
     await ctx.editMessageText(dashboardText(data), {
       parse_mode: 'Markdown',

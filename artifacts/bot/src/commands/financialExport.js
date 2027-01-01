@@ -12,7 +12,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { exportReport } = require('../services/FinancialExportService');
 const { auditLog } = require('../services/logger');
 
@@ -152,7 +152,7 @@ module.exports = function registerFinancialExport(bot) {
   // Text interceptor — captures custom date range input
   bot.on('text', async (ctx, next) => {
     if (!ctx.session?.exportAwaitingCustomRange) return next();
-    if (Number(ctx.from?.id) !== Number(require('../../config/settings').config.bot.adminId)) return next();
+    if (!(await hasManagerRole(ctx.from?.id))) return next();
 
     ctx.session.exportAwaitingCustomRange = false;
 

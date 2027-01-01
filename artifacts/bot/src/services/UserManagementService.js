@@ -9,6 +9,21 @@
 
 const User = require('../models/User');
 const { auditLog } = require('./logger');
+const { config } = require('../../config/settings');
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// The env OWNER must never be banned/warned/restricted/debited by another
+// admin: attachUser blocks isBlocked users before any command runs, so
+// banning the owner would lock them out of their own bot.
+function assertNotOwnerTarget(user, adminId) {
+  const ownerId = Number(config.bot.adminId);
+  if (ownerId > 0 && user.telegramId === ownerId && Number(adminId) !== ownerId) {
+    throw new Error('Cannot modify the owner account');
+  }
+}
 
 const ALL_RIGHTS = ['order', 'topup', 'support', 'chat'];
 
@@ -24,7 +39,7 @@ async function resolveUser(identifier) {
     if (user) return user;
   }
 
-  return User.findOne({ username: new RegExp(`^${clean}$`, 'i') });
+  return User.findOne({ username: new RegExp(`^${escapeRegExp(clean)}$`, 'i') });
 }
 
 // ── Warn ─────────────────────────────────────────────────────────────────────
@@ -32,6 +47,7 @@ async function warnUser(targetIdentifier, adminId, reason = 'No reason given') {
   const user = await resolveUser(targetIdentifier);
   if (!user) throw new Error('User not found');
   if (user.telegramId === adminId) throw new Error('Cannot warn the admin');
+  assertNotOwnerTarget(user, adminId);
 
   user.warningsCount = (user.warningsCount || 0) + 1;
 
@@ -72,6 +88,7 @@ async function banUser(targetIdentifier, adminId, reason = 'No reason given') {
   const user = await resolveUser(targetIdentifier);
   if (!user) throw new Error('User not found');
   if (user.telegramId === adminId) throw new Error('Cannot ban the admin');
+  assertNotOwnerTarget(user, adminId);
 
   user.isBlocked = true;
   await user.save();
@@ -136,6 +153,7 @@ async function listBannedUsers({ page = 1, limit = 10 } = {}) {
 async function restrictUser(targetIdentifier, adminId, rights = []) {
   const user = await resolveUser(targetIdentifier);
   if (!user) throw new Error('User not found');
+  assertNotOwnerTarget(user, adminId);
 
   const toAdd = rights.filter((r) => ALL_RIGHTS.includes(r) && !user.restrictedRights.includes(r));
   user.restrictedRights.push(...toAdd);
@@ -210,7 +228,7 @@ async function listUsers({ page = 1, limit = 10, filter = {} } = {}) {
 // ── Search users ──────────────────────────────────────────────────────────────
 async function searchUsers(query) {
   const asNumber = parseInt(query, 10);
-  const conditions = [{ username: new RegExp(query, 'i') }];
+  const conditions = [{ username: new RegExp(escapeRegExp(query), 'i') }];
   if (!isNaN(asNumber)) conditions.push({ telegramId: asNumber });
   return User.find({ $or: conditions }).limit(10);
 }
@@ -219,6 +237,11 @@ async function searchUsers(query) {
 async function adjustBalance(targetIdentifier, adminId, amountKS, note = '') {
   const user = await resolveUser(targetIdentifier);
   if (!user) throw new Error('User not found');
+  assertNotOwnerTarget(user, adminId);
+  // No self-credit: an admin must not top up their own wallet.
+  if (amountKS > 0 && user.telegramId === Number(adminId)) {
+    throw new Error('Cannot credit your own wallet');
+  }
 
   const { creditKS, debitKS } = require('./WalletService');
 

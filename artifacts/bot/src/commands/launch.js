@@ -14,6 +14,7 @@
 
 const { Markup }   = require('telegraf');
 const { adminOnly, requireRole } = require('../middlewares/adminCheck');
+const { auditLog } = require('../services/logger');
 const StyleService = require('../services/StyleService');
 const SystemStatus = require('../models/SystemStatus');
 const User         = require('../models/User');
@@ -159,6 +160,7 @@ module.exports = function registerLaunch(bot) {
         if (b < batches - 1) await sleep(BATCH_DELAY_MS);
       }
 
+      await auditLog(ctx.from.id, 'LAUNCH_BROADCAST', null, 'System', { sent, failed, promo: promo.code });
       await ctx.telegram.editMessageText(
         progress.chat.id, progress.message_id, undefined,
         `✅ *Launch Broadcast Complete!*\n\n` +

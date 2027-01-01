@@ -16,11 +16,12 @@
 
 const { Markup } = require('telegraf');
 const { config } = require('../../config/settings');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const RewardItem = require('../models/RewardItem');
 const RedeemCode = require('../models/RedeemCode');
 const Product = require('../models/Product');
 const { price } = require('../utils/ui');
+const { auditLog } = require('../services/logger');
 
 function genCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -189,6 +190,7 @@ module.exports = function registerAdminRewards(bot) {
     if (!it) { await ctx.answerCbQuery('Not found', { show_alert: true }); return; }
     it.status = it.status === 'active' ? 'hidden' : 'active';
     await it.save();
+    await auditLog(ctx.from.id, 'REWARD_ITEM_TOGGLE', String(it._id), 'RewardItem', { status: it.status });
     await ctx.answerCbQuery(it.status === 'active' ? '🟢 Active' : '⚪️ Hidden');
     await sendItemsList(ctx);
   });
@@ -208,6 +210,7 @@ module.exports = function registerAdminRewards(bot) {
 
   bot.action(/^rwadm_item_delyes:(.+)$/, adminOnly(), async (ctx) => {
     const it = await RewardItem.findByIdAndDelete(ctx.match[1]).catch(() => null);
+    if (it) await auditLog(ctx.from.id, 'REWARD_ITEM_DELETE', String(it._id), 'RewardItem', { name: it.name });
     await ctx.answerCbQuery(it ? '🗑 Deleted' : 'Not found');
     await sendItemsList(ctx);
   });
@@ -218,6 +221,7 @@ module.exports = function registerAdminRewards(bot) {
     if (!c) { await ctx.answerCbQuery('Not found', { show_alert: true }); return; }
     c.isActive = !c.isActive;
     await c.save();
+    await auditLog(ctx.from.id, 'REDEEM_CODE_TOGGLE', String(c._id), 'RedeemCode', { isActive: c.isActive });
     await ctx.answerCbQuery(c.isActive ? '🟢 On' : '🔴 Off');
     await sendCodesList(ctx);
   });
@@ -339,7 +343,7 @@ module.exports = function registerAdminRewards(bot) {
 
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminReward;
-    if (!state || ctx.from.id !== config.bot.adminId) return next();
+    if (!state || !(await hasManagerRole(ctx.from.id))) return next();
     if (ctx.message.text.startsWith('/')) { ctx.session.adminReward = null; return next(); }
 
     const input = ctx.message.text.trim();
@@ -510,6 +514,8 @@ module.exports = function registerAdminRewards(bot) {
       status: 'active',
       createdBy: ctx.from.id,
     });
+    await auditLog(ctx.from.id, 'REWARD_ITEM_CREATE', String(doc._id), 'RewardItem',
+      { name: doc.name, coinPrice: doc.coinPrice, rewardType: doc.rewardType });
     const grant = doc.rewardType === 'coupon'
       ? `🎟 ${doc.couponDiscountType === 'Flat' ? price(doc.couponValue) + ' off' : doc.couponValue + '% off'}`
       : `📦 ${state.productName}`;

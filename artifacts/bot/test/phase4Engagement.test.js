@@ -226,7 +226,7 @@ function reset({ user = {}, item = {}, code = {}, product = {} } = {}) {
   state.codeCalls = [];
   state.productCalls = [];
   state.joinCalls = [];
-  state.spinCost = 50;
+  state.spinCost = 150; // paid spin cost (user decision 2027-01-02)
   state.prizeField = 'spinWeightThanks'; // deterministic prize
   state.failNextCredit = false;
   state.failDebit = false;
@@ -478,12 +478,12 @@ test('spin: free-spin prize banks a ticket instead of nulling lastSpinAt', async
 });
 
 test('spin: paid spin debits and credits with attempt-tied txIds', async () => {
-  reset({ user: { lastSpinAt: new Date(), balanceCoin: 100 } }); deterministicPrize();
+  reset({ user: { lastSpinAt: new Date(), balanceCoin: 200 } }); deterministicPrize();
   state.prizeField = 'spinWeightCoins50';
   try {
     const { usedFreeSpin, attemptId } = await Game.spin(111, { usePaidSpin: true });
     assert.equal(usedFreeSpin, false);
-    assert.equal(state.user.balanceCoin, 100); // -50 cost +50 prize
+    assert.equal(state.user.balanceCoin, 100); // -150 cost +50 prize
     const debit = state.walletCalls.find((c) => c.fn === 'debitCoin');
     const credit = state.walletCalls.find((c) => c.fn === 'creditCoin');
     assert.equal(debit.opts.txId, `spin:${attemptId}:debit`);
@@ -501,15 +501,15 @@ test('spin: paid spin with cost 0 skips the debit', async () => {
 });
 
 test('spin: prize-credit failure refunds the paid debit', async () => {
-  reset({ user: { lastSpinAt: new Date(), balanceCoin: 100 } }); deterministicPrize();
+  reset({ user: { lastSpinAt: new Date(), balanceCoin: 200 } }); deterministicPrize();
   state.prizeField = 'spinWeightCoins200';
   state.failNextCredit = true; // prize credit fails, refund succeeds
   try {
     await assert.rejects(() => Game.spin(111, { usePaidSpin: true }), /credit failed/);
-    assert.equal(state.user.balanceCoin, 100, 'debit refunded');
+    assert.equal(state.user.balanceCoin, 200, 'debit refunded');
     const refund = state.walletCalls.filter((c) => c.fn === 'creditCoin').at(-1);
     assert.match(refund.opts.txId, /^spin:.+:refund$/);
-    assert.equal(refund.amount, 50);
+    assert.equal(refund.amount, 150);
   } finally { restoreRandom(); }
 });
 

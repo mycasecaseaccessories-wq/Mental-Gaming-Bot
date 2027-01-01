@@ -8,7 +8,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const {
   validatePromo, createPromo, listPromos, deactivatePromo,
   generateCoupon, listUserCoupons, scopeText, discountText,
@@ -211,7 +211,7 @@ module.exports = function registerPromo(bot) {
   // ── Multi-step auto-coupon generation interceptor ──────────────────────────
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminGenCoupon;
-    if (!state || ctx.from.id !== config.bot.adminId) return next();
+    if (!state || !(await hasManagerRole(ctx.from.id))) return next();
     const input = ctx.message.text.trim();
     if (input.startsWith('/')) { ctx.session.adminGenCoupon = null; return next(); }
 
@@ -459,7 +459,7 @@ module.exports = function registerPromo(bot) {
 
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminCouponAnnounce;
-    if (!state || ctx.from.id !== config.bot.adminId) return next();
+    if (!state || !(await hasManagerRole(ctx.from.id))) return next();
     const input = ctx.message.text.trim();
     if (input.startsWith('/')) { ctx.session.adminCouponAnnounce = null; return next(); }
     if (/^cancel$/i.test(input)) {
@@ -515,7 +515,7 @@ module.exports = function registerPromo(bot) {
   // ── Multi-step promo creation interceptor ─────────────────────────────────
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminCreatePromo;
-    if (!state || ctx.from.id !== config.bot.adminId) return next();
+    if (!state || !(await hasManagerRole(ctx.from.id))) return next();
 
     const input = ctx.message.text.trim();
 

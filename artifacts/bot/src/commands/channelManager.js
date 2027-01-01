@@ -7,7 +7,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { config } = require('../../config/settings');
 const { checkConfiguredChannels } = require('../services/ChannelHealthService');
 const {
@@ -419,8 +419,7 @@ Username: ${chat.username ? '@' + escMd(chat.username) : '—'}`, { parse_mode:'
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminChannelMgr;
     if (!state || state.step !== 'awaiting_channel') return next();
-    const { isAnyAdmin } = require('../middlewares/adminCheck');
-    if (!(await isAnyAdmin(ctx.from.id))) return next();
+    if (!(await hasManagerRole(ctx.from.id))) return next();
     const input = ctx.message.text.trim();
     if (input.startsWith('/')) { ctx.session.adminChannelMgr = null; return next(); }
     if (/^cancel$/i.test(input)) {

@@ -97,6 +97,24 @@ interface ProductAdminDoc {
 
 // ── Admin auth middleware ─────────────────────────────────────────────────────
 
+// Role hierarchy mirrors the bot (AdminService): OWNER > ADMIN = MANAGER >
+// STAFF = SUPPORT. adminAuth attaches the role; requireManager gates every
+// route the bot restricts to MANAGER+ so the Mini App API cannot be used by
+// STAFF/SUPPORT admins to bypass bot-side finance/store/users permissions.
+const ADMIN_ROLE_LEVEL: Record<string, number> = {
+  OWNER: 3, ADMIN: 2, MANAGER: 2, STAFF: 1, SUPPORT: 1,
+};
+
+type AdminRequest = Request & { adminRole?: string };
+
+function adminRoleOf(req: Request): string {
+  return (req as AdminRequest).adminRole ?? "";
+}
+
+function isManagerRole(role: string): boolean {
+  return (ADMIN_ROLE_LEVEL[role.toUpperCase()] ?? 0) >= ADMIN_ROLE_LEVEL["MANAGER"]!;
+}
+
 async function adminAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.tgUser) {
     res.status(401).json({ error: "Unauthorized" });
@@ -105,16 +123,28 @@ async function adminAuth(req: Request, res: Response, next: NextFunction) {
   const tid = req.tgUser.id;
   const rawAdminId = process.env["ADMIN_ID"];
   if (rawAdminId && Number(rawAdminId) === tid) {
+    (req as AdminRequest).adminRole = "OWNER";
     return next();
   }
   try {
     const admins = await getCollection<AdminDoc>("admins");
     const rec = await admins.findOne({ telegramId: tid, isActive: true });
-    if (rec) return next();
+    if (rec) {
+      (req as AdminRequest).adminRole = String(rec.role ?? "STAFF").toUpperCase();
+      return next();
+    }
   } catch (err) {
     logger.error({ err }, "adminAuth DB error");
   }
   res.status(403).json({ error: "Forbidden" });
+}
+
+function requireManager(req: Request, res: Response, next: NextFunction) {
+  if (!isManagerRole(adminRoleOf(req))) {
+    res.status(403).json({ error: "Forbidden: manager role required" });
+    return;
+  }
+  return next();
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -147,7 +177,7 @@ router.get("/admin/me", telegramAuth, adminAuth, async (req, res) => {
 });
 
 // GET /store/admin/summary
-router.get("/admin/summary", telegramAuth, adminAuth, async (_req, res) => {
+router.get("/admin/summary", telegramAuth, adminAuth, requireManager, async (_req, res) => {
   try {
     const orders = await getCollection<OrderDoc>("orders");
     const txs = await getCollection<TxDoc>("transactions");
@@ -261,6 +291,12 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
       res.status(400).json({ error: "Invalid status" });
       return;
     }
+    // Cancelling/refunding moves wallet money — MANAGER+ only, matching the
+    // bot. STAFF/SUPPORT may still mark Processing/Success (orders permission).
+    if ((status === "Cancelled" || status === "Refunded") && !isManagerRole(adminRoleOf(req))) {
+      res.status(403).json({ error: "Forbidden: manager role required to cancel/refund" });
+      return;
+    }
 
     const orders = await getCollection<OrderDoc>("orders");
     const order = await orders.findOne({ _id: new ObjectId(id) });
@@ -352,6 +388,8 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
       }
     }
 
+    await writeAudit(req.tgUser!.id, "ORDER_STATUS_" + status.toUpperCase(), order._id.toString(),
+      { from: order.status, to: status, note: note ?? "" }, "Order");
     res.json({ ok: true, status });
   } catch (err) {
     logger.error({ err }, "admin order patch error");
@@ -496,6 +534,8 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
     } satisfies Omit<ProductAdminDoc, "_id">;
     const products = await getCollection<ProductAdminDoc>("products");
     const result = await products.insertOne(doc as ProductAdminDoc);
+    await writeAudit(req.tgUser?.id ?? 0, "CREATE_PRODUCT", result.insertedId.toString(),
+      { name: doc.name, finalPrice: doc.finalPrice, via: req.tgUser ? "telegram-admin" : "portal" }, "Product");
     res.status(201).json({ ok: true, id: result.insertedId.toString() });
   } catch (err) {
     logger.error({ err }, "admin product create error");
@@ -579,6 +619,8 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     const products = await getCollection<ProductAdminDoc>("products");
     const result = await products.updateOne({ _id: new ObjectId(id) }, { $set: update });
     if (!result.matchedCount) { res.status(404).json({ error: "Product not found" }); return; }
+    await writeAudit(req.tgUser?.id ?? 0, "UPDATE_PRODUCT", id,
+      { fields: Object.keys(update), finalPrice: update.finalPrice ?? null, via: req.tgUser ? "telegram-admin" : "portal" }, "Product");
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "admin product update error");
@@ -588,8 +630,8 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
 
 // Existing Telegram admin access remains unchanged.
 router.get("/admin/products", telegramAuth, adminAuth, listAdminProducts);
-router.post("/admin/products", telegramAuth, adminAuth, createAdminProduct);
-router.patch("/admin/products/:id", telegramAuth, adminAuth, updateAdminProduct);
+router.post("/admin/products", telegramAuth, adminAuth, requireManager, createAdminProduct);
+router.patch("/admin/products/:id", telegramAuth, adminAuth, requireManager, updateAdminProduct);
 
 // The separate website receives access to these product operations only.
 adminProductPortalRouter.get("/products", adminProductServiceAuth, listAdminProducts);
@@ -598,7 +640,7 @@ adminProductPortalRouter.patch("/products/:id", adminProductServiceAuth, updateA
 adminProductPortalRouter.use(adminPortalAssetsRouter);
 
 // GET /store/admin/topups
-router.get("/admin/topups", telegramAuth, adminAuth, async (req, res) => {
+router.get("/admin/topups", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(String(req.query["page"] ?? "1")));
     const limit = 20;
@@ -652,7 +694,7 @@ router.get("/admin/topups", telegramAuth, adminAuth, async (req, res) => {
 });
 
 // PATCH /store/admin/topups/:id/approve
-router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, res) => {
+router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
     const adminTid = req.tgUser!.id;
@@ -737,6 +779,8 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
     const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
     await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
 
+    await writeAudit(adminTid, "APPROVE_TOPUP", tx._id.toString(),
+      { amountKS, bonusCoins, txId: tx.txId ?? null }, "Transaction");
     res.json({ ok: true, amountKS, bonusCoins, newTier });
   } catch (err) {
     // Race condition: two concurrent approve requests — treat as already approved
@@ -750,7 +794,7 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, async (req, r
 });
 
 // PATCH /store/admin/topups/:id/reject
-router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, async (req, res) => {
+router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
     const { reason } = req.body as { reason?: string };
@@ -779,6 +823,8 @@ router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, async (req, re
       return;
     }
 
+    await writeAudit(adminTid, "REJECT_TOPUP", tx._id.toString(),
+      { reason: reason ?? "Rejected by admin", txId: tx.txId ?? null }, "Transaction");
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "admin topup reject error");
@@ -809,6 +855,7 @@ async function writeAudit(
   action: string,
   targetId: string,
   details: Record<string, unknown>,
+  targetType = "User",
 ): Promise<void> {
   try {
     const logs = await getCollection("auditlogs");
@@ -816,7 +863,7 @@ async function writeAudit(
       adminId,
       action,
       targetId,
-      targetType: "User",
+      targetType,
       details,
       timestamp: new Date(),
     } as never);
@@ -843,7 +890,7 @@ function publicUser(u: UserDoc) {
 }
 
 // GET /store/admin/users?q=&page=  — search + paginate
-router.get("/admin/users", telegramAuth, adminAuth, async (req, res) => {
+router.get("/admin/users", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const q = String(req.query["q"] ?? "").trim();
     const page = Math.max(1, parseInt(String(req.query["page"] ?? "1")));
@@ -879,7 +926,7 @@ router.get("/admin/users", telegramAuth, adminAuth, async (req, res) => {
 });
 
 // GET /store/admin/users/:id  — full user info card
-router.get("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
+router.get("/admin/users/:id", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
     if (!ObjectId.isValid(id)) {
@@ -923,7 +970,7 @@ router.get("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
 
 // PATCH /store/admin/users/:id  — { action, amount?, note?, reason? }
 // actions: ban | unban | warn | unwarn | adjustBalance
-router.patch("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
+router.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
     if (!ObjectId.isValid(id)) {
@@ -948,6 +995,23 @@ router.patch("/admin/users/:id", telegramAuth, adminAuth, async (req, res) => {
 
     if (user.telegramId === adminTid && (action === "ban" || action === "warn")) {
       res.status(400).json({ error: "Cannot ban or warn yourself" });
+      return;
+    }
+    // The env OWNER must never be banned/warned/debited by another admin —
+    // attachUser blocks isBlocked users before any command runs, so banning
+    // the owner would lock them out of their own bot.
+    const envOwnerId = Number(process.env["ADMIN_ID"]);
+    if (
+      Number.isFinite(envOwnerId) && envOwnerId > 0 &&
+      user.telegramId === envOwnerId && adminTid !== envOwnerId &&
+      ["ban", "warn", "adjustBalance"].includes(action)
+    ) {
+      res.status(403).json({ error: "Cannot modify the owner account" });
+      return;
+    }
+    // No self-credit: an admin must not top up their own wallet.
+    if (action === "adjustBalance" && user.telegramId === adminTid && Number(body.amount) > 0) {
+      res.status(400).json({ error: "Cannot credit your own wallet" });
       return;
     }
 
@@ -1105,7 +1169,7 @@ function analyticsDateRange(period: string): { start: Date; end: Date; label: st
 }
 
 // GET /store/admin/analytics?period=today|yesterday|week|month
-router.get("/admin/analytics", telegramAuth, adminAuth, async (req, res) => {
+router.get("/admin/analytics", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const allowed = new Set(["today", "yesterday", "week", "month"]);
     const period = allowed.has(String(req.query["period"])) ? String(req.query["period"]) : "month";
@@ -1335,7 +1399,7 @@ const SPIN_WEIGHT_DEFAULTS: Record<string, number> = {
 const SPIN_PRIZE_TYPES = ["coin", "ks", "spin", "none"] as const;
 
 // GET /store/admin/config — current referral tiers + spin config
-router.get("/admin/config", telegramAuth, adminAuth, async (_req, res) => {
+router.get("/admin/config", telegramAuth, adminAuth, requireManager, async (_req, res) => {
   try {
     const statusColl = await getCollection<SystemStatusConfigDoc>("systemstatuses");
     const gameColl = await getCollection<GameConfigConfigDoc>("gameconfigs");
@@ -1358,7 +1422,7 @@ router.get("/admin/config", telegramAuth, adminAuth, async (_req, res) => {
       })),
       spin: {
         spinCostCoins:
-          typeof game?.spinCostCoins === "number" ? game.spinCostCoins : 50,
+          typeof game?.spinCostCoins === "number" ? game.spinCostCoins : 150,
         weights: {
           thanks: game?.spinWeightThanks ?? SPIN_WEIGHT_DEFAULTS["spinWeightThanks"],
           coins50: game?.spinWeightCoins50 ?? SPIN_WEIGHT_DEFAULTS["spinWeightCoins50"],
@@ -1384,7 +1448,7 @@ router.get("/admin/config", telegramAuth, adminAuth, async (_req, res) => {
 });
 
 // PUT /store/admin/config/referral-tiers — { tiers: [{minRefs,rate,label,emoji}] }
-router.put("/admin/config/referral-tiers", telegramAuth, adminAuth, async (req, res) => {
+router.put("/admin/config/referral-tiers", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const body = req.body as { tiers?: unknown };
     if (!Array.isArray(body.tiers) || body.tiers.length === 0) {
@@ -1437,7 +1501,7 @@ router.put("/admin/config/referral-tiers", telegramAuth, adminAuth, async (req, 
 });
 
 // PUT /store/admin/config/spin — { spinCostCoins?, weights?:{thanks,coins50,...} }
-router.put("/admin/config/spin", telegramAuth, adminAuth, async (req, res) => {
+router.put("/admin/config/spin", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const body = req.body as {
       spinCostCoins?: unknown;
@@ -1496,7 +1560,7 @@ router.put("/admin/config/spin", telegramAuth, adminAuth, async (req, res) => {
 });
 
 // POST /store/admin/config/spin/prizes — add a custom prize
-router.post("/admin/config/spin/prizes", telegramAuth, adminAuth, async (req, res) => {
+router.post("/admin/config/spin/prizes", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const body = req.body as {
       label?: unknown;
@@ -1561,7 +1625,7 @@ router.post("/admin/config/spin/prizes", telegramAuth, adminAuth, async (req, re
 });
 
 // DELETE /store/admin/config/spin/prizes/:prizeId — remove a custom prize
-router.delete("/admin/config/spin/prizes/:prizeId", telegramAuth, adminAuth, async (req, res) => {
+router.delete("/admin/config/spin/prizes/:prizeId", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const prizeId = String(req.params["prizeId"]);
     if (!ObjectId.isValid(prizeId)) {
@@ -1618,7 +1682,7 @@ const GATEWAY_FIELDS: Record<string, keyof GatewayStatusDoc> = {
 };
 
 // GET /store/admin/gateways — current gateway statuses + note
-router.get("/admin/gateways", telegramAuth, adminAuth, async (_req, res) => {
+router.get("/admin/gateways", telegramAuth, adminAuth, requireManager, async (_req, res) => {
   try {
     const statusColl = await getCollection<GatewayStatusDoc>("systemstatuses");
     const doc = await statusColl.findOne({ _id: "global" });
@@ -1638,7 +1702,7 @@ router.get("/admin/gateways", telegramAuth, adminAuth, async (_req, res) => {
 });
 
 // PUT /store/admin/gateways — { gateways?: {kpay,wave,aya,cb}, note?: string|null }
-router.put("/admin/gateways", telegramAuth, adminAuth, async (req, res) => {
+router.put("/admin/gateways", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const body = req.body as {
       gateways?: Record<string, unknown>;
@@ -1755,7 +1819,7 @@ function csvRow(...cols: unknown[]): string {
 }
 
 // GET /store/admin/export?period=today|week|month|custom&from=YYYY-MM-DD&to=YYYY-MM-DD
-router.get("/admin/export", telegramAuth, adminAuth, async (req, res) => {
+router.get("/admin/export", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const period = String(req.query["period"] ?? "month");
     const allowed = ["today", "week", "month", "custom"];

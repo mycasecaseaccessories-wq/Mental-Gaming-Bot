@@ -1,7 +1,7 @@
 /**
  * adminCheck — backward-compatible admin middleware wrappers.
  *
- * adminOnly()      → OWNER only (env ADMIN_ID). Used by all legacy commands.
+ * adminOnly()      → MANAGER+ (legacy panels). Owner-only ops use requireRole('OWNER').
  * requireRole(r)   → role hierarchy check.
  * requirePermission(p) → feature-level permission check.
  * isAnyAdmin(id)   → async boolean; true if the user has any active admin role.
@@ -36,4 +36,11 @@ async function isAnyAdmin(telegramId) {
   return AdminService.isAdmin(telegramId);
 }
 
-module.exports = { adminOnly, superAdminOnly, requireRole, requirePermission, isAnyAdmin };
+/** Async helper for wizard/text completions — MANAGER+ re-check at completion
+ *  time so a demoted/revoked admin's live session cannot finish an action,
+ *  and MANAGER wizards are not silently dropped by an env-owner-only check. */
+async function hasManagerRole(telegramId) {
+  return AdminService.hasRole(telegramId, 'MANAGER');
+}
+
+module.exports = { adminOnly, superAdminOnly, requireRole, requirePermission, isAnyAdmin, hasManagerRole };

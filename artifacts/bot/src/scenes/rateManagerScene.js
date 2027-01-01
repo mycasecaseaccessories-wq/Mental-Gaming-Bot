@@ -9,7 +9,7 @@
  */
 
 const { Scenes, Markup } = require('telegraf');
-const { config } = require('../../config/settings');
+const { hasManagerRole } = require('../middlewares/adminCheck');
 const { adminMenuKeyboard } = require('../utils/keyboard');
 const { updateRate, getAllRates } = require('../services/currencyService');
 const { approveAllSuggestions, approveSingleProduct, setManualPrice } = require('../services/PriceCalculator');
@@ -18,8 +18,8 @@ const { auditLog } = require('../services/logger');
 const CURRENCIES = ['BRL', 'PHP', 'USD'];
 const PAGE_SIZE = 5;
 
-function isAdmin(ctx) {
-  return ctx.from?.id === config.bot.adminId;
+async function isAdmin(ctx) {
+  return hasManagerRole(ctx.from?.id);
 }
 
 function formatRate(doc) {
@@ -77,7 +77,7 @@ const rateManagerScene = new Scenes.WizardScene(
 
   // ── Step 0: Show current rates, pick currency ──────────────────────────
   async (ctx) => {
-    if (!isAdmin(ctx)) return ctx.scene.leave();
+    if (!(await isAdmin(ctx))) return ctx.scene.leave();
 
     const rates = await getAllRates();
     const rateLines = rates.length

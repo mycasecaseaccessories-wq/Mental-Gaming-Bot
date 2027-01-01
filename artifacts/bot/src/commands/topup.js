@@ -3,7 +3,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { approveTopup, rejectTopup, getHistory, calcCoinBonus } = require('../services/WalletService');
 const { processTopupCommission } = require('../services/ReferralService');
 const { checkAndUpgradeTier } = require('../services/MembershipService');
@@ -216,7 +216,7 @@ module.exports = function registerTopup(bot) {
 
   // ── Admin text: handle reject reason + ask-info ────────────────────────────
   bot.on('text', async (ctx, next) => {
-    if (ctx.from.id !== config.bot.adminId) return next();
+    if (!(await hasManagerRole(ctx.from.id))) return next();
 
     // Reject reason
     if (ctx.session?.adminPendingTopupReject) {
@@ -285,7 +285,7 @@ module.exports = function registerTopup(bot) {
 
   bot.on('text', async (ctx, next) => {
     const state = ctx.session?.adminAddPayment;
-    if (!state || ctx.from.id !== config.bot.adminId) return next();
+    if (!state || !(await hasManagerRole(ctx.from.id))) return next();
 
     const input = ctx.message.text.trim();
 
