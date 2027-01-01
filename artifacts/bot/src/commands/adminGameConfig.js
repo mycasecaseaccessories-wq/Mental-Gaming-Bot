@@ -9,7 +9,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const GameConfig = require('../models/GameConfig');
 const User = require('../models/User');
 const { creditKS, debitKS, creditCoin, debitCoin, _invalidateRateCache } = require('../services/WalletService');
@@ -101,15 +101,25 @@ function buildSpinText(cfg) {
     { label: '🪙 50 Coins',             w: cfg.spinWeightCoins50 },
     { label: '🪙 200 Coins',            w: cfg.spinWeightCoins200 },
     { label: '🪙 500 Coins',            w: cfg.spinWeightCoins500 },
-    { label: '💰 1,000 KS',             w: cfg.spinWeightKS1000 },
-    { label: '💰 5,000 KS',             w: cfg.spinWeightKS5000 },
+    { label: '🪙 1,000 Coins',          w: cfg.spinWeightKS1000 },
+    { label: '🪙 5,000 Coins',          w: cfg.spinWeightKS5000 },
     { label: '🎰 Free Spin',            w: cfg.spinWeightFreeSpin },
   ];
-  const total = prizes.reduce((s, p) => s + p.w, 0) || 1;
+  const custom = cfg.customSpinPrizes || [];
+  const total = (prizes.reduce((s, p) => s + p.w, 0)
+    + custom.reduce((s, p) => s + (p.weight || 0), 0)) || 1;
   const lines = prizes.map((p) => `  ${p.label}: weight \`${p.w}\` _(${((p.w / total) * 100).toFixed(1)}%)_`);
+  // Expected coin payout per spin (free-spin prize excluded) so the admin
+  // can see margin vs cost at a glance. Default weights: EV 137.5 MC.
+  const coinEv = (cfg.spinWeightCoins50 * 50 + cfg.spinWeightCoins200 * 200
+    + cfg.spinWeightCoins500 * 500 + cfg.spinWeightKS1000 * 1000
+    + cfg.spinWeightKS5000 * 5000
+    + custom.filter((p) => p.type === 'coin').reduce((s, p) => s + (p.weight || 0) * (p.value || 0), 0)) / total;
+  const margin = cfg.spinCostCoins - coinEv;
   return (
     `🎰 *Spin Wheel Config*\n\n` +
-    `💳 Paid spin cost: \`${cfg.spinCostCoins} Mental Coins\`\n\n` +
+    `💳 Paid spin cost: \`${cfg.spinCostCoins} Mental Coins\`\n` +
+    `📊 Prize EV: \`${coinEv.toFixed(1)} MC/spin\` _(margin ${margin >= 0 ? '+' : ''}${margin.toFixed(1)} MC)_\n\n` +
     `*Prize Pool:*\n${lines.join('\n')}`
   );
 }
@@ -681,7 +691,7 @@ module.exports = function registerAdminGameConfig(bot) {
   // ── Universal text interceptor for all gcEdit / adminAddProduct flows ──────
   bot.on('text', async (ctx, next) => {
     const { config } = require('../../config/settings');
-    if (Number(ctx.from?.id) !== Number(config.bot.adminId)) return next();
+    if (!(await hasManagerRole(ctx.from?.id))) return next();
 
     // Let slash commands flow through to their proper handlers
     if (ctx.message?.text?.startsWith('/')) return next();

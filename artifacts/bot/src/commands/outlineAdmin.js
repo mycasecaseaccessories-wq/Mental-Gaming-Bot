@@ -7,7 +7,7 @@
  * Text wizards via ctx.session.outlineAdminWizard = { step, data }.
  */
 const { Markup } = require('telegraf');
-const { adminOnly, isAnyAdmin } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const OutlineServer = require('../models/OutlineServer');
 const OutlinePlan = require('../models/OutlinePlan');
 const OutlineKey = require('../models/OutlineKey');
@@ -316,7 +316,7 @@ module.exports = function register(bot) {
   bot.on('text', async (ctx, next) => {
     const wizard = ctx.session?.outlineAdminWizard;
     if (!wizard) return next();
-    if (!(await isAnyAdmin(ctx.from.id))) return next();
+    if (!(await hasManagerRole(ctx.from.id))) return next();
     const text = ctx.message.text.trim();
     if (text.toLowerCase() === 'cancel') {
       clearWizard(ctx);

@@ -3,7 +3,7 @@
  * "Invite N friends → get reward" with per-user & campaign-wide limits.
  */
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { auditLog } = require('../services/logger');
 const { rewardText } = require('../services/RefCampaignService');
 const { getOrCreateCode, getReferralLink } = require('../services/ReferralService');
@@ -251,7 +251,7 @@ module.exports = function registerRefCampaign(bot) {
   // ── Admin wizard text steps ─────────────────────────────────────────────────
   bot.on('text', async (ctx, next) => {
     const st = ctx.session?.rcAdmin;
-    if (!st || ctx.from.id !== config.bot.adminId) return next();
+    if (!st || !(await hasManagerRole(ctx.from.id))) return next();
     const input = ctx.message.text.trim();
 
     if (st.step === 'title') {

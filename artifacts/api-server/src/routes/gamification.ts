@@ -72,7 +72,8 @@ function restrictionGuard(right: string, now: Date): Record<string, unknown> {
 // singleton so admin edits (bot OR mini app) take effect immediately. Mirrors
 // bot GameService.getEffectivePrizePool().
 
-const SPIN_COST_COINS_DEFAULT = 50;
+// Paid spin 150 MC (user decision 2027-01-02; prize EV ~137.5 MC, weights unchanged).
+const SPIN_COST_COINS_DEFAULT = 150;
 
 type PrizeType = "none" | "coin" | "ks" | "spin";
 interface Prize {

@@ -17,7 +17,7 @@
 const { Markup } = require('telegraf');
 const User = require('../models/User');
 const SystemStatus = require('../models/SystemStatus');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { auditLog } = require('../services/logger');
 const { config } = require('../../config/settings');
 const PromoPerks = require('../services/PromoPerksService');
@@ -211,8 +211,8 @@ module.exports = function registerPromoPerks(bot) {
       );
     }
 
-    // owner-only settings below
-    if (ctx.from.id !== config.bot.adminId) return next();
+    // manager settings below (entry actions are adminOnly/MANAGER)
+    if (!(await hasManagerRole(ctx.from.id))) return next();
 
     const num = (v, min, max) => {
       const n = parseInt(v, 10);

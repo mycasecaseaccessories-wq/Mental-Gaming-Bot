@@ -382,11 +382,28 @@ systemStatusSchema.statics.get = async function () {
 
 systemStatusSchema.statics.set = async function (fields, updatedBy = null) {
   if (updatedBy) fields.updatedBy = updatedBy;
-  return this.findByIdAndUpdate(
+  const doc = await this.findByIdAndUpdate(
     SINGLETON_ID,
     { $set: fields },
     { upsert: true, new: true }
   );
+  // Central admin activity log for config changes (dashboard mini-app,
+  // live feed, gateways, referral, promo perks, ...). Values of
+  // secret-looking keys are redacted; internal sets without updatedBy skip.
+  if (updatedBy) {
+    try {
+      const AuditLog = require('./AuditLog');
+      const safe = {};
+      for (const [k, v] of Object.entries(fields)) {
+        if (k === 'updatedBy') continue;
+        safe[k] = /token|secret|password|api_?key/i.test(k) ? '[redacted]' : v;
+      }
+      await AuditLog.log(updatedBy, 'SYSTEM_CONFIG_UPDATE', SINGLETON_ID, 'System', safe);
+    } catch (err) {
+      console.error('[SystemStatus] audit log failed:', err.message);
+    }
+  }
+  return doc;
 };
 
 function budgetPeriodKeys(now = new Date()) {

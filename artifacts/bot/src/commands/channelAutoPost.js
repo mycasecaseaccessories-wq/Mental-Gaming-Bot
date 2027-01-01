@@ -11,7 +11,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const ChannelAutoPost = require('../models/ChannelAutoPost');
 const { sendOneNow } = require('../services/ChannelAutoPostService');
 const { auditLog } = require('../services/logger');
@@ -97,7 +97,7 @@ module.exports = function registerChannelAutoPost(bot) {
   // ── Wizard text handler ────────────────────────────────────────────────────
   bot.on('text', async (ctx, next) => {
     const { config } = require('../../config/settings');
-    if (Number(ctx.from?.id) !== Number(config.bot.adminId)) return next();
+    if (!(await hasManagerRole(ctx.from?.id))) return next();
     if (ctx.message?.text?.startsWith('/')) return next();
     const st = ctx.session?.cap;
     if (!st) return next();

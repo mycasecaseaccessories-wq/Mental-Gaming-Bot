@@ -10,7 +10,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { requireRole, isAnyAdmin } = require('../middlewares/adminCheck');
+const { requireRole, isAnyAdmin, hasManagerRole } = require('../middlewares/adminCheck');
 const { completeOrder, cancelAndRefund, markProcessing } = require('../services/OrderService');
 const OrderTrackingService = require('../services/OrderTrackingService');
 const { issueWarning } = require('../services/PenaltyService');
@@ -235,7 +235,7 @@ module.exports = function registerAdminOrders(bot) {
   });
 
   // ── Cancel & Refund ────────────────────────────────────────────────────────
-  bot.action(/^admin_cancel_refund:(.+)$/, requireRole('STAFF'), async (ctx) => {
+  bot.action(/^admin_cancel_refund:(.+)$/, requireRole('MANAGER'), async (ctx) => {
     const orderId = ctx.match[1];
     await ctx.answerCbQuery();
 
@@ -280,6 +280,12 @@ module.exports = function registerAdminOrders(bot) {
 
     const adminOk = await isAnyAdmin(ctx.from?.id);
     if (!adminOk) return next();
+    // Refund completion moves wallet money — MANAGER+ even if the pending
+    // action was created before a demotion.
+    if (action.type === 'cancel_refund' && !(await hasManagerRole(ctx.from?.id))) {
+      ctx.session.adminPendingAction = null;
+      return ctx.reply('⛔ Refund လုပ်ရန် Manager role လိုအပ်ပါတယ်။');
+    }
 
     const { type, orderId, userTelegramId } = action;
     const input = ctx.message.text.trim();

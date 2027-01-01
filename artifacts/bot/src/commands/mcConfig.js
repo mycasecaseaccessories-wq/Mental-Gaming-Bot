@@ -16,6 +16,7 @@
 
 const { Markup } = require('telegraf');
 const { adminOnly } = require('../middlewares/adminCheck');
+const { auditLog } = require('../services/logger');
 const SystemStatus = require('../models/SystemStatus');
 
 // ── Dashboard helpers ─────────────────────────────────────────────────────────
@@ -101,6 +102,7 @@ module.exports = function registerMcConfig(bot) {
       );
     }
     await SystemStatus.findOneAndUpdate({}, { $set: { mcExchangeRate: n } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { mcExchangeRate: n });
     await ctx.reply(`✅ Exchange rate set: *1 MC = ${n} KS* discount.`, { parse_mode: 'Markdown' });
   });
 
@@ -116,6 +118,7 @@ module.exports = function registerMcConfig(bot) {
       );
     }
     await SystemStatus.findOneAndUpdate({}, { $set: { mcMinRedeem: n } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { mcMinRedeem: n });
     await ctx.reply(
       `✅ Minimum redeem set to *${n.toLocaleString()} MC*.`,
       { parse_mode: 'Markdown' }
@@ -134,6 +137,7 @@ module.exports = function registerMcConfig(bot) {
       );
     }
     await SystemStatus.findOneAndUpdate({}, { $set: { mcMaxDiscountPct: n } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { mcMaxDiscountPct: n });
     await ctx.reply(
       `✅ Max MC discount per order set to *${n}%*.`,
       { parse_mode: 'Markdown' }
@@ -152,6 +156,7 @@ module.exports = function registerMcConfig(bot) {
       );
     }
     await SystemStatus.findOneAndUpdate({}, { $set: { reviewRewardAmount: n } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { reviewRewardAmount: n });
     await ctx.reply(
       `✅ Review reward set to *${n} MC* per qualifying review.`,
       { parse_mode: 'Markdown' }
@@ -165,6 +170,7 @@ module.exports = function registerMcConfig(bot) {
     const s = await SystemStatus.getStatus();
     const newVal = !(s.mcRedeemEnabled ?? false);
     await SystemStatus.findOneAndUpdate({}, { $set: { mcRedeemEnabled: newVal } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { mcRedeemEnabled: newVal });
     const cfg = await getConfig();
     await ctx.editMessageText(dashboardText(cfg), {
       parse_mode: 'Markdown',
@@ -179,6 +185,7 @@ module.exports = function registerMcConfig(bot) {
     const s = await SystemStatus.getStatus();
     const newVal = !(s.reviewRewardEnabled ?? false);
     await SystemStatus.findOneAndUpdate({}, { $set: { reviewRewardEnabled: newVal } }, { upsert: true });
+    await auditLog(ctx.from.id, 'MC_CONFIG_UPDATE', null, 'System', { reviewRewardEnabled: newVal });
     const cfg = await getConfig();
     await ctx.editMessageText(dashboardText(cfg), {
       parse_mode: 'Markdown',

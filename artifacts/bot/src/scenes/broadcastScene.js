@@ -13,6 +13,7 @@ const AnnouncementDelivery = require('../models/AnnouncementDelivery');
 const { auditLog } = require('../services/logger');
 const { config } = require('../../config/settings');
 const { adminMenuKeyboard } = require('../utils/keyboard');
+const { hasManagerRole } = require('../middlewares/adminCheck');
 
 const BATCH_SIZE  = 25;
 const BATCH_DELAY = 1100;
@@ -112,6 +113,11 @@ const broadcastScene = new Scenes.WizardScene(
 
 // ── Action: Confirm send ───────────────────────────────────────────────────────
 broadcastScene.action('broadcast_confirm', async (ctx) => {
+  // Re-check MANAGER at send time — scene entry gating trusts session state.
+  if (!(await hasManagerRole(ctx.from?.id))) {
+    await ctx.answerCbQuery('⛔ Manager role လိုအပ်ပါတယ်', { show_alert: true });
+    return ctx.scene.leave();
+  }
   await ctx.answerCbQuery('Starting broadcast...');
   await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
 

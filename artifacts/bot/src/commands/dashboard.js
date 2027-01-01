@@ -10,6 +10,8 @@ const Transaction = require('../models/Transaction');
 const Product     = require('../models/Product');
 const SystemStatus = require('../models/SystemStatus');
 const PaymentMethod = require('../models/PaymentMethod');
+const AccountGiveaway = require('../models/AccountGiveaway');
+const Referral = require('../models/Referral');
 const { Markup } = require('telegraf');
 
 
@@ -45,6 +47,7 @@ async function buildDashboardText(theme) {
   const now = new Date();
   const startOfDay = startOfMyanmarDay(now);
 
+  const sevenDaysAgo = new Date(startOfDay.getTime() - 6 * 24 * 60 * 60 * 1000);
   const [
     ordersToday,
     pendingOrders,
@@ -57,6 +60,14 @@ async function buildDashboardText(theme) {
     paymentMethods,
     recentOrders,
     recentPendingTopups,
+    newUsersToday,
+    newUsers7d,
+    totalOrders,
+    completedOrders,
+    activeGiveaways,
+    totalReferrals,
+    successfulReferrals,
+    recentTransactions,
   ] = await Promise.all([
     Order.countDocuments({ timestamp: { $gte: startOfDay } }),
     Order.countDocuments({ status: { $in: ['Pending', 'Processing'] } }),
@@ -74,7 +85,19 @@ async function buildDashboardText(theme) {
       .limit(5),
     Transaction.find({ type: 'Topup', status: 'Pending' })
       .populate('userId', 'username telegramId')
-      .sort({ createdAt: -1 })
+      .sort({ timestamp: -1 })
+      .limit(5)
+      .lean(),
+    User.countDocuments({ createdAt: { $gte: startOfDay } }),
+    User.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
+    Order.countDocuments({}),
+    Order.countDocuments({ status: 'Success' }),
+    AccountGiveaway.countDocuments({ isActive: true }),
+    Referral.countDocuments({}),
+    Referral.countDocuments({ status: { $in: ['Active', 'Completed'] } }),
+    Transaction.find({})
+      .populate('userId', 'username telegramId')
+      .sort({ timestamp: -1 })
       .limit(5)
       .lean(),
   ]);
@@ -111,6 +134,14 @@ async function buildDashboardText(theme) {
     gwLines.push(`  📝 _${escapeMarkdown(sysStatus.gatewayNote)}_`);
   }
 
+  const recentTxLines = recentTransactions.length
+    ? recentTransactions.map((t) => {
+        const u = t.userId;
+        const tag = escapeMarkdown(u?.username ? `@${u.username}` : u?.telegramId ? `ID:${u.telegramId}` : 'Unknown');
+        return `  ${escapeMarkdown(t.type || '?')} — *${price(t.amount || 0)}* · ${tag} · ${escapeMarkdown(t.status || '')}`;
+      })
+    : ['  _Transaction မရှိပါ_'];
+
   const sep = divider(theme);
 
   return buildMessage(theme, [
@@ -127,12 +158,21 @@ async function buildDashboardText(theme) {
         `📦 *Orders Today*`,
         stat('🔵', 'Total Today', ordersToday),
         stat('✅', 'Successful', successToday),
-        stat('🟡', 'Pending Orders',  pendingOrders),
+        stat('🟡', 'Pending+Processing', pendingOrders),
         stat('⏳', 'Pending Topups',  pendingTopups),
         ``,
         `👥 *Store Stats*`,
         stat('👤', 'Total Users',    totalUsers),
+        stat('🆕', 'New Users Today', newUsersToday),
+        stat('📅', 'New Users (7d)',  newUsers7d),
         stat('🛍️', 'Active Products', totalProducts),
+        stat('📦', 'Total Orders',    totalOrders),
+        stat('✅', 'Completed Orders', completedOrders),
+        stat('🎉', 'Active Giveaways', activeGiveaways),
+        stat('👥', 'Referrals',       `${successfulReferrals}/${totalReferrals} successful`),
+        ``,
+        `🧾 *Recent Transactions*`,
+        ...recentTxLines,
         ``,
         `💳 *Payment Gateways*`,
         ...gwLines,
@@ -388,3 +428,6 @@ module.exports = function registerDashboard(bot) {
     );
   });
 };
+
+module.exports.buildDashboardText = buildDashboardText;
+module.exports.startOfMyanmarDay = startOfMyanmarDay;
