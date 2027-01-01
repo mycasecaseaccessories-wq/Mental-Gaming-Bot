@@ -191,7 +191,7 @@ module.exports = function registerAdminOrders(bot) {
 
     const order = await Order.findById(orderId).populate('productId').populate('userId');
     if (!order) return ctx.reply('❌ Order not found.');
-    if (order.status !== 'Pending') return ctx.answerCbQuery(`Already ${order.status}`, { show_alert: true });
+    if (!['Pending', 'Processing'].includes(order.status)) return ctx.answerCbQuery(`Already ${order.status}`, { show_alert: true });
 
     if (order.productType === 'DigitalCode') {
       const ref = { chatId: ctx.chat.id, messageId: (await ctx.reply('⌛')).message_id };
@@ -241,7 +241,7 @@ module.exports = function registerAdminOrders(bot) {
 
     const order = await Order.findById(orderId).populate('productId');
     if (!order) return ctx.reply('❌ Order not found.');
-    if (order.status !== 'Pending') return ctx.answerCbQuery(`Already ${order.status}`, { show_alert: true });
+    if (!['Pending', 'Processing'].includes(order.status)) return ctx.answerCbQuery(`Already ${order.status}`, { show_alert: true });
 
     ctx.session.adminPendingAction = { type: 'cancel_refund', orderId };
     await ctx.reply(

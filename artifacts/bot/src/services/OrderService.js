@@ -17,6 +17,7 @@ const User = require('../models/User');
 const Promo = require('../models/Promo');
 const AccountGiveawayClaim = require('../models/AccountGiveawayClaim');
 const { debitKS, creditKS } = require('./WalletService');
+const Transaction = require('../models/Transaction');
 const { auditLog } = require('./logger');
 const { config } = require('../../config/settings');
 
@@ -66,7 +67,7 @@ async function checkStockWarning(product, telegram) {
 }
 
 // ── Create order (deducts wallet atomically) ─────────────────────────────────
-async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, checkoutData = [], quantity = 1 } = {}) {
+async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, expectedUnitPrice = null, checkoutData = [], quantity = 1 } = {}) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) throw new Error('User not found');
 
@@ -83,8 +84,19 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
   if (product.stockCount !== -1 && requestedQuantity > product.stockCount) {
     throw new Error(`Only ${product.stockCount} left in stock`);
   }
+  // Stale-price guard: if the live price moved since the customer saw the
+  // confirmation screen, refuse and let them re-confirm at the new price
+  // instead of silently charging the old (or a manipulated) amount.
+  if (expectedUnitPrice !== null && Number(expectedUnitPrice) !== effectivePrice) {
+    const err = new Error(`Price changed: now ${effectivePrice.toLocaleString()} KS. Please review and order again.`);
+    err.code = 'PRICE_CHANGED';
+    err.currentUnitPrice = effectivePrice;
+    throw err;
+  }
   const amount = finalAmount !== null ? finalAmount : effectivePrice * requestedQuantity;
   if (!Number.isFinite(amount) || amount < 0) throw new Error('Invalid order amount');
+  // Discounts can only reduce the price — never charge above list price.
+  if (amount > effectivePrice * requestedQuantity) throw new Error('Invalid order amount');
   const reservationExpiresAt = RESERVATION_MINUTES
     ? new Date(Date.now() + RESERVATION_MINUTES * 60_000)
     : null;
@@ -159,6 +171,26 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
     }], { session });
     order = order[0];
 
+    // Append-only Purchase ledger entry in the same transaction as the
+    // wallet deduction — deterministic txId makes retries idempotent and
+    // gives the customer a quotable payment reference.
+    const purchaseTxId = `ORD-${order._id}`;
+    if (amount > 0) {
+      await Transaction.create([{
+        userId: user._id,
+        type: 'Purchase',
+        wallet: 'KS',
+        amount: -amount,
+        balanceBefore: chargedUser.balanceKS + amount,
+        balanceAfter: chargedUser.balanceKS,
+        txId: purchaseTxId,
+        status: 'Completed',
+        note: `Order #${order._id.toString().slice(-8).toUpperCase()} — ${product.name}`,
+      }], { session });
+    }
+    await Order.updateOne({ _id: order._id }, { $set: { transactionId: purchaseTxId } }, { session });
+    order.transactionId = purchaseTxId;
+
     await session.commitTransaction();
   } catch (err) {
     await session.abortTransaction();
@@ -178,14 +210,16 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
 
 // ── Mark order as Processing ──────────────────────────────────────────────────
 async function markProcessing(orderId, adminId) {
-  const order = await Order.findById(orderId).populate('userId').populate('productId');
-  if (!order) throw new Error('Order not found');
-  if (order.status === 'Processing') throw new Error('Order is already Processing');
-  if (order.status !== 'Pending') throw new Error(`Cannot mark Processing — order is ${order.status}`);
-
-  order.status = 'Processing';
-  order.statusHistory.push({ status: 'Processing', at: new Date(), byAdminId: adminId });
-  await order.save();
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, status: 'Pending' },
+    { $set: { status: 'Processing' }, $push: { statusHistory: { status: 'Processing', at: new Date(), byAdminId: adminId } } },
+    { new: true },
+  ).populate('userId').populate('productId');
+  if (!order) {
+    const existing = await Order.findById(orderId).select('status');
+    if (!existing) throw new Error('Order not found');
+    throw new Error(`Cannot mark Processing — order is ${existing.status}`);
+  }
 
   await auditLog(adminId, 'ORDER_MARK_PROCESSING', orderId, 'Order', {});
   return order;
@@ -207,11 +241,27 @@ async function completeOrder(orderId, adminId, deliveredData, telegram) {
     finalDelivery = gameCode.code;
   }
 
-  order.status = 'Success';
-  order.deliveredData = finalDelivery;
-  order.processedBy = adminId;
-  order.statusHistory.push({ status: 'Success', at: new Date(), byAdminId: adminId, note: 'Delivered' });
-  await order.save();
+  // Atomic claim: only one of complete/cancel can win the transition.
+  const claimed = await Order.findOneAndUpdate(
+    { _id: orderId, status: { $in: ['Pending', 'Processing'] } },
+    {
+      $set: { status: 'Success', deliveredData: finalDelivery, processedBy: adminId },
+      $push: { statusHistory: { status: 'Success', at: new Date(), byAdminId: adminId, note: 'Delivered' } },
+    },
+    { new: true },
+  ).populate('userId').populate('productId');
+  if (!claimed) {
+    // Lost the race (e.g. cancelled first): return a pulled code to stock.
+    if (order.productType === 'DigitalCode' && !deliveredData && finalDelivery) {
+      await GameCode.findOneAndUpdate(
+        { productId: order.productId._id, code: finalDelivery, usedBy: order._id },
+        { $set: { isUsed: false, usedAt: null, usedBy: null } },
+      ).catch(() => {});
+    }
+    const existing = await Order.findById(orderId).select('status');
+    throw new Error(`Order is already ${existing ? existing.status : 'gone'}`);
+  }
+  Object.assign(order, claimed.toObject ? claimed.toObject() : claimed);
 
   // Stock warning after completion
   if (telegram && order.productId) {
@@ -258,53 +308,72 @@ async function completeOrder(orderId, adminId, deliveredData, telegram) {
 
 // ── Cancel & Refund ───────────────────────────────────────────────────────────
 async function cancelAndRefund(orderId, adminId, reason) {
-  const order = await Order.findById(orderId).populate('userId').populate('productId');
-  if (!order) throw new Error('Order not found');
-  if (order.status !== 'Pending') throw new Error(`Order is already ${order.status}`);
+  // Atomic claim Pending/Processing→Cancelled: exactly one caller refunds,
+  // even under double-tap or admin+customer cancelling simultaneously.
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, status: { $in: ['Pending', 'Processing'] } },
+    {
+      $set: { status: 'Cancelled', cancelReason: reason, processedBy: adminId },
+      $push: { statusHistory: { status: 'Cancelled', at: new Date(), byAdminId: adminId, note: reason } },
+    },
+    { new: true },
+  ).populate('userId').populate('productId');
+  if (!order) {
+    const existing = await Order.findById(orderId).select('status');
+    if (!existing) throw new Error('Order not found');
+    throw new Error(`Order is already ${existing.status}`);
+  }
 
-  order.status = 'Cancelled';
-  order.cancelReason = reason;
-  order.processedBy = adminId;
-  order.statusHistory.push({ status: 'Cancelled', at: new Date(), byAdminId: adminId, note: reason });
-  await order.save();
+  try {
+    // Deterministic refund reference: a retry can never refund twice.
+    if (order.amount > 0) {
+      const { transaction } = await creditKS(order.userId._id, order.amount, {
+        type: 'Refund',
+        note: `Refund for cancelled order #${String(orderId).slice(-8).toUpperCase()}`,
+        txId: `REFUND-${order._id}`,
+      });
+      await Order.updateOne({ _id: order._id }, { $set: { refundTransactionId: transaction.txId } });
+      order.refundTransactionId = transaction.txId;
+    }
+  } catch (err) {
+    // Refund failed — restore the order so it can be retried/completed;
+    // never leave a cancelled order with the customer's money taken.
+    await Order.updateOne(
+      { _id: order._id, status: 'Cancelled' },
+      { $set: { status: 'Pending', cancelReason: null } },
+    ).catch((e) => console.error('[OrderService] cancel rollback failed', orderId, e.message));
+    throw err;
+  }
 
-  // Refund KS
-  const { transaction } = await creditKS(order.userId._id, order.amount, {
-    type: 'Refund',
-    note: `Refund for cancelled order #${orderId.slice(-8).toUpperCase()}`,
-  });
-
-  order.refundTransactionId = transaction.txId;
-  await order.save();
-
-  // Release exactly the units reserved by this order (legacy orders default to one).
+  // Release reserved stock exactly once.
   const releasedUnits = order.reservationUnits > 0
     ? order.reservationUnits
     : (order.productId && order.productId.stockCount !== -1 ? 1 : 0);
-  if (order.productId && releasedUnits > 0) {
+  const released = await Order.findOneAndUpdate(
+    { _id: order._id, reservationReleasedAt: null },
+    { $set: { reservationReleasedAt: new Date(), reservationExpiresAt: null } },
+    { new: true },
+  );
+  if (released && order.productId && releasedUnits > 0) {
     await Product.findByIdAndUpdate(order.productId._id, { $inc: { stockCount: releasedUnits } });
   }
-  order.reservationReleasedAt = new Date();
-  order.reservationExpiresAt = null;
-  await order.save();
 
   await auditLog(adminId, 'ORDER_CANCELLED_REFUNDED', orderId, 'Order', { reason, refundAmount: order.amount });
 
-  // ── Notifications (non-blocking) ──────────────────────────────────────────
   setImmediate(async () => {
     try {
       const NotificationService = require('./NotificationService');
       const telegramId = order.userId?.telegramId;
       if (telegramId) {
         await NotificationService.notifyOrderCancelled(telegramId, {
-          orderId:     order._id,
+          orderId: order._id,
           productName: order.productId?.name || 'Unknown',
           reason,
         });
         await NotificationService.notifyRefundCompleted(telegramId, {
-          orderId:     order._id,
+          orderId: order._id,
           productName: order.productId?.name || 'Unknown',
-          amount:      order.amount,
+          amount: order.amount,
         });
       }
     } catch (e) {
@@ -362,11 +431,13 @@ async function expirePendingOrders({ limit = 100 } = {}) {
       }
 
       if (order.amount > 0) {
-        await creditKS(order.userId, order.amount, {
+        const { transaction } = await creditKS(order.userId, order.amount, {
           type: 'Refund',
           note: `Expired reservation refund for order #${order._id.toString().slice(-8).toUpperCase()}`,
+          txId: `REFUND-${order._id}`,
           session,
         });
+        await Order.updateOne({ _id: order._id }, { $set: { refundTransactionId: transaction.txId } }, { session });
       }
 
       await session.commitTransaction();

@@ -230,6 +230,11 @@ const topupScene = new Scenes.WizardScene(
         screenshotHash: dupCheck.hash,
       });
 
+      await ctx.reply(
+        `🧾 *Reference:* \`${txId}\`\n_Request ကို admin စစ်ဆေးပြီးရင် အကြောင်းကြားပေးပါမယ်။_`,
+        { parse_mode: 'Markdown' },
+      ).catch(() => {});
+
       await auditLog(ctx.from.id, 'TOPUP_REQUESTED', txId, 'Transaction', {
         amount,
         method: method.shortCode,
