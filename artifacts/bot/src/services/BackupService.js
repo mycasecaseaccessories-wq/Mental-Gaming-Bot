@@ -45,6 +45,14 @@ const COLLECTIONS = [
   'AuditLog',
   'SupportTicket',
   'Referral',
+  'AccountCredential',
+  'Catalog',
+  'RedeemCode',
+  'RewardItem',
+  'CheckIn',
+  'ChannelAutoPost',
+  'OutlineServer',
+  'OutlineKey',
 ];
 
 // Orders and Transactions: include last 90 days to keep backup manageable
@@ -63,7 +71,8 @@ function getLastBackupInfo() {
 // ── Encryption ────────────────────────────────────────────────────────────────
 
 function deriveKey() {
-  const secret = process.env.SESSION_SECRET || config.db.uri || 'mgs-default-backup-key-32b!';
+  const secret = process.env.SESSION_SECRET || config.db.uri;
+  if (!secret) throw new Error('SESSION_SECRET must be configured for backups');
   return crypto.createHash('sha256').update(secret).digest(); // 32 bytes
 }
 
@@ -85,7 +94,7 @@ async function dumpCollection(modelName) {
 
     if (RECENT_ONLY.has(modelName)) {
       const since = new Date(Date.now() - RECENT_DAYS * 86_400_000);
-      const timeField = modelName === 'Order' ? 'timestamp' : 'createdAt';
+      const timeField = 'timestamp'; // Order/Transaction/AuditLog all timestamped by `timestamp`
       query = Model.find({ [timeField]: { $gte: since } }).lean();
     } else {
       query = Model.find({}).lean();

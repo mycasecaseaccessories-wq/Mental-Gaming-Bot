@@ -1,4 +1,4 @@
-const { adminOnly } = require('../middlewares/adminCheck');
+const { adminOnly, ownerOnly } = require('../middlewares/adminCheck');
 const adminOrders = require('./adminOrders');
 const { getTheme } = require('../services/ThemeService');
 const { getAllRates } = require('../services/currencyService');
@@ -383,14 +383,14 @@ module.exports = function registerDashboard(bot) {
     return ctx.reply(`✅ Mini App button text set to:\n\`${text}\`\n\n_Press /start to see the updated keyboard._`, { parse_mode: 'Markdown' });
   });
 
-  bot.command('setminiappurl', adminOnly(), async (ctx) => {
+  bot.command('setminiappurl', ownerOnly(), async (ctx) => {
     const url = ctx.message.text.split(' ')[1]?.trim();
     if (!url || !url.startsWith('https://')) return ctx.reply('Usage: /setminiappurl <https://...>\nMust be an HTTPS URL.');
     await SystemStatus.set({ miniAppButtonUrl: url }, ctx.from.id);
     return ctx.reply(`✅ Mini App button URL set to:\n\`${url}\`\n\n_Press /start to see the updated keyboard._`, { parse_mode: 'Markdown' });
   });
 
-  bot.command('clearminiappurl', adminOnly(), async (ctx) => {
+  bot.command('clearminiappurl', ownerOnly(), async (ctx) => {
     await SystemStatus.set({ miniAppButtonUrl: null }, ctx.from.id);
     return ctx.reply('✅ Mini App URL override cleared — bot will use env var (MINI_APP_URL / REPLIT_DEV_DOMAIN).', { parse_mode: 'Markdown' });
   });

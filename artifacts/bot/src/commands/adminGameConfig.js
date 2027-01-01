@@ -1046,8 +1046,10 @@ module.exports = function registerAdminGameConfig(bot) {
     }
 
     if (state.type === 'adjustAmount') {
+      if (!/^\d{1,8}$/.test(input.replace(/,/g, '').trim())) return ctx.reply('❌ Enter a positive integer (max 10,000,000).');
       const amount = parseInt(input.replace(/,/g, ''), 10);
-      if (isNaN(amount) || amount <= 0) return ctx.reply('❌ Enter a positive integer.');
+      if (isNaN(amount) || amount <= 0 || amount > 10000000) return ctx.reply('❌ Amount must be 1–10,000,000.');
+      if (Number(state.userId) === Number(ctx.from.id) && state.op.startsWith('add')) return ctx.reply('⛔ You cannot credit your own balance.');
       const user = await User.findByTelegramId(state.userId);
       if (!user) return ctx.reply('❌ User not found.');
       ctx.session.gcEdit = null;

@@ -42,7 +42,7 @@ async function request<T>(
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(30_000) });
   const text = await res.text();
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* noop */ }
@@ -71,7 +71,7 @@ async function download(path: string, fallbackName: string): Promise<void> {
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { headers });
+  const res = await fetch(`${API_BASE}${path}`, { headers, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
@@ -96,14 +96,33 @@ async function download(path: string, fallbackName: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** Fetch an authenticated binary resource and open it in a new tab. */
+async function openBlob(path: string): Promise<void> {
+  const headers = new Headers();
+  const initData = initDataString();
+  if (initData) headers.set("X-Telegram-Init-Data", initData);
+  const loginData = websiteLoginData();
+  if (!initData && loginData) headers.set("X-Telegram-Login", loginData);
+  if (!initData && import.meta.env.DEV) {
+    const devId = localStorage.getItem("dev-telegram-id");
+    if (devId) headers.set("X-Dev-Telegram-Id", devId);
+  }
+  const res = await fetch(`${API_BASE}${path}`, { headers, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, "_blank");
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const api = {
   get:      <T>(p: string)                    => request<T>(p),
-  post:     <T>(p: string, body: unknown)     => request<T>(p, { method: "POST",  body: JSON.stringify(body) }),
+  post:     <T>(p: string, body: unknown, headers?: Record<string, string>) => request<T>(p, { method: "POST", body: JSON.stringify(body), headers }),
   put:      <T>(p: string, body: unknown)     => request<T>(p, { method: "PUT",   body: JSON.stringify(body) }),
   patch:    <T>(p: string, body: unknown)     => request<T>(p, { method: "PATCH", body: JSON.stringify(body) }),
   del:      <T>(p: string)                    => request<T>(p, { method: "DELETE" }),
   postForm: <T>(p: string, form: FormData)    => request<T>(p, { method: "POST",  body: form }),
   download,
+  openBlob,
 };
 
 // ── Types ─────────────────────────────────────────────────────────────────

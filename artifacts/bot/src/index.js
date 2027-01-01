@@ -43,13 +43,23 @@ const stage = new Scenes.Stage([
 ]);
 
 bot.use(errorHandler());
+// Private-chat gate: wallet/credentials/admin panels must never render in a
+// group. channel_post updates (game-news capture) have no ctx.from chat flow
+// and are allowed through.
+bot.use(async (ctx, next) => {
+  const t = ctx.chat?.type;
+  if (t && t !== 'private' && !ctx.channelPost && !ctx.editedChannelPost) return;
+  return next();
+});
 bot.use(antiSpam());
 bot.use(callbackGuard()); // drop double-tap duplicate callbacks
 bot.use(session());
 bot.use(sessionExpiry()); // clear idle (>24h) wizard/scene state gracefully
 bot.use(maintenanceCheck());   // ← maintenance/holiday gate (after session, before auth)
-bot.use(stage.middleware());
+// attachUser before stage: blocked users must not keep using an open scene,
+// and scenes get ctx.user.
 bot.use(attachUser());
+bot.use(stage.middleware());
 
 navigationMiddleware(bot);
 
@@ -133,6 +143,7 @@ function loadCommands(bot) {
     return originalHelp(...args);
   };
 
+  const loadFailures = [];
   for (const file of sorted) {
     try {
       const register = require(path.join(commandsDir, file));
@@ -144,7 +155,12 @@ function loadCommands(bot) {
       }
     } catch (err) {
       console.error(`[Commands] ❌ ${file}:`, err.message);
+      loadFailures.push(file);
     }
+  }
+  if (loadFailures.length) {
+    // Fail fast instead of silently running with missing features.
+    throw new Error(`Command modules failed to load: ${loadFailures.join(', ')}`);
   }
 
   bot.command = originalCommand;

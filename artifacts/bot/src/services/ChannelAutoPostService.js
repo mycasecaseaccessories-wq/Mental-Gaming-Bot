@@ -67,7 +67,7 @@ async function completeClaim(postId, token, date) {
   await ChannelAutoPost.updateOne(
     { _id: postId, sendClaimToken: token },
     {
-      $set: { lastSentDate: date, lastSentAt: new Date() },
+      $set: { lastSentDate: date, lastSentAt: new Date(), lastError: null, failedCount: 0, nextAttemptAt: null },
       $inc: { sendCount: 1 },
       $unset: { sendClaimedAt: 1, sendClaimToken: 1 },
     },
@@ -80,7 +80,9 @@ async function runDuePosts(telegram) {
 
   let sent = 0, failed = 0;
   for (const candidate of candidates) {
-    if (!isWithinWindow(candidate, t)) continue;
+    const retryDue = candidate.nextAttemptAt && new Date(candidate.nextAttemptAt) <= new Date()
+      && candidate.lastSentDate !== t.date;
+    if (!isWithinWindow(candidate, t) && !retryDue) continue;
     const claimed = await claimPost(candidate._id, t.date);
     if (!claimed) continue; // another worker owns this scheduled post
 
@@ -93,7 +95,13 @@ async function runDuePosts(telegram) {
       sent += 1;
       console.log(`[ChannelAutoPost] ✅ Sent to ${claimed.post.channelId} (${claimed.post.channelLabel || 'unlabeled'})`);
     } catch (err) {
-      await releaseClaim(claimed.post._id, claimed.token);
+      const fails = (claimed.post.failedCount || 0) + 1;
+      await ChannelAutoPost.updateOne(
+        { _id: claimed.post._id, sendClaimToken: claimed.token },
+        { $set: { lastError: String(err.message).slice(0, 500), failedCount: fails,
+                  nextAttemptAt: fails >= 6 ? null : new Date(Date.now() + Math.min(30, 5 * fails) * 60_000) },
+          $unset: { sendClaimedAt: 1, sendClaimToken: 1 } },
+      );
       failed += 1;
       console.error(`[ChannelAutoPost] ❌ Failed for ${claimed.post.channelId}:`, err.message);
     }
@@ -103,13 +111,26 @@ async function runDuePosts(telegram) {
 }
 
 async function sendOneNow(telegram, postId) {
-  const post = await ChannelAutoPost.findById(postId);
-  if (!post) throw new Error('Post not found');
-  await telegram.sendMessage(post.channelId, buildText(post), { parse_mode: 'Markdown' });
-  post.lastSentAt = new Date();
-  post.lastSentDate = nowInMMT().date;
-  post.sendCount += 1;
-  await post.save();
+  // Claim first so manual + scheduled sends cannot duplicate; a manual send
+  // does NOT set lastSentDate, so today's scheduled post still fires.
+  const token = crypto.randomUUID();
+  const staleAt = new Date(Date.now() - 15 * 60_000);
+  const post = await ChannelAutoPost.findOneAndUpdate(
+    { _id: postId, $or: [{ sendClaimedAt: null }, { sendClaimedAt: { $lt: staleAt } }] },
+    { $set: { sendClaimedAt: new Date(), sendClaimToken: token } },
+    { new: true },
+  );
+  if (!post) throw new Error('Post not found or a send is already in progress');
+  try {
+    await telegram.sendMessage(post.channelId, buildText(post), { parse_mode: 'Markdown' });
+  } catch (err) {
+    await ChannelAutoPost.updateOne({ _id: postId, sendClaimToken: token },
+      { $set: { lastError: String(err.message).slice(0, 500) }, $unset: { sendClaimedAt: 1, sendClaimToken: 1 } });
+    throw err;
+  }
+  await ChannelAutoPost.updateOne({ _id: postId, sendClaimToken: token },
+    { $set: { lastSentAt: new Date(), lastError: null }, $inc: { sendCount: 1 },
+      $unset: { sendClaimedAt: 1, sendClaimToken: 1 } });
   return post;
 }
 

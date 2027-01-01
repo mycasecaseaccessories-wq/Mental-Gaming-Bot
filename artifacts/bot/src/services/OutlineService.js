@@ -26,7 +26,11 @@ function _normFingerprint(fp) {
  */
 function _agentFor(certSha256) {
   const want = _normFingerprint(certSha256);
-  if (!want) return _agent;
+  if (!want) {
+    // Fail closed: unpinned TLS would accept any MITM certificate while the
+    // request URL contains the Outline management secret.
+    throw new Error('Outline server certSha256 is not configured');
+  }
   if (!_pinnedAgents.has(want)) {
     _pinnedAgents.set(want, new https.Agent({
       rejectUnauthorized: false, // self-signed; identity checked below
@@ -116,11 +120,15 @@ async function createKey(apiUrl, name, dataLimitGb = null, certSha256) {
     // Rename
     await client.put(`/access-keys/${keyId}/name`, { name }).catch(() => {});
 
-    // Set data limit if specified
+    // Set data limit if specified. Failure must not leave an unlimited key
+    // recorded as limited: delete the key and report failure.
     if (dataLimitGb !== null && dataLimitGb > 0) {
-      await client
-        .put(`/access-keys/${keyId}/data-limit`, { limit: { bytes: _gb(dataLimitGb) } })
-        .catch(() => {});
+      try {
+        await client.put(`/access-keys/${keyId}/data-limit`, { limit: { bytes: _gb(dataLimitGb) } });
+      } catch (err) {
+        await client.delete(`/access-keys/${keyId}`).catch(() => {});
+        return { ok: false, key: null, error: `data-limit failed: ${err.message}` };
+      }
     }
 
     return { ok: true, key: { ...key, id: keyId }, error: '' };

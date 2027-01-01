@@ -11,10 +11,11 @@
 const crypto = require('crypto');
 
 function _key() {
-  const secret =
-    process.env.OUTLINE_ENCRYPTION_KEY ||
-    process.env.SESSION_SECRET ||
-    'mgs-default-outline-key-change-me';
+  const secret = process.env.OUTLINE_ENCRYPTION_KEY || process.env.SESSION_SECRET;
+  if (!secret) {
+    // Fail closed: hardcoded fallback would be public in this repo.
+    throw new Error('OUTLINE_ENCRYPTION_KEY or SESSION_SECRET must be configured');
+  }
   return crypto.createHash('sha256').update(secret).digest();
 }
 

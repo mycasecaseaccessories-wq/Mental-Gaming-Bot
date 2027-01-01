@@ -12,7 +12,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
+const { adminOnly, ownerOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { exportReport } = require('../services/FinancialExportService');
 const { auditLog } = require('../services/logger');
 
@@ -68,7 +68,7 @@ async function sendReport(ctx, period, customStart = null, customEnd = null) {
 module.exports = function registerFinancialExport(bot) {
 
   // /export [period] [from] [to]
-  bot.command('export', adminOnly(), async (ctx) => {
+  bot.command('export', ownerOnly(), async (ctx) => {
     const args = ctx.message.text.split(/\s+/).slice(1);
 
     if (!args.length) {
@@ -128,14 +128,14 @@ module.exports = function registerFinancialExport(bot) {
 
   // ── Inline button handlers ────────────────────────────────────────────────
 
-  bot.action(/^export_run:(\w+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^export_run:(\w+)$/, ownerOnly(), async (ctx) => {
     await ctx.answerCbQuery();
     await ctx.deleteMessage().catch(() => {});
     const period = ctx.match[1];
     return sendReport(ctx, period);
   });
 
-  bot.action('export_custom_prompt', adminOnly(), async (ctx) => {
+  bot.action('export_custom_prompt', ownerOnly(), async (ctx) => {
     await ctx.answerCbQuery();
     await ctx.deleteMessage().catch(() => {});
 

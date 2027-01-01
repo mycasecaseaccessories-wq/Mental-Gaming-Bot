@@ -62,6 +62,7 @@ test('usageBar renders proportion', () => {
 });
 
 test('secret crypto round-trips and passes plaintext through', () => {
+  process.env.OUTLINE_ENCRYPTION_KEY = process.env.OUTLINE_ENCRYPTION_KEY || 'test-only-secret';
   const url = 'https://1.2.3.4:12345/secretpath';
   const enc = encryptSecret(url);
   assert.ok(enc.startsWith('enc:v1:'));

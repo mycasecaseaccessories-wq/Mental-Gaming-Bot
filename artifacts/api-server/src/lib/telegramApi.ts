@@ -64,7 +64,7 @@ export async function sendPhoto(
   const blob = new Blob([new Uint8Array(opts.photo)], { type: opts.contentType });
   form.append("photo", blob, opts.filename);
 
-  const res = await fetch(url, { method: "POST", body: form });
+  const res = await fetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
   const json = (await res.json()) as {
     ok: boolean;
     result?: TelegramSendPhotoResult;
@@ -93,6 +93,7 @@ export async function sendMessage(
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({
       chat_id: chatId,
       text,
@@ -116,10 +117,45 @@ export async function deleteMessage(
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
   });
   const json = (await res.json()) as { ok: boolean; description?: string };
   if (!json.ok) {
     logger.warn({ desc: json.description, chatId, messageId }, "Telegram deleteMessage failed");
   }
+}
+
+/**
+ * Fetch a Telegram file server-side (admin screenshot proxy). The bot token
+ * never leaves the server; callers must authorize before invoking this.
+ */
+export async function fetchTelegramFile(
+  fileId: string
+): Promise<{ data: Buffer; contentType: string }> {
+  const metaRes = await fetch(`${BOT_API}/bot${botToken()}/getFile`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ file_id: fileId }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const meta = (await metaRes.json()) as {
+    ok: boolean;
+    result?: { file_path?: string };
+    description?: string;
+  };
+  if (!meta.ok || !meta.result?.file_path) {
+    throw new Error(meta.description || "Telegram getFile failed");
+  }
+  const fileRes = await fetch(
+    `${BOT_API}/file/bot${botToken()}/${meta.result.file_path}`,
+    { signal: AbortSignal.timeout(30_000) }
+  );
+  if (!fileRes.ok) throw new Error(`Telegram file download failed (${fileRes.status})`);
+  const data = Buffer.from(await fileRes.arrayBuffer());
+  if (data.length > 20 * 1024 * 1024) throw new Error("Telegram file too large");
+  return {
+    data,
+    contentType: fileRes.headers.get("content-type") || "image/jpeg",
+  };
 }

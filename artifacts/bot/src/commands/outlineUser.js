@@ -220,8 +220,9 @@ module.exports = function register(bot) {
   });
 
   bot.action('vpn_buy_confirm', async (ctx) => {
-    await ctx.answerCbQuery('📦 Key ထုတ်နေပါတယ်…');
     const buy = ctx.session?.vpnBuy || {};
+    ctx.session.vpnBuy = {}; // claim-first: a second tap finds nothing to buy
+    await ctx.answerCbQuery('📦 Key ထုတ်နေပါတယ်…');
     try {
       const res = await Vpn.purchase(ctx.user, buy);
       if (!res.ok) {

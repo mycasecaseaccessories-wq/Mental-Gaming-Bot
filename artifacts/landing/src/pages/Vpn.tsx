@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Layout } from "@/components/Layout";
@@ -20,6 +20,8 @@ export default function VpnPage() {
   const [months, setMonths] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const buyKey = useRef(crypto.randomUUID());
+  const renewKey = useRef(crypto.randomUUID());
 
   const hubQ = useQuery({
     queryKey: ["vpn"],
@@ -47,13 +49,13 @@ export default function VpnPage() {
   const buyMut = useMutation({
     mutationFn: () => api.post<{ key: VpnKey; total: number }>("/vpn/purchase", {
       serverId: server!.id, planId: plan!.id, months,
-    }),
-    onSuccess: (r) => { haptic("medium"); setMsg(`🎉 VPN Key ရပါပြီ (${ks(r.total)})`); invalidate(); },
+    }, { "Idempotency-Key": buyKey.current }),
+    onSuccess: (r) => { buyKey.current = crypto.randomUUID(); haptic("medium"); setMsg(`🎉 VPN Key ရပါပြီ (${ks(r.total)})`); invalidate(); },
     onError,
   });
   const renewMut = useMutation({
-    mutationFn: (keyId: string) => api.post<{ key: VpnKey; total: number }>(`/vpn/keys/${keyId}/renew`, { months }),
-    onSuccess: (r) => { haptic("medium"); setMsg(`✅ Renew ပြီးပါပြီ (${ks(r.total)})`); invalidate(); },
+    mutationFn: (keyId: string) => api.post<{ key: VpnKey; total: number }>(`/vpn/keys/${keyId}/renew`, { months }, { "Idempotency-Key": renewKey.current }),
+    onSuccess: (r) => { renewKey.current = crypto.randomUUID(); haptic("medium"); setMsg(`✅ Renew ပြီးပါပြီ (${ks(r.total)})`); invalidate(); },
     onError,
   });
   const regionMut = useMutation({

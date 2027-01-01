@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, useRoute, useSearch, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Wallet as WalletIcon, Check, Plus, Minus, Tag, X } from "lucide-react";
@@ -48,6 +48,9 @@ export default function OrderPage() {
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [saveForNext, setSaveForNext] = useState(false);
   const [quantity, setQuantity] = useState(1);
+  // One idempotency key per checkout attempt; reused on retry so a timed-out
+  // purchase cannot double-charge.
+  const idempotencyKey = useRef(crypto.randomUUID());
   const [err, setErr] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<PromoPreview | null>(null);
@@ -56,7 +59,7 @@ export default function OrderPage() {
 
   // Respect product maxQuantity
   const maxQty = (pQ.data as Product & { maxQuantity?: number | null })?.maxQuantity ?? 10;
-  const effectiveMax = maxQty === 1 ? 1 : maxQty === 0 || maxQty == null ? 99 : maxQty;
+  const effectiveMax = maxQty === 1 ? 1 : maxQty === 0 || maxQty == null ? 10 : Math.min(10, maxQty);
 
   useEffect(() => {
     if (pQ.data) {
@@ -107,7 +110,7 @@ export default function OrderPage() {
         quantity,
         paymentMethod: "wallet",
         ...(sendPromo ? { promoCode: sendPromo } : {}),
-      });
+      }, { "Idempotency-Key": idempotencyKey.current });
     },
     onSuccess: (data) => {
       haptic("success");
@@ -205,7 +208,7 @@ export default function OrderPage() {
         {effectiveMax !== 1 && (
           <Glass className="p-4">
             <div className="text-xs font-medium text-muted-foreground mb-3">
-              Quantity{effectiveMax < 99 ? ` (max ${effectiveMax})` : ""}
+              Quantity{effectiveMax < 10 ? ` (max ${effectiveMax})` : ""}
             </div>
             <div className="flex items-center gap-4">
               <button

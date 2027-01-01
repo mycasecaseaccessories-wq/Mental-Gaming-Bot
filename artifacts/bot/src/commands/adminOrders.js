@@ -160,7 +160,7 @@ module.exports = function registerAdminOrders(bot) {
   });
 
   // ── ⚠️ Warn User from order ────────────────────────────────────────────────
-  bot.action(/^admin_warn_user:(.+)$/, requireRole('STAFF'), async (ctx) => {
+  bot.action(/^admin_warn_user:(.+)$/, requireRole('MANAGER'), async (ctx) => {
     const orderId = ctx.match[1];
     await ctx.answerCbQuery();
 

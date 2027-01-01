@@ -284,6 +284,7 @@ async function approveTopup(txId, adminId) {
   const userId = claimed.userId;
   const amountKS = claimed.amount;
   let user;
+  let creditApplied = false;
   try {
     user = await User.findOneAndUpdate(
       { _id: userId },
@@ -291,6 +292,7 @@ async function approveTopup(txId, adminId) {
       { new: true },
     );
     if (!user) throw new Error('User not found');
+    creditApplied = true;
     // Stamp the ledger entry with the real balances around the credit.
     await Transaction.updateOne(
       { _id: claimed._id },
@@ -301,12 +303,19 @@ async function approveTopup(txId, adminId) {
       await user.save().catch(() => {});
     }
   } catch (err) {
+    if (creditApplied) {
+      // Money already moved: never roll back to Pending (re-approve would
+      // double-credit). Keep Completed; balances stamp is best-effort.
+      console.error('[WalletService] approve post-credit error (kept Completed)', txId, err.message);
+      user = user || await User.findById(userId);
+    } else {
     // Roll the claim back so the request can be approved again.
     await Transaction.updateOne(
       { _id: claimed._id, status: 'Completed' },
       { $set: { status: 'Pending', processedBy: null, note: 'Awaiting admin approval' } },
     ).catch((e) => console.error('[WalletService] approve rollback failed', txId, e.message));
     throw err;
+    }
   }
 
   const bonusCoins = await calcCoinBonus(amountKS, user.membershipTier);

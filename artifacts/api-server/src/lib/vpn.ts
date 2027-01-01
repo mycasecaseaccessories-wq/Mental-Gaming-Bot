@@ -75,14 +75,18 @@ export function discountPctForMonths(months: number, cfg: Partial<VpnConfigDoc> 
 
 export function priceForMonths(priceKsPerMonth: number, months: number, cfg: Partial<VpnConfigDoc> = {}): number {
   const m = Math.max(1, Math.floor(months) || 1);
-  return Math.round((priceKsPerMonth * m * (100 - discountPctForMonths(m, cfg))) / 100);
+  const price = Math.max(0, Number(priceKsPerMonth) || 0);
+  const discount = Math.min(90, Math.max(0, discountPctForMonths(m, cfg) || 0));
+  return Math.max(0, Math.round((price * m * (100 - discount)) / 100));
 }
 
 function secretKey(): Buffer {
-  const secret =
-    process.env["OUTLINE_ENCRYPTION_KEY"] ||
-    process.env["SESSION_SECRET"] ||
-    "mgs-default-outline-key-change-me";
+  const secret = process.env["OUTLINE_ENCRYPTION_KEY"] || process.env["SESSION_SECRET"];
+  if (!secret) {
+    // Fail closed: a hardcoded fallback key is public in this repo, so
+    // "encrypted" server URLs would be trivially decryptable.
+    throw new Error("OUTLINE_ENCRYPTION_KEY or SESSION_SECRET must be configured");
+  }
   return crypto.createHash("sha256").update(secret).digest();
 }
 
@@ -111,6 +115,11 @@ export function outlineRequest<T = unknown>(
   const base = decryptSecret(server.apiUrl).replace(/\/$/, "");
   const url = new URL(base + path);
   const want = normFingerprint(server.certSha256);
+  if (!want) {
+    // Fail closed: without a pinned fingerprint any MITM cert is accepted
+    // while the request URL contains the Outline management secret.
+    return Promise.reject(new Error("Outline server certSha256 is not configured"));
+  }
   const payload = body === undefined ? null : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = https.request(
@@ -121,7 +130,7 @@ export function outlineRequest<T = unknown>(
         method,
         rejectUnauthorized: false, // self-signed; pinned below
         checkServerIdentity: (_host, cert) => {
-          if (want && normFingerprint(cert.fingerprint256 || "") !== want) {
+          if (normFingerprint(cert.fingerprint256 || "") !== want) {
             return new Error("Outline cert fingerprint mismatch");
           }
           return undefined;
@@ -203,9 +212,11 @@ export async function issueKey(opts: {
   try {
     await outlineRequest(opts.server, "PUT", `/access-keys/${keyId}/name`, { name: label }).catch(() => {});
     if (opts.dataLimitGb) {
+      // Not swallowed: a key saved as limited but unlimited on the server
+      // is a silent giveaway. Failure deletes the key via the catch below.
       await outlineRequest(opts.server, "PUT", `/access-keys/${keyId}/data-limit`, {
         limit: { bytes: Math.round(opts.dataLimitGb * GB) },
-      }).catch(() => {});
+      });
     }
     const base = (created.accessUrl || "").split("#")[0];
     const doc: KeyDoc & Record<string, unknown> = {

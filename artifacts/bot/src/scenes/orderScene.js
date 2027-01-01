@@ -767,10 +767,12 @@ orderScene.action('order_skip_promo', async (ctx) => {
 
 // ── Action: Final confirm → execute order ─────────────────────────────────────
 orderScene.action('order_final_confirm', async (ctx) => {
+  const sess = ctx.session.orderSession;
+  if (sess?._confirming) return ctx.answerCbQuery('Processing...').catch(() => {});
+  if (sess) sess._confirming = true; // claim before any await: no double order
   await ctx.answerCbQuery('Processing...');
   await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
 
-  const sess = ctx.session.orderSession;
   if (!sess) {
     await ctx.reply('❌ Session expired. Please try again from /shop.');
     return ctx.scene.leave();

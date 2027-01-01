@@ -32,9 +32,9 @@ async function resolveUser(identifier) {
   if (!identifier) return null;
 
   const clean = String(identifier).trim().replace(/^@/, '');
-  const asNumber = parseInt(clean, 10);
-
-  if (!isNaN(asNumber)) {
+  // Exact match only: '@123abc' must not resolve to Telegram ID 123.
+  if (/^\d+$/.test(clean)) {
+    const asNumber = parseInt(clean, 10);
     const user = await User.findOne({ telegramId: asNumber });
     if (user) return user;
   }
@@ -235,6 +235,7 @@ async function searchUsers(query) {
 
 // ── Adjust wallet balance (admin credit/debit) ─────────────────────────────────
 async function adjustBalance(targetIdentifier, adminId, amountKS, note = '') {
+  if (!Number.isInteger(amountKS) || amountKS === 0 || Math.abs(amountKS) > 10000000) throw new Error('Amount must be a non-zero integer within ±10,000,000');
   const user = await resolveUser(targetIdentifier);
   if (!user) throw new Error('User not found');
   assertNotOwnerTarget(user, adminId);

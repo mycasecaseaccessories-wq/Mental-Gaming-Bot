@@ -6,6 +6,7 @@ import { telegramAuth } from "../middlewares/telegramAuth";
 import { adminProductServiceAuth } from "../middlewares/adminProductServiceAuth";
 import adminPortalAssetsRouter from "./adminPortalAssets";
 import { logger } from "../lib/logger";
+import { fetchTelegramFile } from "../lib/telegramApi";
 
 const router = Router();
 export const adminProductPortalRouter = Router();
@@ -149,6 +150,23 @@ function requireManager(req: Request, res: Response, next: NextFunction) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/** Parse a positive page number; invalid input falls back to 1 (never NaN). */
+function pageOf(req: Request): number {
+  const n = parseInt(String(req.query["page"] ?? "1"), 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+/** Validate an :id route param as an ObjectId, responding 400 when invalid. */
+function objectIdParam(req: Request, res: Response): ObjectId | null {
+  const id = String(req.params["id"] ?? "");
+  if (!ObjectId.isValid(id)) {
+    res.status(400).json({ error: "Invalid id" });
+    return null;
+  }
+  return new ObjectId(id);
+}
+
+
 const COIN_BONUS_RATE: Record<string, number> = {
   Silver: 0.01,
   Gold: 0.015,
@@ -232,7 +250,7 @@ router.get("/admin/summary", telegramAuth, adminAuth, requireManager, async (_re
 router.get("/admin/orders", telegramAuth, adminAuth, async (req, res) => {
   try {
     const status = (req.query["status"] as string) || "Pending";
-    const page = Math.max(1, parseInt(String(req.query["page"] ?? "1")));
+    const page = pageOf(req);
     const limit = 20;
     const skip = (page - 1) * limit;
 
@@ -285,6 +303,7 @@ router.get("/admin/orders", telegramAuth, adminAuth, async (req, res) => {
 router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
   try {
     const id = String(req.params["id"]);
+    if (!ObjectId.isValid(id)) { res.status(400).json({ error: "Invalid id" }); return; }
     const { status, note } = req.body as { status: string; note?: string };
     const allowed = ["Processing", "Success", "Cancelled", "Refunded"];
     if (!allowed.includes(status)) {
@@ -468,7 +487,7 @@ const PRODUCT_TYPES: ProductAdminDoc["productType"][] = ["DirectTopup", "Digital
 
 async function createAdminProduct(req: Request, res: Response): Promise<void> {
   try {
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
     const name = String(body["name"] ?? "").trim();
     let category = String(body["category"] ?? "").trim();
     let catalogId: ObjectId | null = null;
@@ -535,7 +554,7 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
     const products = await getCollection<ProductAdminDoc>("products");
     const result = await products.insertOne(doc as ProductAdminDoc);
     await writeAudit(req.tgUser?.id ?? 0, "CREATE_PRODUCT", result.insertedId.toString(),
-      { name: doc.name, finalPrice: doc.finalPrice, via: req.tgUser ? "telegram-admin" : "portal" }, "Product");
+      { name: doc.name, finalPrice: doc.finalPrice, via: req.tgUser ? "telegram-admin" : "portal", portalEmail: res.locals.productServiceAdminEmail ?? null }, "Product");
     res.status(201).json({ ok: true, id: result.insertedId.toString() });
   } catch (err) {
     logger.error({ err }, "admin product create error");
@@ -547,7 +566,7 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
   try {
     const id = String(req.params["id"]);
     if (!ObjectId.isValid(id)) { res.status(400).json({ error: "Invalid product id" }); return; }
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
     const update: Record<string, unknown> = {};
     for (const key of ["name", "category", "region", "productType", "imageUrl", "description", "status"]) {
       if (body[key] === undefined) continue;
@@ -620,7 +639,7 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     const result = await products.updateOne({ _id: new ObjectId(id) }, { $set: update });
     if (!result.matchedCount) { res.status(404).json({ error: "Product not found" }); return; }
     await writeAudit(req.tgUser?.id ?? 0, "UPDATE_PRODUCT", id,
-      { fields: Object.keys(update), finalPrice: update.finalPrice ?? null, via: req.tgUser ? "telegram-admin" : "portal" }, "Product");
+      { fields: Object.keys(update), finalPrice: update.finalPrice ?? null, via: req.tgUser ? "telegram-admin" : "portal", portalEmail: res.locals.productServiceAdminEmail ?? null }, "Product");
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "admin product update error");
@@ -642,7 +661,7 @@ adminProductPortalRouter.use(adminPortalAssetsRouter);
 // GET /store/admin/topups
 router.get("/admin/topups", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
-    const page = Math.max(1, parseInt(String(req.query["page"] ?? "1")));
+    const page = pageOf(req);
     const limit = 20;
     const skip = (page - 1) * limit;
 
@@ -670,7 +689,7 @@ router.get("/admin/topups", telegramAuth, adminAuth, requireManager, async (req,
         amount: t.amount,
         amountDisplay: `${Math.round(t.amount).toLocaleString()} Ks`,
         paymentMethod: t.paymentMethod,
-        screenshotUrl: t.screenshotUrl,
+        hasScreenshot: Boolean(t.screenshotUrl),
         timestamp: t.timestamp,
         user: u
           ? {
@@ -693,10 +712,34 @@ router.get("/admin/topups", telegramAuth, adminAuth, requireManager, async (req,
   }
 });
 
+
+// GET /store/admin/topups/:id/screenshot — server-side proxy so the bot
+// token is never shipped to the browser (previously VITE_BOT_TOKEN).
+router.get("/admin/topups/:id/screenshot", telegramAuth, adminAuth, requireManager, async (req, res) => {
+  try {
+    const oid = objectIdParam(req, res);
+    if (!oid) return;
+    const txs = await getCollection<TxDoc>("transactions");
+    const tx = await txs.findOne({ _id: oid, type: "Topup" });
+    if (!tx?.screenshotUrl) {
+      res.status(404).json({ error: "Screenshot not found" });
+      return;
+    }
+    const file = await fetchTelegramFile(tx.screenshotUrl);
+    res.setHeader("Content-Type", file.contentType);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(file.data);
+  } catch (err) {
+    logger.error({ err }, "admin topup screenshot error");
+    res.status(502).json({ error: "Could not load screenshot" });
+  }
+});
+
 // PATCH /store/admin/topups/:id/approve
 router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
+    if (!ObjectId.isValid(id)) { res.status(400).json({ error: "Invalid id" }); return; }
     const adminTid = req.tgUser!.id;
 
     const txs = await getCollection<TxDoc>("transactions");
@@ -797,6 +840,7 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
 router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
+    if (!ObjectId.isValid(id)) { res.status(400).json({ error: "Invalid id" }); return; }
     const { reason } = req.body as { reason?: string };
     const adminTid = req.tgUser!.id;
 
@@ -893,7 +937,7 @@ function publicUser(u: UserDoc) {
 router.get("/admin/users", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const q = String(req.query["q"] ?? "").trim();
-    const page = Math.max(1, parseInt(String(req.query["page"] ?? "1")));
+    const page = pageOf(req);
     const limit = 20;
     const skip = (page - 1) * limit;
 
@@ -1064,8 +1108,8 @@ router.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async 
 
     if (action === "adjustBalance") {
       const amount = Number(body.amount);
-      if (!Number.isFinite(amount) || amount === 0) {
-        res.status(400).json({ error: "amount must be a non-zero number" });
+      if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10_000_000) {
+        res.status(400).json({ error: "amount must be a non-zero integer within ±10,000,000" });
         return;
       }
       const note = typeof body.note === "string" && body.note.trim() ? body.note.trim() : "Admin adjustment";

@@ -32,6 +32,8 @@ const WARNING_RESTRICTIONS = {
 
 // ── Issue a warning with automatic penalty ────────────────────────────────────
 async function issueWarning(targetId, adminId, reason, telegram = null) {
+  if (Number(targetId) === Number(adminId)) throw new Error('You cannot penalize yourself');
+  if (Number(targetId) === Number(config.bot.adminId)) throw new Error('The bot owner cannot be penalized');
   const user = await User.findByTelegramId(Number(targetId));
   if (!user) throw new Error('User not found');
   if (user.isBlocked) throw new Error('User is already permanently banned');

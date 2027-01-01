@@ -258,16 +258,18 @@ async function awardMonthlyPrizes(telegram) {
     const row = top[i];
     const prize = prizes[i];
     try {
+      const ym = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`;
       await creditCoin(row.user._id, prize, {
         type: 'Bonus',
         note: `Monthly leaderboard prize — rank ${i + 1}`,
+        txId: `leaderboard:${ym}:${row.user.telegramId}`,
       });
+      awarded++; // count on credit success, not on Telegram send success
       await telegram.sendMessage(
         row.user.telegramId,
         `${medals[i] || '🏅'} *Leaderboard ဆုရပါပြီ!*\n\nပြီးခဲ့တဲ့လရဲ့ အဝယ်အများဆုံး *No.${i + 1}* ဖြစ်လို့ *${prize.toLocaleString()} MC* ဆုချီးမြှင့်လိုက်ပါတယ် 🎉`,
         { parse_mode: 'Markdown' }
       );
-      awarded++;
     } catch (e) {
       console.error('[PromoPerks] prize error:', e.message);
     }

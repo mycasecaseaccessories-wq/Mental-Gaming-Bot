@@ -15,7 +15,7 @@ interface Topup {
   amount: number;
   amountDisplay: string;
   paymentMethod?: string;
-  screenshotUrl?: string;
+  hasScreenshot?: boolean;
   timestamp: string;
   user: TopupUser | null;
 }
@@ -61,12 +61,11 @@ export default function AdminTopups() {
     },
   });
 
-  function openScreenshot(url?: string) {
-    if (!url) return;
-    window.open(
-      `https://api.telegram.org/file/bot${import.meta.env.VITE_BOT_TOKEN ?? ""}/${url}`,
-      "_blank",
-    );
+  function openScreenshot(id: string) {
+    // Server-side proxy; the bot token must never ship in the frontend bundle.
+    api.openBlob(`/admin/topups/${id}/screenshot`).catch(() => {
+      getTg()?.showAlert("Screenshot load မရပါ");
+    });
   }
 
   return (
@@ -106,10 +105,10 @@ export default function AdminTopups() {
 
               {/* Screenshot */}
               <button
-                onClick={() => openScreenshot(t.screenshotUrl)}
+                onClick={() => openScreenshot(t.id)}
                 className="w-full rounded-xl bg-white/5 border border-white/10 py-2.5 flex items-center justify-center gap-2 text-xs text-white/60 pressable"
               >
-                {t.screenshotUrl ? (
+                {t.hasScreenshot ? (
                   <>📸 View Screenshot</>
                 ) : (
                   <><ImageOff className="h-3.5 w-3.5" /> No screenshot</>

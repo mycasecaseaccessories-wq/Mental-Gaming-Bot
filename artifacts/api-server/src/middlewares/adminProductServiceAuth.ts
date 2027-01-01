@@ -106,6 +106,16 @@ export function adminProductServiceAuth(req: Request, res: Response, next: NextF
     return;
   }
 
+  // Optional allowlist: when MG_PRODUCT_ADMIN_EMAILS is configured, the
+  // signed email must be on it (shared-secret holders cannot impersonate
+  // arbitrary admins). Set it in production.
+  const allowlist = (process.env["MG_PRODUCT_ADMIN_EMAILS"] || "")
+    .split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (allowlist.length && !allowlist.includes(email.trim().toLowerCase())) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
   const bodyText = req.method.toUpperCase() === "GET" ? "" : JSON.stringify(req.body ?? {});
   const parts = {
     method: req.method,

@@ -15,6 +15,8 @@ function adminOnly() {
   return AdminService.requireRole('MANAGER');
 }
 
+function ownerOnly() { return AdminService.requireRole('OWNER'); }
+
 function superAdminOnly(allowedIds = []) {
   return async (ctx, next) => {
     const userId = ctx.from?.id;
@@ -43,4 +45,4 @@ async function hasManagerRole(telegramId) {
   return AdminService.hasRole(telegramId, 'MANAGER');
 }
 
-module.exports = { adminOnly, superAdminOnly, requireRole, requirePermission, isAnyAdmin, hasManagerRole };
+module.exports = { adminOnly, ownerOnly, superAdminOnly, requireRole, requirePermission, isAnyAdmin, hasManagerRole };

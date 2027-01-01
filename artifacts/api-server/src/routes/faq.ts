@@ -42,7 +42,8 @@ function pub(f: FaqDoc) {
 router.get("/faqs", async (req: Request, res: Response) => {
   const col = await getCollection<FaqDoc>("faqs");
   const category = typeof req.query["category"] === "string" ? req.query["category"].trim() : "";
-  const q = typeof req.query["q"] === "string" ? req.query["q"].trim() : "";
+  const q = typeof req.query["q"] === "string" ? req.query["q"].trim().slice(0, 80) : "";
+  const qRegex = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   // Search mode (mirrors bot FAQService.search: text index first, regex fallback).
   if (q && q.length >= 2) {
@@ -60,8 +61,8 @@ router.get("/faqs", async (req: Request, res: Response) => {
         .find({
           isActive: true,
           $or: [
-            { question: { $regex: q, $options: "i" } },
-            { answer: { $regex: q, $options: "i" } },
+            { question: { $regex: qRegex, $options: "i" } },
+            { answer: { $regex: qRegex, $options: "i" } },
             { tags: { $in: [q.toLowerCase()] } },
           ],
         })
