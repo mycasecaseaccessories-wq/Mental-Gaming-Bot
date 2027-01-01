@@ -9,7 +9,7 @@
  */
 
 const { Markup }      = require('telegraf');
-const { requireRole, adminOnly } = require('../middlewares/adminCheck');
+const { requireRole, adminOnly, ownerOnly } = require('../middlewares/adminCheck');
 const CacheService    = require('../services/CacheService');
 const BackupService   = require('../services/BackupService');
 const SystemStatus    = require('../models/SystemStatus');
@@ -330,7 +330,7 @@ module.exports = function registerSysInfo(bot) {
     await ctx.reply(`🗃 Cache flushed — *${stats.keys}* keys cleared.\n_Next request to shop/rates will fetch from DB._`, { parse_mode: 'Markdown' });
   });
 
-  bot.action('sysinfo_backup', adminOnly(), async (ctx) => {
+  bot.action('sysinfo_backup', ownerOnly(), async (ctx) => {
     await ctx.answerCbQuery('Starting backup…');
     const wait = await ctx.reply('🗄 _Running database backup… this may take 10-30 seconds._', { parse_mode: 'Markdown' });
     try {
@@ -359,7 +359,7 @@ module.exports = function registerSysInfo(bot) {
     }
   });
 
-  bot.action('sysinfo_cron', adminOnly(), async (ctx) => {
+  bot.action('sysinfo_cron', ownerOnly(), async (ctx) => {
     await ctx.answerCbQuery('Running maintenance jobs…');
     const wait = await ctx.reply('🔧 _Running cron maintenance jobs…_', { parse_mode: 'Markdown' });
     try {
@@ -386,7 +386,7 @@ module.exports = function registerSysInfo(bot) {
 
   // ── /runbackup (direct command) ─────────────────────────────────────────────
 
-  bot.command('runbackup', adminOnly(), async (ctx) => {
+  bot.command('runbackup', ownerOnly(), async (ctx) => {
     const wait = await ctx.reply('🗄 _Starting database backup…_', { parse_mode: 'Markdown' });
     try {
       const { runBackup } = require('../services/BackupService');
@@ -405,7 +405,7 @@ module.exports = function registerSysInfo(bot) {
 
   // ── /runcron (direct command) ────────────────────────────────────────────────
 
-  bot.command('runcron', adminOnly(), async (ctx) => {
+  bot.command('runcron', ownerOnly(), async (ctx) => {
     const wait = await ctx.reply('🔧 _Running all maintenance jobs…_', { parse_mode: 'Markdown' });
     try {
       const CronService = require('../services/CronService');
@@ -460,7 +460,7 @@ module.exports = function registerSysInfo(bot) {
 
   // ── /setbackupchan ────────────────────────────────────────────────────────────
 
-  bot.command('setbackupchan', adminOnly(), async (ctx) => {
+  bot.command('setbackupchan', ownerOnly(), async (ctx) => {
     const args = ctx.message.text.split(/\s+/).slice(1);
     if (!args.length) {
       const status = await SystemStatus.get();

@@ -3,7 +3,7 @@
  */
 
 const { Markup } = require('telegraf');
-const { adminOnly, hasManagerRole } = require('../middlewares/adminCheck');
+const { adminOnly, ownerOnly, hasManagerRole } = require('../middlewares/adminCheck');
 const { approveTopup, rejectTopup, getHistory, calcCoinBonus } = require('../services/WalletService');
 const { processTopupCommission } = require('../services/ReferralService');
 const { checkAndUpgradeTier } = require('../services/MembershipService');
@@ -275,7 +275,7 @@ module.exports = function registerTopup(bot) {
   });
 
   // ── Admin: /addpayment ─────────────────────────────────────────────────────
-  bot.command('addpayment', adminOnly(), async (ctx) => {
+  bot.command('addpayment', ownerOnly(), async (ctx) => {
     ctx.session.adminAddPayment = { step: 'name' };
     await ctx.reply(
       `➕ *Add Payment Method*\n\nStep 1/4: Enter the *payment method name*:\n_(e.g. KBZ Pay, Wave Money, AYA Pay)_`,
@@ -359,7 +359,7 @@ module.exports = function registerTopup(bot) {
     );
   });
 
-  bot.action('addpayment_start', adminOnly(), async (ctx) => {
+  bot.action('addpayment_start', ownerOnly(), async (ctx) => {
     await ctx.answerCbQuery();
     ctx.session.adminAddPayment = { step: 'name' };
     await ctx.reply(
@@ -422,7 +422,7 @@ module.exports = function registerTopup(bot) {
     }
   });
 
-  bot.action(/^pg_toggle:(.+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^pg_toggle:(.+)$/, ownerOnly(), async (ctx) => {
     const id = ctx.match[1];
     const method = await PaymentMethod.findById(id);
     if (!method) return ctx.answerCbQuery('Not found', { show_alert: true });
@@ -445,7 +445,7 @@ module.exports = function registerTopup(bot) {
     }
   });
 
-  bot.action(/^pg_del:(.+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^pg_del:(.+)$/, ownerOnly(), async (ctx) => {
     const id = ctx.match[1];
     const method = await PaymentMethod.findById(id);
     if (!method) return ctx.answerCbQuery('Not found', { show_alert: true });
@@ -462,7 +462,7 @@ module.exports = function registerTopup(bot) {
     );
   });
 
-  bot.action(/^pg_delyes:(.+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^pg_delyes:(.+)$/, ownerOnly(), async (ctx) => {
     const id = ctx.match[1];
     const method = await PaymentMethod.findById(id);
     if (!method) return ctx.answerCbQuery('Not found', { show_alert: true });

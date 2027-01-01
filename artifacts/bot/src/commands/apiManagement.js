@@ -698,11 +698,10 @@ module.exports = function registerApiManagement(bot) {
   bot.action(/^ann_sched_run:([a-f0-9]{24})$/i, requireRole('MANAGER'), async (ctx) => {
     const schedule = await AnnouncementSchedule.findById(ctx.match[1]);
     if (!schedule) return ctx.answerCbQuery('Schedule မတွေ့ပါ', { show_alert: true });
-    schedule.isActive = true; schedule.nextRunAt = new Date(); await schedule.save();
     await ctx.answerCbQuery('Run Now စတင်ပါပြီ');
     // Do not hold the Telegram callback update while broadcasting to all users;
     // large user lists can exceed Telegraf's 90-second update timeout.
-    AnnouncementAutomationService.runDueSchedules(ctx.telegram)
+    AnnouncementAutomationService.runScheduleById(schedule._id, ctx.telegram)
       .then((result) => ctx.reply(`✅ Run Now ပြီးပါပြီ။ Completed: ${result.completed}, Failed: ${result.failed}`))
       .catch((err) => ctx.reply(`❌ Run Now မအောင်မြင်ပါ။ ${String(err.message || err).slice(0, 180)}`).catch(() => {}));
     return showScheduleMenu(ctx);
@@ -951,9 +950,7 @@ module.exports = function registerApiManagement(bot) {
         await schedule.save();
         return ctx.reply('▶️ Schedule ပြန်ဖွင့်ပြီးပါပြီ။');
       }
-      schedule.nextRunAt = new Date();
-      await schedule.save();
-      const result = await AnnouncementAutomationService.runDueSchedules(ctx.telegram);
+      const result = await AnnouncementAutomationService.runScheduleById(schedule._id, ctx.telegram);
       return ctx.reply(`✅ Run Now ပြီးပါပြီ။ Completed: ${result.completed}, Failed: ${result.failed}`);
     }
     if (action === 'add') {
