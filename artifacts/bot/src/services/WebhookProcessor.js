@@ -37,7 +37,15 @@ const PROCESSORS = {
 // ── Main poll loop ────────────────────────────────────────────────────────────
 
 async function processPendingEvents(telegram) {
-  const events = await WebhookEvent.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(20);
+  // Reclaim events stuck in 'processing' after a crash (>10 min).
+  await Promise.resolve().then(() => WebhookEvent.updateMany(
+    { status: 'processing', processingStartedAt: { $lt: new Date(Date.now() - 10 * 60_000) } },
+    { $set: { status: 'pending', processingStartedAt: null } },
+  )).catch((e) => console.error('[WebhookProcessor] reclaim:', e.message));
+  const events = await WebhookEvent.find({
+    status: 'pending',
+    $or: [{ nextAttemptAt: null }, { nextAttemptAt: { $lte: new Date() } }],
+  }).sort({ createdAt: 1 }).limit(20);
 
   if (!events.length) return;
 
@@ -50,7 +58,7 @@ async function processEvent(event, telegram) {
   // Atomically claim the event so multiple bot instances cannot process it twice.
   const claimed = await WebhookEvent.findOneAndUpdate(
     { _id: event._id, status: 'pending' },
-    { status: 'processing' },
+    { status: 'processing', processingStartedAt: new Date() },
     { new: true },
   );
   if (!claimed) return { skipped: true };
@@ -88,6 +96,8 @@ async function processEvent(event, telegram) {
         status: finalStatus,
         error: err.message,
         retryCount,
+        processingStartedAt: null,
+        nextAttemptAt: finalStatus === 'pending' ? new Date(Date.now() + retryCount * 5 * 60_000) : null,
         processedAt: finalStatus === 'failed' ? new Date() : null,
       },
     );
@@ -121,6 +131,14 @@ async function processPaymentCompleted(event, telegram) {
     });
     if (approved) return { orderId: null, alreadyProcessed: true };
     throw new Error(`No pending transaction found for ref: ${externalRef}`);
+  }
+
+  // Amount/currency must match the pending top-up before auto-approval.
+  if (amount != null && Number(amount) !== Number(transaction.amount)) {
+    throw new Error(`Webhook amount ${amount} does not match top-up amount ${transaction.amount}`);
+  }
+  if (currency && !/^(KS|MMK)$/i.test(String(currency))) {
+    throw new Error(`Webhook currency ${currency} does not match top-up currency KS`);
   }
 
   // Approve the top-up (add KS to wallet)

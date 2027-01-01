@@ -141,6 +141,9 @@ async function applyPromo(code, telegramId) {
   const query = {
     code: normCode,
     isActive: true,
+    // Re-validate at consumption time (session may be up to 24h old):
+    $or: [{ restrictedToUserId: null }, { restrictedToUserId: user._id }],
+    ...(base.expiryDate ? { expiryDate: { $gt: new Date() } } : {}),
     ...(base.maxUses ? { currentUses: { $lt: base.maxUses } } : {}),
     $expr: {
       $lt: [

@@ -18,7 +18,7 @@
 const Referral          = require('../models/Referral');
 const User              = require('../models/User');
 const SystemStatus      = require('../models/SystemStatus');
-const { creditKS, creditCoin, debitCoin } = require('./WalletService');
+const { creditKS, debitKS, creditCoin, debitCoin } = require('./WalletService');
 const { auditLog }      = require('./logger');
 const { checkReferralFraud, checkTopupFraud } = require('./FraudDetector');
 
@@ -838,22 +838,13 @@ async function adminAdjustCommission(adminTid, userTid, amount, note = '') {
   const user = await User.findByTelegramId(userTid);
   if (!user) throw new Error('User not found');
 
+  if (!Number.isInteger(amount) || amount === 0) throw new Error('Amount must be a non-zero integer');
   if (amount > 0) {
     await creditKS(user._id, amount, { type: 'AdminCredit', note: note || 'Manual referral adjustment' });
   } else {
-    // Debit requires importing debitKS — use AdminDebit type credit with negative amount
-    const Transaction = require('../models/Transaction');
-    const tx = await Transaction.create({
-      userId:        user._id,
-      type:          'AdminDebit',
-      wallet:        'KS',
-      amount:        amount,  // negative
-      balanceBefore: user.balanceKS,
-      balanceAfter:  Math.max(0, user.balanceKS + amount),
-      note:          note || 'Manual referral debit',
-    });
-    user.balanceKS = Math.max(0, user.balanceKS + amount);
-    await user.save();
+    // Atomic conditional debit: ledger and balance can never diverge, and
+    // an over-debit is rejected instead of silently clamped.
+    await debitKS(user._id, -amount, { type: 'AdminDebit', note: note || 'Manual referral debit' });
   }
 
   await auditLog(adminTid, 'REFERRAL_MANUAL_ADJUST', userTid.toString(), 'System', { amount, note });

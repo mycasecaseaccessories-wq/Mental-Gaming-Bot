@@ -36,8 +36,9 @@ function discountPctForMonths(months, cfg = {}) {
 
 function priceForMonths(priceKsPerMonth, months, cfg = {}) {
   const m = Math.max(1, Math.floor(months) || 1);
-  const pct = discountPctForMonths(m, cfg);
-  return Math.round((priceKsPerMonth * m * (100 - pct)) / 100);
+  const pct = Math.min(90, Math.max(0, discountPctForMonths(m, cfg) || 0));
+  const price = Math.max(0, Number(priceKsPerMonth) || 0);
+  return Math.max(0, Math.round((price * m * (100 - pct)) / 100));
 }
 
 function trialEligibility(user, cfg) {
@@ -159,6 +160,7 @@ async function purchase(user, { serverId, planId, months }) {
   const server = await pickServer(serverId);
   if (!server) return { ok: false, reason: 'no_server' };
   const total = priceForMonths(plan.priceKs, months, cfg);
+  if (total <= 0) return { ok: false, reason: 'invalid_price', total };
   if ((user.balanceKS || 0) < total) {
     return { ok: false, reason: 'insufficient', total, balance: user.balanceKS || 0, shortfall: total - (user.balanceKS || 0) };
   }
@@ -184,8 +186,9 @@ async function purchase(user, { serverId, planId, months }) {
 async function renew(user, keyId, months) {
   const cfg = await OutlineFreeConfig.get();
   const key = await OutlineKey.findOne({ _id: keyId, telegramId: user.telegramId }).populate('serverId').populate('planId');
-  if (!key || !key.planId) return { ok: false, reason: 'not_renewable' };
+  if (!key || !key.planId || key.status !== 'active' || key.isDisabled) return { ok: false, reason: 'not_renewable' };
   const total = priceForMonths(key.planId.priceKs, months, cfg);
+  if (total <= 0) return { ok: false, reason: 'invalid_price', total };
   if ((user.balanceKS || 0) < total) {
     return { ok: false, reason: 'insufficient', total, balance: user.balanceKS || 0, shortfall: total - (user.balanceKS || 0) };
   }
@@ -219,6 +222,9 @@ async function renew(user, keyId, months) {
 async function changeRegion(user, keyId, targetServerId) {
   const key = await OutlineKey.findOne({ _id: keyId, telegramId: user.telegramId }).populate('serverId').populate('planId');
   if (!key) return { ok: false, reason: 'key_not_found' };
+  if (key.status !== 'active' || key.isDisabled || (key.expiresAt && new Date(key.expiresAt) <= new Date())) {
+    return { ok: false, reason: 'key_not_active' };
+  }
   const target = await OutlineServer.findOne({ _id: targetServerId, isActive: true });
   if (!target) return { ok: false, reason: 'server_not_found' };
   if (String(target._id) === String(key.serverId._id)) return { ok: false, reason: 'same_region' };
