@@ -40,14 +40,25 @@ function telegramPhotoInput(imageUrl) {
   return { source: value };
 }
 
-function productButtonLabel(product) {
+// Categories with at most this many products use 1-column product buttons
+// (full name + price readable); larger categories use 2 columns to limit scroll.
+const SINGLE_COLUMN_MAX_PRODUCTS = 6;
+
+function productButtonLabel(product, columns = 2) {
   // Name + price so customers see the price without opening every product.
-  // Keep the whole label short enough for Telegram inline buttons.
+  // Keep the whole label short enough for Telegram inline buttons; a
+  // 1-column button is roughly twice as wide, so allow a longer name.
   const priceLabel = product.finalPrice
     ? ` · ${Number(product.finalPrice).toLocaleString()} Ks`
     : '';
-  const nameBudget = Math.max(8, 34 - priceLabel.length);
+  const totalBudget = columns === 1 ? 56 : 34;
+  const nameBudget = Math.max(8, totalBudget - priceLabel.length);
   return `${productLogo(product)} ${truncate(product.name, nameBudget)}${priceLabel}`;
+}
+
+// In-stock first, out-of-stock last; stable within each group.
+function sortInStockFirst(products) {
+  return [...products].sort((a, b) => Number(isInStock(b)) - Number(isInStock(a)));
 }
 
 // Telegram Bot API supports native button styles: primary (blue),
@@ -204,13 +215,14 @@ Nav.registerDynamic({
     }
 
     const subRows = Nav.buildRows(subCatalogs.map((k) => Nav.folderButton(`${k.emoji || '📁'} ${k.name}`, `cat:${k._id}`)), 2);
-    const productButtons = products.map((p) =>
+    const columns = products.length <= SINGLE_COLUMN_MAX_PRODUCTS ? 1 : 2;
+    const productButtons = sortInStockFirst(products).map((p) =>
       withStyle(
-        Markup.button.callback(productButtonLabel(p), `product:${p._id}`),
+        Markup.button.callback(productButtonLabel(p, columns), `product:${p._id}`),
         isInStock(p) ? 'success' : 'danger'
       )
     );
-    const prodRows = Nav.buildRows(productButtons, 2);
+    const prodRows = Nav.buildRows(productButtons, columns);
 
     const lines = [];
     if (cat.description) lines.push(cat.description, '');
