@@ -93,7 +93,7 @@ Nav.register({
   title: '📦 My Orders',
   build: async (ctx, theme) => {
     const data = await buildOrdersPage(ctx.from.id, 1, 'all');
-    if (!data) return { text: '❌ Could not load orders.', keyboard: Markup.inlineKeyboard([Nav.backButton()]) };
+    if (!data) return { text: '❌ အော်ဒါများ မဆွဲတင်နိုင်ပါ။ /start နှိပ်ပြီး ပြန်စမ်းပါ။', keyboard: Markup.inlineKeyboard([Nav.homeButton()]) };
 
     if (!data.orders.length) {
       return {
@@ -156,16 +156,16 @@ module.exports = function registerOrders(bot) {
   });
 
   // ── Paginated orders list ─────────────────────────────────────────────────
-  bot.action(/^orders_list:(\d+):(\w+)$/, async (ctx) => {
-    await ctx.answerCbQuery();
-    const page   = parseInt(ctx.match[1], 10);
+  bot.action(/^orders_list:(\d+):(all|pending|completed|cancelled)$/, async (ctx) => {
+    const page   = Math.max(1, Math.min(parseInt(ctx.match[1], 10) || 1, 10000));
     const filter = ctx.match[2];
     const theme  = getTheme(ctx.user);
 
     const data = await buildOrdersPage(ctx.from.id, page, filter);
     if (!data || !data.orders.length) {
-      return ctx.answerCbQuery('No orders found for this filter.', { show_alert: true });
+      return ctx.answerCbQuery('ဒီ filter မှာ အော်ဒါ မရှိပါ။', { show_alert: true });
     }
+    await ctx.answerCbQuery();
 
     const { orders, total, totalPages, cMap } = data;
     const orderRows = orders.map((o) => [
@@ -277,7 +277,8 @@ module.exports = function registerOrders(bot) {
       if (order.status === 'Success' && order.deliveredData) {
         buttons.push([Markup.button.callback('📋 Copy Code', `order_copy_code:${orderId}`)]);
       }
-      buttons.push(Nav.backButton('🔙 My Orders'));
+      // Explicit parent: nav:back would pop my_orders and land on main.
+      buttons.push(Nav.backHomeRow('nav:go:my_orders', '🔙 My Orders'));
 
       await ctx.reply(text, {
         parse_mode: 'Markdown',
@@ -344,7 +345,7 @@ module.exports = function registerOrders(bot) {
       await cancelAndRefund(orderId, ctx.from.id, 'Cancelled by customer');
       await ctx.editMessageText(
         `❌ *Order Cancelled*\n\nYour order \`${orderId.slice(-8).toUpperCase()}\` has been cancelled.\n_Your wallet refund has been processed._`,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([Nav.backHomeRow('nav:go:my_orders', '🔙 My Orders')]) }
       );
     } catch (err) {
       await ctx.reply(`❌ ${err.message}`);

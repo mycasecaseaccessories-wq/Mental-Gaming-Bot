@@ -7,17 +7,17 @@ function mainMenuKeyboard(ctxOrLang, webAppConfig = null, outlineBotUsername = n
   if (webAppConfig?.enabled && webAppConfig?.url) {
     rows.push([{ text: webAppConfig.text || '🛍️ Mental Gaming Store', web_app: { url: webAppConfig.url } }]);
   }
+  // Top Up is the highest-frequency money action, so it gets a direct
+  // main-menu entry instead of hiding inside Wallet. Check-In/Spin stay in
+  // the Rewards hub and Premium Accounts in the Store hub to avoid bloat.
   rows.push(
-    [L('menu.profile'),  L('menu.store')],
-    [L('menu.rewards'),  L('menu.wallet')],
-    [L('menu.orders'),   L('menu.referral')],
-    [L('menu.promo'),    L('menu.help')],
+    [L('menu.store'),    L('menu.topup')],
+    [L('menu.wallet'),   L('menu.orders')],
+    [L('menu.rewards'),  L('menu.referral')],
+    [L('menu.freebie'),  L('menu.promo')],
+    [L('menu.profile'),  L('menu.help')],
     ['💡 အကြံပြုစာ', '❤️ Feedback'],
   );
-  // Keep the giveaway center as a top-level shortcut, directly above Settings.
-  // It remains available even when no active giveaway is configured so the user
-  // receives the same empty-state experience as the existing /freebie entrypoint.
-  rows.push([L('menu.freebie')]);
   if (hasActiveRefCampaign) rows.push(['🎯 Ref Campaign']);
 
   // Outline VPN is an in-bot hub now — always visible.

@@ -50,7 +50,7 @@ module.exports = function registerTopup(bot) {
     await ctx.scene.enter('topup_scene');
   });
 
-  bot.hears('💰 Top Up', async (ctx) => {
+  bot.hears(['💵 Top Up', '💵 ငွေဖြည့်ရန်', '💰 Top Up'], async (ctx) => {
     await ctx.scene.enter('topup_scene');
   });
 
@@ -477,28 +477,6 @@ module.exports = function registerTopup(bot) {
     }
   });
 
-  // ── User: Transaction history via /history ─────────────────────────────────
-  bot.command('history', async (ctx) => {
-    const user = await User.findByTelegramId(ctx.from.id);
-    if (!user) return ctx.reply('❌ User not found.');
-
-    const txs = await getHistory(user._id, { limit: 10 });
-    if (!txs.length) return ctx.reply('📜 No transactions yet.');
-
-    const theme = getTheme(ctx.user);
-    const typeIcon = { Topup: '💳', Purchase: '🛍️', Refund: '↩️', Bonus: '🎁', Debit: '📤', AdminCredit: '⬆️', AdminDebit: '⬇️' };
-    const lines = txs.map((t) => {
-      const icon = typeIcon[t.type] || '•';
-      const sign = t.amount > 0 ? '+' : '';
-      const wallet = t.wallet === 'KS' ? 'KS' : 'MC';
-      const statusDot = { Completed: '🟢', Pending: '🟡', Rejected: '🔴' }[t.status] || '⚪';
-      const date = formatDate(t.timestamp);
-      return `${icon} ${sign}${t.amount.toLocaleString()} ${wallet}  ${statusDot}  _${date}_`;
-    });
-
-    await ctx.reply(
-      `📜 *Transaction History* (last ${txs.length})\n\n${lines.join('\n')}`,
-      { parse_mode: 'Markdown' }
-    );
-  });
+  // /history is registered once in wallet.js (paginated KS history);
+  // a second registration here was unreachable dead code.
 };

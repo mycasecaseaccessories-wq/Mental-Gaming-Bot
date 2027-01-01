@@ -23,6 +23,7 @@ const Order = require('../models/Order');
 const User = require('../models/User');
 const SystemStatus = require('../models/SystemStatus');
 const { config } = require('../../config/settings');
+const Nav = require('../services/NavigationService');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TELEGRAM_REQUEST_TIMEOUT = 15000;
@@ -232,7 +233,7 @@ async function buildUserEntry(ctx) {
     rows.push([styledButton(Markup.button.callback(label, `accga_free:${g._id}`), style)]);
   }
 
-  rows.push([Markup.button.callback('🔙 Back', 'nav:go:main')]);
+  rows.push(Nav.homeButton());
   return { text, keyboard: Markup.inlineKeyboard(rows) };
 }
 
@@ -299,6 +300,7 @@ async function buildUserView(ctx, ga) {
     Markup.button.callback('🎁 အခြားအခမဲ့', 'accga_free'),
     Markup.button.callback('🔙 Premium Accounts', 'acc_hub'),
   ]);
+  rows.push(Nav.homeButton());
 
   return { text, keyboard: Markup.inlineKeyboard(rows) };
 }
@@ -548,7 +550,7 @@ module.exports = function registerAccountGiveaway(bot) {
   bot.action('accga_free', async (ctx) => {
     await ctx.answerCbQuery();
     const view = await buildUserEntry(ctx);
-    if (!view) return editOrReply(ctx, '😢 _လက်ရှိ giveaway မရှိတော့ပါ။_');
+    if (!view) return editOrReply(ctx, '😢 _လက်ရှိ giveaway မရှိတော့ပါ။_', Markup.inlineKeyboard([Nav.homeButton()]));
     await editOrReply(ctx, view.text, view.keyboard);
   });
 
@@ -558,7 +560,7 @@ module.exports = function registerAccountGiveaway(bot) {
     const ga = await AccountGiveaway.findById(ctx.match[1]).populate('productId').populate('shopProductId');
     if (!ga || !gaMeta(ga)) {
       const view = await buildUserEntry(ctx);
-      if (!view) return editOrReply(ctx, '😢 _လက်ရှိ giveaway မရှိတော့ပါ။_');
+      if (!view) return editOrReply(ctx, '😢 _လက်ရှိ giveaway မရှိတော့ပါ။_', Markup.inlineKeyboard([Nav.homeButton()]));
       return editOrReply(ctx, view.text, view.keyboard);
     }
     const view = await buildUserView(ctx, ga);
@@ -567,7 +569,7 @@ module.exports = function registerAccountGiveaway(bot) {
 
   bot.command('freebie', async (ctx) => {
     const view = await buildUserEntry(ctx);
-    if (!view) return ctx.reply('😢 လက်ရှိ အခမဲ့ giveaway မရှိသေးပါ။');
+    if (!view) return ctx.reply('😢 လက်ရှိ အခမဲ့ giveaway မရှိသေးပါ။', Markup.inlineKeyboard([Nav.homeButton()]));
     await ctx.reply(view.text, { parse_mode: 'Markdown', ...view.keyboard });
   });
 
@@ -897,7 +899,7 @@ module.exports = function registerAccountGiveaway(bot) {
   bot.hears(['🎁 Giveaway', '🎁 Free Accounts', '🎁 အခမဲ့ရယူမယ်'], async (ctx, next) => {
     if (Number(ctx.from?.id) === Number(config.bot.adminId)) return next();
     const view = await buildUserEntry(ctx);
-    if (!view) return ctx.reply('😢 လက်ရှိ Giveaway မရှိသေးပါ။');
+    if (!view) return ctx.reply('😢 လက်ရှိ Giveaway မရှိသေးပါ။', Markup.inlineKeyboard([Nav.homeButton()]));
     await ctx.reply(view.text, { parse_mode: 'Markdown', ...view.keyboard });
   });
 

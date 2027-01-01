@@ -99,3 +99,68 @@ test('back with empty history goes home instead of crashing', async () => {
   await Nav.back(ctx);
   assert.equal(edited, 'home');
 });
+
+// ── Deeper Phase 1 pass ──────────────────────────────────────────────────────
+
+test('backHomeRow gives every submenu Back + Home', () => {
+  const row = Nav.backHomeRow('rw_hub', '🔙 Rewards');
+  assert.deepEqual(row.map((b) => b.callback_data), ['rw_hub', 'nav:home']);
+});
+
+test('main menu has direct Top Up and renamed labels, same row count', () => {
+  const { mainMenuKeyboard } = require('../src/utils/keyboard');
+  const en = mainMenuKeyboard('en').reply_markup.keyboard.flat();
+  for (const label of ['💵 Top Up', '💰 My Wallet', '👤 My Profile', '🎁 Giveaway', '🛍 Store', '🌐 Outline VPN']) {
+    assert.ok(en.includes(label), `missing ${label}`);
+  }
+  const mm = mainMenuKeyboard('mm').reply_markup.keyboard.flat();
+  assert.ok(mm.includes('💵 ငွေဖြည့်ရန်'));
+  assert.equal(mainMenuKeyboard('en').reply_markup.keyboard.length, 7);
+});
+
+test('session expiry clears stale wizard state, keeps fresh sessions', () => {
+  const { expireSession, IDLE_TTL_MS } = require('../src/middlewares/sessionExpiry');
+  const now = 10_000_000_000;
+  const stale = { __lastSeenAt: now - IDLE_TTL_MS - 1, awaitingPromoCode: true, nav: { history: ['shop'] } };
+  assert.equal(expireSession(stale, now), true); // had active flow → notice
+  assert.deepEqual(Object.keys(stale), ['__lastSeenAt']);
+  const staleNavOnly = { __lastSeenAt: now - IDLE_TTL_MS - 1, nav: { history: ['shop'] } };
+  assert.equal(expireSession(staleNavOnly, now), false); // cleared silently
+  assert.equal(staleNavOnly.nav, undefined);
+  const fresh = { __lastSeenAt: now - 1000, awaitingPromoCode: true };
+  assert.equal(expireSession(fresh, now), false);
+  assert.equal(fresh.awaitingPromoCode, true);
+  const brandNew = {};
+  assert.equal(expireSession(brandNew, now), false);
+  assert.equal(brandNew.__lastSeenAt, now);
+});
+
+test('submitComment is ownership-scoped (forwarded button cannot write)', async () => {
+  const Review = require('../src/models/Review');
+  const { submitComment } = require('../src/services/FeedbackService');
+  const origFindOne = Review.findOne;
+  let seenQuery = null;
+  Review.findOne = async (q) => { seenQuery = q; return null; };
+  try {
+    const res = await submitComment('64b64c2f4f1a2b3c4d5e6f70', 424242, 'hi there', null);
+    assert.equal(res, null);
+    assert.equal(seenQuery.telegramId, 424242);
+    assert.equal(seenQuery._id, '64b64c2f4f1a2b3c4d5e6f70');
+  } finally {
+    Review.findOne = origFindOne;
+  }
+});
+
+test('post-scene buttons and restriction gates are wired globally', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'commands', f), 'utf8');
+  assert.match(read('spin.js'), /bot\.action\('spin_again', checkRestrictions\('spin'\)/);
+  assert.match(read('spin.js'), /bot\.action\('spin_done'/);
+  assert.match(read('support.js'), /bot\.action\('sup_attach_screenshot'/);
+  assert.match(read('support.js'), /bot\.action\('sup_skip_screenshot'/);
+  assert.match(read('checkin.js'), /bot\.action\('ci_do', checkRestrictions\('checkin'\)/);
+  // /history registered once (wallet), not duplicated in topup
+  assert.doesNotMatch(read('topup.js'), /bot\.command\('history'/);
+  assert.match(read('wallet.js'), /bot\.command\('history'/);
+});

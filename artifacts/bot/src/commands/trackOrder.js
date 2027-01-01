@@ -19,6 +19,7 @@
  */
 
 const { Markup } = require('telegraf');
+const Nav = require('../services/NavigationService');
 const { getTheme } = require('../services/ThemeService');
 const { buildTimeline } = require('../services/OrderTrackingService');
 const { buildMessage, price, formatDate } = require('../utils/ui');
@@ -139,7 +140,7 @@ function trackKeyboard(orderId, isActive, isStale = false) {
   if (isActive) {
     rows.push([Markup.button.callback('🔄 Refresh Status', `track_refresh:${orderId}`)]);
   }
-  rows.push([Markup.button.callback('📦 All Orders', 'nav:go:my_orders')]);
+  rows.push(Nav.backHomeRow('nav:go:my_orders', '📦 All Orders'));
   return Markup.inlineKeyboard(rows);
 }
 

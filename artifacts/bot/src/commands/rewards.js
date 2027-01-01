@@ -14,6 +14,7 @@ const User = require('../models/User');
 const RewardItem = require('../models/RewardItem');
 const RewardService = require('../services/RewardService');
 const { price } = require('../utils/ui');
+const Nav = require('../services/NavigationService');
 
 function couponSummary(doc) {
   const v = doc.couponDiscountType === 'Flat' ? `${price(doc.couponValue)} off` : `${doc.couponValue}% off`;
@@ -46,13 +47,14 @@ async function showItems(ctx) {
   const items = await RewardService.listActiveRewardItems();
   const coins = ctx.user?.balanceCoin || 0;
   if (!items.length) {
-    return ctx.reply('🎁 No rewards are available right now. Check back soon!');
+    return ctx.reply('🎁 လက်ရှိ လဲလှယ်နိုင်တဲ့ ဆု မရှိသေးပါ။ နောက်မှ ပြန်ကြည့်ပေးပါ။',
+      Markup.inlineKeyboard([Nav.backHomeRow('rw_hub')]));
   }
   const rows = items.map((it) => {
     const affordable = coins >= it.coinPrice ? '' : '🔴 ';
     return [Markup.button.callback(`${affordable}${it.name} — ${it.coinPrice.toLocaleString()} MC`, `rw_view:${it._id}`)];
   });
-  rows.push([Markup.button.callback('🔙 Back', 'rw_hub')]);
+  rows.push(Nav.backHomeRow('rw_hub'));
   await ctx.reply(
     `🪙 *Coin Rewards Shop*\n🪙 Your Coins: *${coins.toLocaleString()} MC*\n\n_Tap a reward to redeem._`,
     { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) }
@@ -61,7 +63,8 @@ async function showItems(ctx) {
 
 async function showItemDetail(ctx, id) {
   const it = await RewardItem.findById(id).populate('productId');
-  if (!it || it.status !== 'active') return ctx.reply('❌ This reward is no longer available.');
+  if (!it || it.status !== 'active') return ctx.reply('❌ ဒီဆုကို လက်ရှိ မလဲနိုင်တော့ပါ။',
+    Markup.inlineKeyboard([Nav.backHomeRow('rw_items')]));
 
   const coins = ctx.user?.balanceCoin || 0;
   const rewardLine = it.rewardType === 'coupon'
@@ -74,7 +77,7 @@ async function showItemDetail(ctx, id) {
   if (canAfford && it.isRedeemable()) {
     rows.push([Markup.button.callback(`✅ Redeem for ${it.coinPrice.toLocaleString()} MC`, `rw_redeem:${it._id}`)]);
   }
-  rows.push([Markup.button.callback('🔙 Back', 'rw_items')]);
+  rows.push(Nav.backHomeRow('rw_items'));
 
   await ctx.reply(
     `🎁 *${it.name}*\n` +
@@ -97,7 +100,7 @@ async function deliverCoupon(ctx, promo) {
     (promo.minOrderAmount > 0 ? `\n📋 Min order: ${price(promo.minOrderAmount)}` : '') +
     (promo.expiryDate ? `\n📅 Expires: ${new Date(promo.expiryDate).toLocaleDateString('en-GB')}` : '') +
     `\n\n_Apply this code at checkout. It's tied to your account._`,
-    { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')]]) }
+    { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('🛒 Go to Shop', 'nav:go:shop')], Nav.backHomeRow('rw_hub')]) }
   );
 }
 
@@ -109,13 +112,13 @@ module.exports = function registerRewards(bot) {
   bot.action('rw_hub', async (ctx) => { await ctx.answerCbQuery(); return showHub(ctx); });
   bot.action('rw_items', async (ctx) => { await ctx.answerCbQuery(); return showItems(ctx); });
 
-  bot.action(/^rw_view:(.+)$/, async (ctx) => {
+  bot.action(/^rw_view:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery();
     return showItemDetail(ctx, ctx.match[1]);
   });
 
   // ── Redeem a coin reward item ──────────────────────────────────────────────
-  bot.action(/^rw_redeem:(.+)$/, async (ctx) => {
+  bot.action(/^rw_redeem:([a-f0-9]{24})$/i, async (ctx) => {
     const id = ctx.match[1];
     const item = await RewardItem.findById(id);
     if (!item) { await ctx.answerCbQuery('Reward not found', { show_alert: true }); return; }

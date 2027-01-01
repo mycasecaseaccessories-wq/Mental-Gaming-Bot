@@ -169,6 +169,17 @@ function homeButton(label = '🏠 ပင်မ Menu') {
 }
 
 /**
+ * Standard customer-submenu footer: Back (to the parent screen callback)
+ * and Home side by side, so no submenu is a dead end.
+ */
+function backHomeRow(backCallback = 'nav:back', backLabel = '🔙 Back') {
+  return [
+    Markup.button.callback(backLabel, backCallback),
+    Markup.button.callback('🏠 ပင်မ Menu', 'nav:home'),
+  ];
+}
+
+/**
  * Build a folder row button.
  */
 function folderButton(label, folderId) {
@@ -202,6 +213,7 @@ module.exports = {
   clearHistory,
   backButton,
   homeButton,
+  backHomeRow,
   isNotModifiedError,
   MAX_HISTORY,
   folderButton,

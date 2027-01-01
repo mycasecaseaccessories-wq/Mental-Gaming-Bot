@@ -11,6 +11,7 @@ const { getEntries, saveEntry, deleteEntry, setDefault, formatEntry } = require(
 const { t } = require('../utils/i18n');
 const AddressBook = require('../models/AddressBook');
 const User = require('../models/User');
+const Nav = require('../services/NavigationService');
 
 module.exports = function registerAddressBook(bot) {
 
@@ -19,7 +20,10 @@ module.exports = function registerAddressBook(bot) {
     if (!entries.length) {
       return ctx.reply(
         `${t(ctx, 'gameids.title')}\n\n${t(ctx, 'gameids.empty')}\n\n_Example: /saveid MobileLegends 123456 9001 "My Main"_`,
-        { parse_mode: 'Markdown' }
+        { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
+          [Markup.button.callback('➕ Save New ID', 'ab_start_save')],
+          Nav.backHomeRow('nav:go:profile_view', '🔙 Profile'),
+        ]) }
       );
     }
 
@@ -46,6 +50,7 @@ module.exports = function registerAddressBook(bot) {
         ...Markup.inlineKeyboard([
           [Markup.button.callback(addBtn, 'ab_start_save')],
           [Markup.button.callback(delBtn, 'ab_start_delete')],
+          Nav.backHomeRow('nav:go:profile_view', '🔙 Profile'),
         ]),
       }
     );
@@ -169,7 +174,7 @@ module.exports = function registerAddressBook(bot) {
     ]);
 
     await ctx.reply('Select an ID to delete:', {
-      ...Markup.inlineKeyboard([...buttons, [Markup.button.callback('❌ Cancel', 'ab_cancel')]]),
+      ...Markup.inlineKeyboard([...buttons, Nav.backHomeRow('ab_view_all', '❌ Cancel')]),
     });
   });
 
@@ -178,7 +183,8 @@ module.exports = function registerAddressBook(bot) {
     const entryId = ctx.match[1];
     try {
       const entry = await deleteEntry(ctx.from.id, entryId);
-      await ctx.editMessageText(`✅ Deleted: ${entry.gameName} — ${entry.gameId}`);
+      await ctx.editMessageText(`✅ Deleted: ${entry.gameName} — ${entry.gameId}`,
+        Markup.inlineKeyboard([Nav.backHomeRow('ab_view_all', '📖 My Game IDs')]));
     } catch (err) {
       await ctx.reply(`❌ ${err.message}`);
     }
@@ -205,7 +211,7 @@ module.exports = function registerAddressBook(bot) {
     ]);
 
     await ctx.reply('Select an ID to delete:', {
-      ...Markup.inlineKeyboard([...buttons, [Markup.button.callback('❌ Cancel', 'ab_cancel')]]),
+      ...Markup.inlineKeyboard([...buttons, Nav.backHomeRow('ab_view_all', '❌ Cancel')]),
     });
   });
 };

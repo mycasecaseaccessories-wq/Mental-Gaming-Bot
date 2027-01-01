@@ -11,6 +11,8 @@ const OutlineKey = require('../models/OutlineKey');
 const OutlineFreeConfig = require('../models/OutlineFreeConfig');
 const Vpn = require('../services/VpnService');
 const { t } = require('../utils/i18n');
+const Nav = require('../services/NavigationService');
+const ALLOWED_MONTHS = [1, 3, 6, 12];
 
 const ks = (n) => `${Number(n || 0).toLocaleString()} Ks`;
 const esc = (s) => String(s || '').replace(/([_*`[\]])/g, '\\$1');
@@ -84,9 +86,10 @@ async function myKeys(ctx, mode = 'keys') {
         Markup.button.callback('🔀 Region ချိန်း', `vpn_region:${key._id}`),
       ]);
     }
+    rows.push(Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')));
     await ctx.reply(keyCardText(key), {
       parse_mode: 'Markdown',
-      ...Markup.inlineKeyboard(rows.length ? rows : [[Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_hub')]]),
+      ...Markup.inlineKeyboard(rows),
     });
   }
 }
@@ -112,7 +115,7 @@ module.exports = function register(bot) {
       `• Outline app ထဲ key ထည့်ပြီး သုံးရမယ်`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
         [Markup.button.callback('✅ Trial ယူမယ်', 'vpn_trial_claim')],
-        [Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_hub')],
+        Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')),
       ]) }
     );
   });
@@ -146,7 +149,7 @@ module.exports = function register(bot) {
     const rows = servers.map((s) => [Markup.button.callback(
       `${s.flag || '🌐'} ${s.region || s.name} · Load ${s.loadPercent || 0}%`,
       `vpn_buy_server:${s._id}`)]);
-    rows.push([Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_hub')]);
+    rows.push(Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')));
     return ctx.reply('🌍 *Region ရွေးပါ*', { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
@@ -157,7 +160,7 @@ module.exports = function register(bot) {
     const plans = await OutlinePlan.getActive();
     const rows = plans.map((p) => [Markup.button.callback(
       `📦 ${p.name} · ${ks(p.priceKs)}/လ`, `vpn_buy_plan:${p._id}`)]);
-    rows.push([Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_buy')]);
+    rows.push(Nav.backHomeRow('vpn_buy', t(ctx, 'vpn.back')));
     return ctx.reply('📦 *Package ရွေးပါ*', { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
@@ -175,14 +178,17 @@ module.exports = function register(bot) {
       return [Markup.button.callback(
         `📅 ${m} လ — ${ks(total)}${pct ? ` (-${pct}%)` : ''}`, `vpn_buy_months:${m}`)];
     });
-    rows.push([Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_buy')]);
+    rows.push(Nav.backHomeRow('vpn_buy', t(ctx, 'vpn.back')));
     return ctx.reply(`📦 *${esc(plan.name)}* — လ အရေအတွက် ရွေးပါ`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
   bot.action(/^vpn_buy_months:(\d+)$/, async (ctx) => {
-    await ctx.answerCbQuery();
     const months = Number(ctx.match[1]);
+    if (!ALLOWED_MONTHS.includes(months)) {
+      return ctx.answerCbQuery('⚠️ လ အရေအတွက် မမှန်ပါ။', { show_alert: true }).catch(() => {});
+    }
+    await ctx.answerCbQuery();
     ctx.session = ctx.session || {};
     ctx.session.vpnBuy = { ...(ctx.session.vpnBuy || {}), months };
     const { serverId, planId } = ctx.session.vpnBuy;
@@ -196,7 +202,7 @@ module.exports = function register(bot) {
     const rows = enough
       ? [[Markup.button.callback(`✅ ဝယ်မယ် — ${ks(total)}`, 'vpn_buy_confirm')]]
       : [[Markup.button.callback(`💳 Top-up လုပ်ရန် (လို ${ks(total - balance)})`, 'vpn_topup')]];
-    rows.push([Markup.button.callback('❌ ပယ်ဖျက်', 'vpn_hub')]);
+    rows.push(Nav.backHomeRow('vpn_hub', '❌ ပယ်ဖျက်'));
     return ctx.reply(
       `🧾 *အတည်ပြုရန်*\n\n` +
       `🌍 Region: ${server.flag || '🌐'} ${esc(server.region || server.name)}\n` +
@@ -247,10 +253,14 @@ module.exports = function register(bot) {
     const rows = [1, 3, 6, 12].map((m) => [Markup.button.callback(
       `📅 ${m} လ — ${ks(Vpn.priceForMonths(key.planId.priceKs, m, cfg))}`,
       `vpn_renew:${key._id}:${m}`)]);
+    rows.push(Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')));
     return ctx.reply(`🔄 *Renew — ${esc(key.planId.name)}*`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
   bot.action(/^vpn_renew:(.+):(\d+)$/, async (ctx) => {
+    if (!ALLOWED_MONTHS.includes(Number(ctx.match[2]))) {
+      return ctx.answerCbQuery('⚠️ လ အရေအတွက် မမှန်ပါ။', { show_alert: true }).catch(() => {});
+    }
     await ctx.answerCbQuery('🔄 Renew လုပ်နေပါတယ်…');
     try {
       const res = await Vpn.renew(ctx.user, ctx.match[1], Number(ctx.match[2]));
@@ -283,6 +293,7 @@ module.exports = function register(bot) {
     const rows = others.map((s) => [Markup.button.callback(
       `${s.flag || '🌐'} ${s.region || s.name} · Load ${s.loadPercent || 0}%`,
       `vpn_region_to:${key._id}:${s._id}`)]);
+    rows.push(Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')));
     return ctx.reply('🔀 *Region အသစ် ရွေးပါ*\nKey အသစ် ရမယ်၊ အဟောင်း ပျက်မယ်။ သက်တမ်း/data အတိုင်းပဲ ပြောင်းမယ်။',
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
@@ -313,7 +324,7 @@ module.exports = function register(bot) {
       `ပြဿနာရှိရင် 💬 Support ကို ဆက်သွယ်ပါ။`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
         [Markup.button.url('📱 Outline App ဒေါင်းရန်', 'https://getoutline.org/get-started/#step-3')],
-        [Markup.button.callback(t(ctx, 'vpn.back'), 'vpn_hub')],
+        Nav.backHomeRow('vpn_hub', t(ctx, 'vpn.back')),
       ]) }
     );
   });

@@ -24,6 +24,7 @@ const {
 } = require('../services/FAQService');
 const { auditLog } = require('../services/logger');
 const FAQ = require('../models/FAQ');
+const Nav = require('../services/NavigationService');
 
 const CATEGORY_META = {
   general: { label: '❓ General',         emoji: '❓' },
@@ -52,7 +53,7 @@ function faqDetailKeyboard(faq) {
       buttons.push([Markup.button.callback('🎬 Watch Video', `faq_video:${faq.faqId}`)]);
     }
   }
-  buttons.push([Markup.button.callback('🔙 Back to Search', 'faq_back_search')]);
+  buttons.push(Nav.backHomeRow('faq_back_search', '🔙 Back to Search'));
   return Markup.inlineKeyboard(buttons);
 }
 
@@ -84,6 +85,7 @@ module.exports = function registerFAQ(bot) {
             Markup.button.callback('❓ General',            'faq_cat:general'),
           ],
           [Markup.button.callback('🔍 Search FAQ', 'faq_search_prompt')],
+          Nav.homeButton(),
         ]),
       }
     );
@@ -116,7 +118,7 @@ module.exports = function registerFAQ(bot) {
         `${meta.emoji} *${meta.label}*\n\nNo FAQs in this category yet.`,
         {
           parse_mode: 'Markdown',
-          ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'faq_back_home')]]),
+          ...Markup.inlineKeyboard([Nav.backHomeRow('faq_back_home')]),
         }
       );
     }
@@ -125,7 +127,7 @@ module.exports = function registerFAQ(bot) {
       `${f.videoId ? '🎬 ' : ''}${f.question.slice(0, 50)}`,
       `faq_view:${f.faqId}`
     )]);
-    buttons.push([Markup.button.callback('🔙 Back', 'faq_back_home')]);
+    buttons.push(Nav.backHomeRow('faq_back_home'));
 
     await ctx.editMessageText(
       `${meta.emoji} *${meta.label}* (${faqs.length} FAQs)`,
@@ -203,6 +205,7 @@ module.exports = function registerFAQ(bot) {
             Markup.button.callback('❓ General',         'faq_cat:general'),
           ],
           [Markup.button.callback('🔍 Search FAQ', 'faq_search_prompt')],
+          Nav.homeButton(),
         ]),
       }
     );

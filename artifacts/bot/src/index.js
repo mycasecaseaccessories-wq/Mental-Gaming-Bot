@@ -16,6 +16,7 @@ const { errorHandler, setupGlobalErrorHandlers } = require('./middlewares/errorH
 const { navigationMiddleware }  = require('./middlewares/navigationMiddleware');
 const { callbackGuard, registerUnknownCallbackFallback } = require('./middlewares/callbackGuard');
 const { maintenanceCheck }      = require('./middlewares/maintenanceCheck');
+const { sessionExpiry }         = require('./middlewares/sessionExpiry');
 
 const rateManagerScene  = require('./scenes/rateManagerScene');
 const orderScene        = require('./scenes/orderScene');
@@ -45,6 +46,7 @@ bot.use(errorHandler());
 bot.use(antiSpam());
 bot.use(callbackGuard()); // drop double-tap duplicate callbacks
 bot.use(session());
+bot.use(sessionExpiry()); // clear idle (>24h) wizard/scene state gracefully
 bot.use(maintenanceCheck());   // ← maintenance/holiday gate (after session, before auth)
 bot.use(stage.middleware());
 bot.use(attachUser());

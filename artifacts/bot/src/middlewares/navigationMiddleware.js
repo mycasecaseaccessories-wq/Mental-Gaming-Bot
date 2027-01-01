@@ -20,12 +20,13 @@ const User = require('../models/User');
 // is a fresh top-level entry, so stale Nav history must not make Back
 // return to a previous section.
 const MAIN_MENU_LABELS = new Set([
-  '👤 Profile', '👤 ပရိုဖိုင်', '🛍 Store', '🛍 ဈေးဆိုင်',
-  '🎁 Rewards', '🎁 ဆုများ', '💰 Wallet', '💰 ပိုက်ဆံအိတ်',
+  '👤 Profile', '👤 My Profile', '👤 ပရိုဖိုင်', '🛍 Store', '🛍 ဈေးဆိုင်',
+  '🎁 Rewards', '🎁 ဆုများ', '💰 Wallet', '💰 My Wallet', '💰 ပိုက်ဆံအိတ်',
+  '💵 Top Up', '💵 ငွေဖြည့်ရန်', '💰 Top Up',
   '📦 My Orders', '📦 အော်ဒါများ', '👥 Referral', '👥 မိတ်ဆက်',
   '🎟 Promo', '🎟 ပရိုမို', '💬 Help', '💬 အကူအညီ',
   '💡 အကြံပြုစာ', '❤️ Feedback',
-  '🎁 Free Accounts', '🎁 အခမဲ့ရယူမယ်', '🎯 Ref Campaign',
+  '🎁 Giveaway', '🎁 Free Accounts', '🎁 အခမဲ့ရယူမယ်', '🎯 Ref Campaign',
   '⚙️ Settings', '⚙️ ဆက်တင်', '🌐 Outline VPN',
 ]);
 
