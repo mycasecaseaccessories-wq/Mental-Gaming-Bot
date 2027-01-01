@@ -101,6 +101,8 @@ const transactionSchema = new mongoose.Schema(
 
 transactionSchema.index({ userId: 1, status: 1 });
 transactionSchema.index({ userId: 1, type: 1, timestamp: -1 });
+transactionSchema.index({ userId: 1, timestamp: -1 });
+transactionSchema.index({ type: 1, status: 1, timestamp: -1 });
 transactionSchema.index(
   { userId: 1 },
   {

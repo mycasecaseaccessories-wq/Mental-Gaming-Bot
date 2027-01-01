@@ -561,7 +561,7 @@ module.exports = function registerUserManagement(bot) {
       return ctx.reply('Usage: /adjustbal @username +5000\nOr: /adjustbal @username -2000 note here');
     }
     const identifier = args[0].replace(/^@/, '');
-    const amount = parseInt(args[1].replace(/[^-\d]/g, ''), 10);
+    if (!/^[+-]?\d{1,8}$/.test(args[1])) return ctx.reply('Invalid amount. Use +5000 or -2000 (max 10,000,000).'); const amount = parseInt(args[1], 10);
     const note = args.slice(2).join(' ') || 'Admin adjustment';
 
     if (isNaN(amount) || amount === 0) return ctx.reply('❌ Invalid amount. Use +5000 or -2000.');
@@ -939,7 +939,7 @@ module.exports = function registerUserManagement(bot) {
         await ctx.reply(`🚫 \`${uid}\` banned. Reason: ${input}`, { parse_mode: 'Markdown' });
         await ctx.telegram.sendMessage(user.telegramId, `🚫 *You have been banned.* Reason: ${input}`, { parse_mode: 'Markdown' }).catch(() => {});
       } else if (type === 'adjust') {
-        const amount = parseInt(input.replace(/[^-\d]/g, ''), 10);
+        if (!/^[+-]?\d{1,8}$/.test(input.trim())) return ctx.reply('Invalid amount. Use +5000 or -2000.'); const amount = parseInt(input.trim(), 10);
         if (isNaN(amount) || amount === 0) return ctx.reply('❌ Invalid amount. Use +5000 or -2000.');
         const { user } = await adjustBalance(uid, ctx.from.id, amount, 'Admin inline adjustment');
         await ctx.reply(`💳 \`${uid}\` balance ${amount > 0 ? '+' : ''}${amount.toLocaleString()} KS. New: ${price(user.balanceKS)}`, { parse_mode: 'Markdown' });

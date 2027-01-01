@@ -27,6 +27,9 @@ const channelAutoPostSchema = new mongoose.Schema(
     sendClaimedAt:   { type: Date,   default: null },
     sendClaimToken:  { type: String, default: null },
     sendCount:       { type: Number, default: 0 },
+    lastError:       { type: String, default: null },
+    failedCount:     { type: Number, default: 0 },
+    nextAttemptAt:   { type: Date,   default: null },
     createdBy:       { type: Number, default: null },           // telegram id
   },
   { timestamps: true, versionKey: false }

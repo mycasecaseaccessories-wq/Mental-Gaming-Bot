@@ -50,6 +50,8 @@ const webhookEventSchema = new mongoose.Schema(
     processedAt: { type: Date, default: null },
     error: { type: String, default: null },
     retryCount: { type: Number, default: 0 },
+    processingStartedAt: { type: Date, default: null },
+    nextAttemptAt: { type: Date, default: null },
   },
   { timestamps: true, versionKey: false },
 );

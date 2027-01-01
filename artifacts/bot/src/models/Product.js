@@ -131,6 +131,8 @@ productSchema.index({ category: 1, isActive: 1 });
 productSchema.index({ region: 1 });
 productSchema.index({ baseCurrency: 1, pricingMode: 1 });
 productSchema.index({ flashSaleEnd: 1 });
+productSchema.index({ isActive: 1, status: 1, category: 1, name: 1 });
+productSchema.index({ isActive: 1, status: 1, finalPrice: 1 });
 
 productSchema.methods.isInStock = function () {
   return this.stockCount === -1 || this.stockCount > 0;
