@@ -59,7 +59,7 @@ interface CatalogDoc {
   sortOrder: number;
   isActive: boolean;
   parentCategory?: ObjectId | null;  // MongoDB field name (bot uses this)
-  checkoutFields: CheckoutFieldDef[];
+  checkoutFields?: CheckoutFieldDef[]; // may be missing on legacy docs
 }
 
 interface ProductDoc {
@@ -148,6 +148,8 @@ interface OrderDoc {
   promoDiscount?: number;
   quantity?: number;
   unitPrice?: number | null;
+  idempotencyKey?: string;
+  balanceAfter?: number;
   checkoutData?: Array<{ key: string; label: string; value: string }>;
   statusHistory?: Array<{ status: OrderDoc['status']; at: Date; note?: string | null }>;
   timestamp: Date;
@@ -198,16 +200,35 @@ async function ensureUniqueTxId(
 
 function effectivePrice(p: ProductDoc): number {
   const now = Date.now();
+  const flash = p.flashSalePrice;
+  // A flash price only counts when it is a real discount: 0 < flash < final.
   if (
-    p.flashSalePrice &&
+    typeof flash === "number" &&
+    Number.isFinite(flash) &&
+    flash > 0 &&
+    Number.isFinite(p.finalPrice) &&
+    flash < p.finalPrice &&
     p.flashSaleStart &&
     p.flashSaleEnd &&
     new Date(p.flashSaleStart).getTime() <= now &&
     new Date(p.flashSaleEnd).getTime() >= now
   ) {
-    return p.flashSalePrice;
+    return flash;
   }
   return p.finalPrice;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Run one compensation step without letting its failure skip the others.
+async function runCompensation(label: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    logger.error({ err }, `order compensation failed: ${label}`);
+  }
 }
 
 function tierDiscountPct(tier: StoreUser["membershipTier"]): number {
@@ -230,7 +251,11 @@ function publicProduct(p: ProductDoc) {
     effectivePrice: effective,
     onSale,
     flashSaleEnd: onSale ? p.flashSaleEnd : null,
-    inStock: p.stockCount === -1 || p.stockCount > 0,
+    inStock:
+      status !== "out_of_stock" &&
+      status !== "coming_soon" &&
+      status !== "hidden" &&
+      (p.stockCount === -1 || p.stockCount > 0),
     stockCount: p.stockCount,
     imageUrl: safePublicImageUrl(p.imageUrl),
     description: p.description,
@@ -373,6 +398,7 @@ router.get("/catalogs", async (req: Request, res: Response) => {
   for (const cat of docs) {
     const n = await products.countDocuments({
       isActive: true,
+      status: { $nin: ["hidden"] },
       $or: [
         { catalogId: cat._id },
         { catalogId: { $in: [null, undefined] }, category: cat.name },
@@ -397,7 +423,7 @@ router.get("/catalogs", async (req: Request, res: Response) => {
     imageUrl: safePublicImageUrl(c.imageUrl),
     sortOrder: c.sortOrder,
     parentCategoryId: c.parentCategory?.toString() ?? null,
-    checkoutFields: c.checkoutFields,
+    checkoutFields: Array.isArray(c.checkoutFields) ? c.checkoutFields : [],
     productCount: countMap.get(c._id.toString()) ?? 0,
   });
 
@@ -432,19 +458,40 @@ router.get("/catalogs/:id", async (req: Request, res: Response) => {
   const productDocs = await products
     .find({
       isActive: true,
+      status: { $nin: ["hidden"] },
       $or: [
         { catalogId: id },
         { catalogId: { $in: [null, undefined] }, category: cat.name },
       ],
     })
     .sort({ sortOrder: 1, name: 1 })
+    .limit(200)
     .toArray();
 
-  // Resolve effective checkout fields: own → parent
-  let effectiveFields = cat.checkoutFields;
+  // Real sub-catalog product counts, counted the same way as GET /catalogs.
+  const subCounts = await Promise.all(
+    subDocs.map((sub) =>
+      products.countDocuments({
+        isActive: true,
+        status: { $nin: ["hidden"] },
+        $or: [
+          { catalogId: sub._id },
+          { catalogId: { $in: [null, undefined] }, category: sub.name },
+        ],
+      })
+    )
+  );
+
+  // Resolve effective checkout fields: own → parent (guard legacy docs
+  // that may not have checkoutFields at all).
+  let effectiveFields: CheckoutFieldDef[] = Array.isArray(cat.checkoutFields)
+    ? cat.checkoutFields
+    : [];
   if (!effectiveFields.length && cat.parentCategory) {
     const parent = await catalogs.findOne({ _id: cat.parentCategory });
-    if (parent?.checkoutFields?.length) effectiveFields = parent.checkoutFields;
+    if (Array.isArray(parent?.checkoutFields) && parent.checkoutFields.length) {
+      effectiveFields = parent.checkoutFields;
+    }
   }
 
   res.json({
@@ -453,14 +500,14 @@ router.get("/catalogs/:id", async (req: Request, res: Response) => {
     imageUrl: safePublicImageUrl(cat.imageUrl),
     parentCategoryId: cat.parentCategory?.toString() ?? null,
     checkoutFields: effectiveFields,
-    subCatalogs: subDocs.map((s) => ({
+    subCatalogs: subDocs.map((s, i) => ({
       id: s._id.toString(),
       name: s.name,
       imageUrl: safePublicImageUrl(s.imageUrl),
       sortOrder: s.sortOrder,
       parentCategoryId: id.toString(),
-      checkoutFields: s.checkoutFields,
-      productCount: 0,
+      checkoutFields: Array.isArray(s.checkoutFields) ? s.checkoutFields : [],
+      productCount: subCounts[i] ?? 0,
     })),
     products: productDocs.map(publicProduct),
   });
@@ -474,21 +521,69 @@ router.get("/products", async (req: Request, res: Response) => {
     isActive: true,
     status: { $nin: ["hidden"] } as Filter<ProductDoc>["status"],
   };
+  const and: Filter<ProductDoc>[] = [];
+
   const cat = req.query["category"];
   if (typeof cat === "string" && cat) filter.category = cat;
-  const search = req.query["search"];
-  if (typeof search === "string" && search) {
-    filter.name = { $regex: search, $options: "i" };
+
+  const catalogIdQ = req.query["catalogId"];
+  if (catalogIdQ !== undefined && catalogIdQ !== "") {
+    const catalogId = typeof catalogIdQ === "string" ? safeId(catalogIdQ) : null;
+    if (!catalogId) return res.status(400).json({ error: "Bad catalog id" });
+    filter.catalogId = catalogId;
   }
+
+  const search = req.query["search"];
+  if (typeof search === "string" && search.trim()) {
+    const pattern = escapeRegExp(search.trim().slice(0, 80));
+    and.push({
+      $or: [
+        { name: { $regex: pattern, $options: "i" } },
+        { category: { $regex: pattern, $options: "i" } },
+      ],
+    } as Filter<ProductDoc>);
+  }
+
+  if (req.query["inStock"] === "1" || req.query["inStock"] === "true") {
+    filter.status = {
+      $nin: ["hidden", "out_of_stock", "coming_soon"],
+    } as Filter<ProductDoc>["status"];
+    and.push({
+      $or: [{ stockCount: -1 }, { stockCount: { $gt: 0 } }],
+    } as Filter<ProductDoc>);
+  }
+  if (and.length) filter.$and = and;
+
+  const pageRaw = Number(req.query["page"]);
+  const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
+  const limitRaw = Number(req.query["limit"]);
+  const limit =
+    Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(200, limitRaw) : 200;
+
+  const sortParam = req.query["sort"];
+  const sort: Record<string, 1 | -1> =
+    sortParam === "price_asc"
+      ? { finalPrice: 1, _id: 1 }
+      : sortParam === "price_desc"
+        ? { finalPrice: -1, _id: 1 }
+        : sortParam === "name"
+          ? { name: 1, _id: 1 }
+          : { category: 1, name: 1, _id: 1 };
+
+  const total = await products.countDocuments(filter);
   const docs = await products
     .find(filter)
-    .sort({ category: 1, name: 1 })
-    .limit(200)
+    .sort(sort)
+    .skip((page - 1) * limit)
+    .limit(limit)
     .toArray();
 
-  // Categories (distinct + counts)
+  // Categories (distinct + counts), excluding hidden products.
   const allActive = await products
-    .find({ isActive: true }, { projection: { category: 1 } })
+    .find(
+      { isActive: true, status: { $nin: ["hidden"] } },
+      { projection: { category: 1 } }
+    )
     .toArray();
   const catMap = new Map<string, number>();
   for (const p of allActive) catMap.set(p.category, (catMap.get(p.category) || 0) + 1);
@@ -496,7 +591,14 @@ router.get("/products", async (req: Request, res: Response) => {
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ name, count }));
 
-  res.json({ products: docs.map(publicProduct), categories });
+  return res.json({
+    products: docs.map(publicProduct),
+    categories,
+    total,
+    page,
+    limit,
+    hasMore: page * limit < total,
+  });
 });
 
 // ── GET /products/:id ──────────────────────────────────────────────────────
@@ -506,7 +608,7 @@ router.get("/products/:id", async (req: Request, res: Response) => {
   if (!id) return res.status(400).json({ error: "Bad product id" });
 
   const products = await getCollection<ProductDoc>("products");
-  const p = await products.findOne({ _id: id, isActive: true });
+  const p = await products.findOne({ _id: id, isActive: true, status: { $nin: ["hidden"] } });
   if (!p) return res.status(404).json({ error: "Product not found" });
 
   // Resolve checkout fields: product override → catalog → parent catalog → null
@@ -535,10 +637,12 @@ router.get("/flashsale", async (_req: Request, res: Response) => {
   const docs = await products
     .find({
       isActive: true,
+      status: { $nin: ["hidden"] },
       flashSalePrice: { $gt: 0 },
       flashSaleStart: { $lte: now },
       flashSaleEnd: { $gte: now },
-    })
+      $expr: { $lt: ["$flashSalePrice", "$finalPrice"] },
+    } as Filter<ProductDoc>)
     .limit(20)
     .toArray();
   res.json({ products: docs.map(publicProduct) });
@@ -551,32 +655,148 @@ router.get("/flashsale", async (_req: Request, res: Response) => {
 
 router.post("/orders", async (req: Request, res: Response) => {
   const u = asUser(req);
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    return res.status(400).json({ error: "Request body must be an object" });
+  }
   const body = req.body as {
-    productId?: string;
-    checkoutData?: Array<{ key: string; label: string; value: string }>;
-    gameId?: string;
-    zoneId?: string;
-    quantity?: number;
-    promoCode?: string;
-    paymentMethod?: "wallet" | "coin";
+    productId?: unknown;
+    checkoutData?: unknown;
+    gameId?: unknown;
+    zoneId?: unknown;
+    quantity?: unknown;
+    promoCode?: unknown;
+    paymentMethod?: unknown;
+    idempotencyKey?: unknown;
   };
 
-  const pid = safeId(body.productId || "");
-  if (!pid) return res.status(400).json({ error: "Bad product id" });
+  // ── Structural validation (no silent clamping/coercion) ───────────────────
+  let quantity = 1;
+  if (body.quantity !== undefined) {
+    if (
+      typeof body.quantity !== "number" ||
+      !Number.isInteger(body.quantity) ||
+      body.quantity < 1 ||
+      body.quantity > 10
+    ) {
+      return res.status(400).json({ error: "quantity must be an integer between 1 and 10" });
+    }
+    quantity = body.quantity;
+  }
 
-  const quantity = Math.max(1, Math.min(10, Number(body.quantity) || 1));
+  if (
+    body.paymentMethod !== undefined &&
+    body.paymentMethod !== "wallet" &&
+    body.paymentMethod !== "coin"
+  ) {
+    return res.status(400).json({ error: "paymentMethod must be 'wallet' or 'coin'" });
+  }
+  // Block Mental Coins payment — wallet only (unchanged behaviour).
+  if (body.paymentMethod === "coin") {
+    return res.status(400).json({ error: "Mental Coins cannot be used for purchases" });
+  }
+
+  if (body.gameId !== undefined && typeof body.gameId !== "string") {
+    return res.status(400).json({ error: "gameId must be a string" });
+  }
+  if (body.zoneId !== undefined && typeof body.zoneId !== "string") {
+    return res.status(400).json({ error: "zoneId must be a string" });
+  }
+  const legacyGameIdInput = typeof body.gameId === "string" ? body.gameId : undefined;
+  const legacyZoneIdInput = typeof body.zoneId === "string" ? body.zoneId : undefined;
+
+  // checkoutData: array of at most 20 {key, label?, value} string entries.
+  // Duplicate keys keep the FIRST occurrence, consistently everywhere below.
+  type SubmittedEntry = { key: string; label?: unknown; value: string };
+  const submittedData: SubmittedEntry[] = [];
+  if (body.checkoutData !== undefined) {
+    if (!Array.isArray(body.checkoutData) || body.checkoutData.length > 20) {
+      return res
+        .status(400)
+        .json({ error: "checkoutData must be an array of at most 20 entries" });
+    }
+    const seenKeys = new Set<string>();
+    for (const entry of body.checkoutData) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return res.status(400).json({ error: "checkoutData entries must be objects" });
+      }
+      const e = entry as { key?: unknown; label?: unknown; value?: unknown };
+      if (typeof e.key !== "string" || typeof e.value !== "string") {
+        return res
+          .status(400)
+          .json({ error: "checkoutData entries must have string key and value" });
+      }
+      if (e.value.length > 500) {
+        return res
+          .status(400)
+          .json({ error: "checkoutData values must be at most 500 characters" });
+      }
+      if (seenKeys.has(e.key)) continue;
+      seenKeys.add(e.key);
+      submittedData.push({ key: e.key, label: e.label, value: e.value });
+    }
+  }
+
+  // ── Idempotency ────────────────────────────────────────────────────────────
+  // Accept Idempotency-Key header or body.idempotencyKey. A string of
+  // 8-128 chars is honoured; a string outside that range is ignored, a
+  // non-string value is malformed (400). NOTE: at deploy, add a partial
+  // unique index on orders { userId: 1, idempotencyKey: 1 } (where
+  // idempotencyKey is a string) for full race safety — the lookup below
+  // alone cannot stop two truly concurrent first-time requests.
+  const headerKey = req.headers["idempotency-key"];
+  const rawIdempotencyKey = headerKey !== undefined ? headerKey : body.idempotencyKey;
+  let idempotencyKey: string | null = null;
+  if (rawIdempotencyKey !== undefined) {
+    if (typeof rawIdempotencyKey !== "string") {
+      return res.status(400).json({ error: "Idempotency-Key must be a string" });
+    }
+    if (rawIdempotencyKey.length >= 8 && rawIdempotencyKey.length <= 128) {
+      idempotencyKey = rawIdempotencyKey;
+    }
+  }
+
+  const orders = await getCollection<OrderDoc>("orders");
+  if (idempotencyKey) {
+    const existing = await orders.findOne({ userId: u._id, idempotencyKey });
+    if (existing) {
+      return res.status(200).json({
+        orderId: existing._id.toString(),
+        amount: existing.amount,
+        promoDiscount: existing.promoDiscount ?? 0,
+        promoCode: existing.promoCode ?? null,
+        status: existing.status,
+        quantity: existing.quantity ?? 1,
+        unitPrice: existing.unitPrice ?? null,
+        balanceAfter: existing.balanceAfter ?? null,
+        idempotent: true,
+      });
+    }
+  }
+
+  const pid = typeof body.productId === "string" ? safeId(body.productId) : null;
+  if (!pid) return res.status(400).json({ error: "Bad product id" });
 
   const products = await getCollection<ProductDoc>("products");
   const catalogs = await getCollection<CatalogDoc>("catalogs");
   const product = await products.findOne({ _id: pid, isActive: true });
   if (!product) return res.status(404).json({ error: "Product not found" });
-  if (!(product.stockCount === -1 || product.stockCount > 0)) {
+
+  if (product.status === "hidden") {
+    return res.status(409).json({ error: "Product is not available" });
+  }
+  if (product.status === "coming_soon") {
+    return res
+      .status(409)
+      .json({ error: "Product is coming soon and cannot be purchased yet" });
+  }
+  if (product.status === "out_of_stock") {
     return res.status(409).json({ error: "Out of stock" });
   }
-
-  // Block Mental Coins payment — wallet only
-  if (body.paymentMethod === "coin") {
-    return res.status(400).json({ error: "Mental Coins cannot be used for purchases" });
+  if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
+    return res.status(409).json({ error: "Product price unavailable" });
+  }
+  if (!(product.stockCount === -1 || product.stockCount > 0)) {
+    return res.status(409).json({ error: "Out of stock" });
   }
 
   // ── Resolve checkout fields and validate required fields ──────────────────
@@ -585,45 +805,70 @@ router.post("/orders", async (req: Request, res: Response) => {
     checkoutFields = product.checkoutFieldsOverride;
   } else if (product.catalogId) {
     const cat = await catalogs.findOne({ _id: product.catalogId });
-    if (cat?.checkoutFields?.length) {
+    if (Array.isArray(cat?.checkoutFields) && cat.checkoutFields.length) {
       checkoutFields = cat.checkoutFields;
     } else if (cat?.parentCategory) {
       // Inherit from parent catalog if sub-catalog has no fields set
       const parent = await catalogs.findOne({ _id: cat.parentCategory });
-      checkoutFields = parent?.checkoutFields ?? [];
+      checkoutFields = Array.isArray(parent?.checkoutFields) ? parent.checkoutFields : [];
     }
   } else if (product.productType === "DirectTopup") {
     // Legacy: require gameId
-    if (!body.gameId?.trim()) {
+    if (!legacyGameIdInput?.trim()) {
       return res.status(400).json({ error: "Game ID is required" });
     }
   }
 
-  // Validate required checkout fields
-  const submittedData = Array.isArray(body.checkoutData) ? body.checkoutData : [];
-  const dataMap = new Map(submittedData.map((d) => [d.key, d.value?.trim() ?? ""]));
+  // Backward compat: legacy gameId/zoneId fill game_id/zone_id entries when
+  // the client sent no checkoutData, or a defined field expects them.
+  const submittedKeys = new Set(submittedData.map((d) => d.key));
+  const hadSubmittedData = submittedData.length > 0;
+  const fieldKeys = new Set(checkoutFields.map((f) => f.key));
+  const legacyFills = (key: string): boolean =>
+    !submittedKeys.has(key) && (!hadSubmittedData || fieldKeys.has(key));
+  if (legacyGameIdInput?.trim() && legacyFills("game_id")) {
+    submittedData.push({ key: "game_id", label: "Game ID", value: legacyGameIdInput });
+  }
+  if (legacyZoneIdInput?.trim() && legacyFills("zone_id")) {
+    submittedData.push({ key: "zone_id", label: "Zone ID", value: legacyZoneIdInput });
+  }
+
+  const dataMap = new Map(submittedData.map((d) => [d.key, d.value.trim()]));
 
   for (const field of checkoutFields) {
-    if (field.required) {
-      const val = dataMap.get(field.key) ?? "";
-      if (!val) {
-        return res.status(400).json({ error: `${field.label} is required`, field: field.key });
-      }
+    const val = dataMap.get(field.key) ?? "";
+    if (field.required && !val) {
+      return res.status(400).json({ error: `${field.label} is required`, field: field.key });
+    }
+    if (val && field.fieldType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      return res
+        .status(400)
+        .json({ error: `${field.label} must be a valid email address`, field: field.key });
+    }
+    if (
+      val &&
+      field.fieldType === "number" &&
+      !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(val)
+    ) {
+      return res
+        .status(400)
+        .json({ error: `${field.label} must be a number`, field: field.key });
     }
   }
 
-  // Build normalized checkoutData array (merge with legacy gameId/zoneId if needed)
-  let checkoutData: Array<{ key: string; label: string; value: string }> = submittedData
-    .filter((d) => d.key && d.value?.trim())
-    .map((d) => ({ key: d.key, label: d.label || d.key, value: d.value.trim() }));
-
-  // Backward compat: if no checkoutData but gameId provided, synthesize it
-  if (!checkoutData.length && body.gameId?.trim()) {
-    checkoutData = [{ key: "game_id", label: "Game ID", value: body.gameId.trim() }];
-    if (body.zoneId?.trim()) {
-      checkoutData.push({ key: "zone_id", label: "Zone ID", value: body.zoneId.trim() });
-    }
-  }
+  // Build normalized checkoutData. When fields are defined, unknown keys are
+  // dropped and labels come from the field definitions (never the client).
+  const fieldByKey = new Map(checkoutFields.map((f) => [f.key, f]));
+  const checkoutData: Array<{ key: string; label: string; value: string }> = submittedData
+    .filter((d) => d.key && d.value.trim())
+    .filter((d) => checkoutFields.length === 0 || fieldByKey.has(d.key))
+    .map((d) => ({
+      key: d.key,
+      label:
+        fieldByKey.get(d.key)?.label ??
+        (typeof d.label === "string" && d.label ? d.label : d.key),
+      value: d.value.trim(),
+    }));
 
   // Resolve catalog name for order record
   let catalogName: string | null = null;
@@ -643,7 +888,6 @@ router.post("/orders", async (req: Request, res: Response) => {
   const currentBalance = u.balanceKS;
 
   const users = await getCollection<StoreUser>("users");
-  const orders = await getCollection<OrderDoc>("orders");
   const txs = await getCollection<TxDoc>("transactions");
   const promos = await getCollection<PromoDoc>("promos");
   const now = new Date();
@@ -693,7 +937,10 @@ router.post("/orders", async (req: Request, res: Response) => {
     // Recompute the discount from the authoritative post-consume document, not
     // the pre-consume validation snapshot, so the charged amount always matches
     // the promo's current value/type.
-    promoDiscount = Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount);
+    promoDiscount = Math.max(
+      0,
+      Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount)
+    );
     promoCodeApplied = consumed.code;
     consumedPromoId = consumed._id;
   }
@@ -705,15 +952,15 @@ router.post("/orders", async (req: Request, res: Response) => {
         { _id: consumedPromoId },
         { $pull: { usedBy: { userId: u._id } }, $inc: { currentUses: -1 } }
       );
-    } catch {
-      /* best effort */
+    } catch (err) {
+      logger.error({ err }, "promo rollback failed");
     }
   };
 
   const payableAmount = Math.max(0, totalFinalAmount - promoDiscount);
 
   if (currentBalance < payableAmount) {
-    await rollbackPromo();
+    await runCompensation("rollbackPromo", rollbackPromo);
     return res.status(402).json({
       error: "Not enough wallet balance",
       needed: payableAmount,
@@ -732,18 +979,23 @@ router.post("/orders", async (req: Request, res: Response) => {
         { _id: product._id },
         { $inc: { stockCount: quantity } },
       );
-    } catch {
-      /* best effort; logged by the surrounding failure path */
+    } catch (err) {
+      logger.error({ err }, "stock restore failed");
     }
   };
 
   if (product.stockCount !== -1) {
     const reserved = await products.updateOne(
-      { _id: product._id, isActive: true, stockCount: { $gte: quantity } },
+      {
+        _id: product._id,
+        isActive: true,
+        status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
+        stockCount: { $gte: quantity },
+      },
       { $inc: { stockCount: -quantity } },
     );
     if (reserved.modifiedCount !== 1) {
-      await rollbackPromo();
+      await runCompensation("rollbackPromo", rollbackPromo);
       return res.status(409).json({ error: "Not enough stock for the requested quantity" });
     }
     stockReserved = true;
@@ -756,8 +1008,8 @@ router.post("/orders", async (req: Request, res: Response) => {
     { returnDocument: "after" }
   );
   if (!debited) {
-    await restoreStock();
-    await rollbackPromo();
+    await runCompensation("restoreStock", restoreStock);
+    await runCompensation("rollbackPromo", rollbackPromo);
     return res.status(402).json({ error: "Balance changed, please retry" });
   }
   const balanceAfter = debited.balanceKS;
@@ -765,10 +1017,10 @@ router.post("/orders", async (req: Request, res: Response) => {
 
   // Legacy gameId/zoneId: extract from checkoutData for backward-compat fields
   const legacyGameId = checkoutData.find((d) => d.key === "game_id")?.value
-    ?? body.gameId?.trim()
+    ?? legacyGameIdInput?.trim()
     ?? null;
   const legacyZoneId = checkoutData.find((d) => d.key === "zone_id")?.value
-    ?? body.zoneId?.trim()
+    ?? legacyZoneIdInput?.trim()
     ?? null;
 
   const unitPrice = baseAmount;
@@ -792,6 +1044,8 @@ router.post("/orders", async (req: Request, res: Response) => {
     catalogName,
     quantity,
     unitPrice,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    balanceAfter,
     checkoutData,
     timestamp: now,
     notes: "Placed via Mini App",
@@ -819,17 +1073,17 @@ router.post("/orders", async (req: Request, res: Response) => {
   } catch (err) {
     // Compensating refund — keep wallet, stock, and promo state whole if an
     // order/transaction write fails.
-    try {
+    await runCompensation("refund", async () => {
       await users.updateOne(
         { _id: u._id },
         { $inc: { [balanceField]: payableAmount } }
       );
-      await restoreStock();
-      await orders.deleteOne({ _id: orderId }).catch(() => {});
-      await rollbackPromo();
-    } catch {
-      /* best effort */
-    }
+    });
+    await runCompensation("restoreStock", restoreStock);
+    await runCompensation("deleteOrder", async () => {
+      await orders.deleteOne({ _id: orderId });
+    });
+    await runCompensation("rollbackPromo", rollbackPromo);
     // Re-throw so the global error handler logs it and the client sees 500.
     throw err;
   }
@@ -843,6 +1097,9 @@ router.post("/orders", async (req: Request, res: Response) => {
     promoDiscount,
     promoCode: promoCodeApplied,
     status: "Pending",
+    quantity,
+    unitPrice,
+    balanceAfter,
   });
 });
 

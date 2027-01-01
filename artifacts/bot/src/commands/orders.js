@@ -148,8 +148,11 @@ module.exports = function registerOrders(bot) {
 
   // ── Entry point from product page ─────────────────────────────────────────
   bot.action(/^order_start:(.+)$/, async (ctx) => {
-    await ctx.answerCbQuery();
     const productId = ctx.match[1];
+    if (!/^[a-f0-9]{24}$/i.test(productId)) {
+      return ctx.answerCbQuery('❌ Invalid product.', { show_alert: true });
+    }
+    await ctx.answerCbQuery();
     ctx.session.orderProductId = productId;
     ctx.session.orderProduct = null;
     await ctx.scene.enter('order_scene');

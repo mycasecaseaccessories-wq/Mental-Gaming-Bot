@@ -71,15 +71,20 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
   if (!user) throw new Error('User not found');
 
   const product = await Product.findById(productId);
-  if (!product || !product.isActive) throw new Error('Product not available');
-  if (!product.isInStock()) throw new Error('Product is out of stock');
+  if (!product || !product.isActive || product.status === 'hidden') throw new Error('Product not available');
+  if (product.status === 'coming_soon') throw new Error('This product is coming soon');
+  if (product.status === 'out_of_stock' || !product.isInStock()) throw new Error('Product is out of stock');
 
   const { price: effectivePrice } = product.getEffectivePrice();
   const requestedQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
   if (product.maxQuantity && requestedQuantity > product.maxQuantity) {
     throw new Error(`Maximum quantity for this product is ${product.maxQuantity}`);
   }
+  if (product.stockCount !== -1 && requestedQuantity > product.stockCount) {
+    throw new Error(`Only ${product.stockCount} left in stock`);
+  }
   const amount = finalAmount !== null ? finalAmount : effectivePrice * requestedQuantity;
+  if (!Number.isFinite(amount) || amount < 0) throw new Error('Invalid order amount');
   const reservationExpiresAt = RESERVATION_MINUTES
     ? new Date(Date.now() + RESERVATION_MINUTES * 60_000)
     : null;

@@ -108,8 +108,16 @@ const orderScene = new Scenes.WizardScene(
     }
 
     const product = await Product.findById(productId);
-    if (!product || !product.isActive) {
+    if (!product || !product.isActive || product.status === 'hidden') {
       await ctx.reply('❌ This product is no longer available.');
+      return ctx.scene.leave();
+    }
+    if (product.status === 'coming_soon') {
+      await ctx.reply('🔜 This product is coming soon and cannot be ordered yet.');
+      return ctx.scene.leave();
+    }
+    if (product.status === 'out_of_stock') {
+      await ctx.reply('❌ This product is currently out of stock.');
       return ctx.scene.leave();
     }
     if (!product.isInStock()) {
@@ -666,7 +674,12 @@ orderScene.action(/^order_pick_id:(.+)$/, async (ctx) => {
   await ctx.answerCbQuery();
   const entryId = ctx.match[1];
   const AddressBookModel = require('../models/AddressBook');
-  const entry = await AddressBookModel.findById(entryId);
+  // Ownership-scoped: forwarded/crafted buttons must not read another
+  // customer's saved game/zone IDs.
+  const owner = await User.findByTelegramId(ctx.from.id);
+  const entry = owner && /^[a-f0-9]{24}$/i.test(entryId)
+    ? await AddressBookModel.findOne({ _id: entryId, userId: owner._id })
+    : null;
   if (!entry) return ctx.reply('❌ ID not found.');
 
   const sess = ctx.session.orderSession;
@@ -839,9 +852,11 @@ orderScene.action('order_final_confirm', async (ctx) => {
       gameName: sess.gameName,
       promoCode: sess.promoCode,
       promoDiscount: sess.promoDiscount,
-      tierDiscount: sess.tierDiscount || 0,
+      // tierDiscount is stored per-unit in the session; order record wants total
+      tierDiscount: (sess.tierDiscount || 0) * (sess.orderQuantity || 1),
       tierDiscountPct: sess.tierDiscountPct || 0,
       finalAmount: sess.finalAmount,
+      quantity: sess.orderQuantity || 1,
       checkoutData: checkoutDataArr,
     });
 

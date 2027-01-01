@@ -13,14 +13,36 @@ const { t } = require('../utils/i18n');
 const Nav = require('../services/NavigationService');
 
 const MAX_RESULTS = 20;
+const MAX_QUERY_LENGTH = 80;
+// Fetch extra candidates so in-stock-first sorting isn't limited to the
+// cheapest 20 before reordering.
+const FETCH_LIMIT = 100;
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isOrderable(p = {}) {
+  if (['out_of_stock', 'coming_soon', 'hidden'].includes(p.status)) return false;
+  return p.stockCount === -1 || Number(p.stockCount) > 0;
+}
+
+// Flash-aware price for lean docs (no getEffectivePrice method): flash counts
+// only when 0 < flash < finalPrice and now is inside the flash window.
+function effectivePrice(p = {}, now = new Date()) {
+  const finalPrice = Number(p.finalPrice) || 0;
+  const flash = Number(p.flashSalePrice);
+  const start = p.flashSaleStart ? new Date(p.flashSaleStart) : null;
+  const end = p.flashSaleEnd ? new Date(p.flashSaleEnd) : null;
+  const isFlashSale = flash > 0 && flash < finalPrice
+    && start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())
+    && now >= start && now <= end;
+  return { price: isFlashSale ? flash : finalPrice, isFlashSale: Boolean(isFlashSale) };
+}
+
 async function runSearch(ctx, rawQuery) {
   const theme = ThemeService.getTheme(ctx.user);
-  const q = (rawQuery || '').trim();
+  const q = (rawQuery || '').trim().slice(0, MAX_QUERY_LENGTH);
 
   if (q.length < 2) {
     return ctx.reply(
@@ -32,14 +54,21 @@ async function runSearch(ctx, rawQuery) {
     );
   }
 
-  const products = await Product.find({
-    name: { $regex: escapeRegex(q), $options: 'i' },
+  const regex = { $regex: escapeRegex(q), $options: 'i' };
+  const found = await Product.find({
+    $or: [{ name: regex }, { category: regex }],
     isActive: true,
     status: { $nin: ['hidden'] },
   })
     .sort({ finalPrice: 1 })
-    .limit(MAX_RESULTS)
+    .limit(FETCH_LIMIT)
     .lean();
+
+  // In-stock first, then cheapest (flash-aware) first.
+  const products = found
+    .sort((a, b) => (Number(isOrderable(b)) - Number(isOrderable(a)))
+      || (effectivePrice(a).price - effectivePrice(b).price))
+    .slice(0, MAX_RESULTS);
 
   if (!products.length) {
     return ctx.reply(
@@ -51,17 +80,23 @@ async function runSearch(ctx, rawQuery) {
     );
   }
 
-  const rows = products.map((p) => [
-    Markup.button.callback(
-      `${theme.emoji.item} ${truncate(p.name, 28)} — ${price(p.finalPrice)}`,
-      `product:${p._id}`,
-    ),
-  ]);
+  const rows = products.map((p) => {
+    const eff = effectivePrice(p);
+    return [
+      Markup.button.callback(
+        `${isOrderable(p) ? theme.emoji.item : '🔴'} ${truncate(p.name, 28)} — ${eff.isFlashSale ? '🔥' : ''}${price(eff.price)}`,
+        `product:${p._id}`,
+      ),
+    ];
+  });
 
   const text = buildMessage(theme, [{
     title: t(ctx, 'shop.search_title'),
     lines: [
       `${theme.emoji.bullet} ${products.length} ${t(ctx, 'shop.search_results_for')} "${q}"`,
+      products.length === MAX_RESULTS
+        ? `${theme.emoji.bullet} Showing first ${MAX_RESULTS} results — refine your search for more.`
+        : null,
       `${theme.emoji.bullet} ${t(ctx, 'shop.tap_to_order')}`,
     ],
   }]);
