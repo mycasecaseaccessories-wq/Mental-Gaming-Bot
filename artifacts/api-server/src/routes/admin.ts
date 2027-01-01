@@ -289,12 +289,64 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
     // `!terminal.includes(order.status)` guard prevents double-restoring if an
     // admin re-applies Cancelled/Refunded.
     if (terminal.includes(status) && !terminal.includes(order.status)) {
-      const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number };
+      // Refund the wallet exactly once (deterministic REFUND-<orderId>
+      // ledger reference; duplicate insert reverses the credit). Matches
+      // bot OrderService.cancelAndRefund — previously this path cancelled
+      // the order and restored stock but kept the customer's money.
+      const oMoney = order as OrderDoc & {
+        amount?: number; paidWith?: string; coinCost?: number;
+      };
+      const refundField = oMoney.paidWith === "coin" ? "balanceCoin" : "balanceKS";
+      const refundAmount = oMoney.paidWith === "coin" ? (oMoney.coinCost ?? 0) : (oMoney.amount ?? 0);
+      if (refundAmount > 0) {
+        const users = await getCollection<UserDoc>("users");
+        const txs = await getCollection<TxDoc>("transactions");
+        const credited = await users.findOneAndUpdate(
+          { _id: order.userId },
+          { $inc: { [refundField]: refundAmount } } as never,
+          { returnDocument: "after" },
+        );
+        if (!credited) {
+          await orders.updateOne({ _id: order._id, status }, { $set: { status: order.status } });
+          res.status(404).json({ error: "Order user not found; status restored" });
+          return;
+        }
+        const after = (credited as unknown as Record<string, number>)[refundField] ?? refundAmount;
+        try {
+          await txs.insertOne({
+            _id: new ObjectId(),
+            userId: order.userId,
+            type: "Refund",
+            wallet: refundField === "balanceCoin" ? "Coin" : "KS",
+            amount: refundAmount,
+            balanceBefore: after - refundAmount,
+            balanceAfter: after,
+            txId: `REFUND-${order._id.toString()}`,
+            status: "Completed",
+            note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
+            timestamp: new Date(),
+          } as never);
+          await orders.updateOne(
+            { _id: order._id },
+            { $set: { refundTransactionId: `REFUND-${order._id.toString()}` } } as never,
+          );
+        } catch (ledgerErr) {
+          await users.updateOne(
+            { _id: order.userId },
+            { $inc: { [refundField]: -refundAmount } } as never,
+          ).catch(() => {});
+          if ((ledgerErr as { code?: number })?.code !== 11000) throw ledgerErr;
+          // 11000 = refund already recorded for this order; credit reversed.
+        }
+      }
+      const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number; reservationUnits?: number };
       if (oExt.productId) {
         const products = await getCollection<{ _id: ObjectId; stockCount: number }>("products");
         const prod = await products.findOne({ _id: oExt.productId });
         if (prod && prod.stockCount !== -1) {
-          const qty = oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
+          const qty = oExt.reservationUnits && oExt.reservationUnits > 0
+            ? oExt.reservationUnits
+            : (oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1);
           await products.updateOne({ _id: oExt.productId }, { $inc: { stockCount: qty } });
         }
       }
