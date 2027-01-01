@@ -108,8 +108,16 @@ const orderScene = new Scenes.WizardScene(
     }
 
     const product = await Product.findById(productId);
-    if (!product || !product.isActive) {
+    if (!product || !product.isActive || product.status === 'hidden') {
       await ctx.reply('❌ This product is no longer available.');
+      return ctx.scene.leave();
+    }
+    if (product.status === 'coming_soon') {
+      await ctx.reply('🔜 This product is coming soon and cannot be ordered yet.');
+      return ctx.scene.leave();
+    }
+    if (product.status === 'out_of_stock') {
+      await ctx.reply('❌ This product is currently out of stock.');
       return ctx.scene.leave();
     }
     if (!product.isInStock()) {

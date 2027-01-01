@@ -97,6 +97,7 @@ async function getCachedCatalogProducts(catalogId, categoryName) {
     () => require('../models/Product')
       .find({
         isActive: true,
+        status: { $nin: ['hidden'] },
         $or: [
           { catalogId },
           { catalogId: { $in: [null, undefined] }, category: categoryName },

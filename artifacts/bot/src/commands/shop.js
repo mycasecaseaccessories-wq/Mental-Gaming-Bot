@@ -30,8 +30,79 @@ function productLogo(product = {}) {
   return logos.find(([pattern]) => pattern.test(n))?.[1] || '📦';
 }
 
+const BLOCKED_STATUSES = ['out_of_stock', 'coming_soon', 'hidden'];
+
 function isInStock(product = {}) {
+  if (BLOCKED_STATUSES.includes(product.status)) return false;
   return product.stockCount === -1 || Number(product.stockCount) > 0;
+}
+
+// Flash-aware effective price, mirroring the API rule: a flash price counts
+// only when 0 < flash < finalPrice and now is inside the flash window.
+// Works on lean docs (no getEffectivePrice method) and mongoose docs alike.
+function effectivePrice(product = {}, now = new Date()) {
+  const finalPrice = Number(product.finalPrice) || 0;
+  const flash = Number(product.flashSalePrice);
+  const start = product.flashSaleStart ? new Date(product.flashSaleStart) : null;
+  const end = product.flashSaleEnd ? new Date(product.flashSaleEnd) : null;
+  const isFlashSale = flash > 0 && flash < finalPrice
+    && start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())
+    && now >= start && now <= end;
+  return { price: isFlashSale ? flash : finalPrice, isFlashSale: Boolean(isFlashSale) };
+}
+
+// ── Category folder view: pagination + sort + filter ─────────────────────────
+// Folder id: `cat:<catalogId>` (legacy) or
+// `cat:<catalogId>:p<page>:<sort>:<filter>`.
+const CAT_SORTS = ['default', 'price_asc', 'price_desc', 'name'];
+const CAT_FILTERS = ['all', 'instock'];
+const CAT_PAGE_SIZE = 20;
+const SORT_LABELS = { default: 'Default', price_asc: 'Price ↑', price_desc: 'Price ↓', name: 'Name' };
+
+function parseCatFolder(folderId) {
+  const parts = String(folderId || '').split(':');
+  if (parts[0] !== 'cat' || !parts[1]) return null;
+  const pageMatch = /^p(\d+)$/.exec(parts[2] || '');
+  const page = pageMatch ? Math.max(1, parseInt(pageMatch[1], 10) || 1) : 1;
+  return {
+    catId: parts[1],
+    page,
+    sort: CAT_SORTS.includes(parts[3]) ? parts[3] : 'default',
+    filter: CAT_FILTERS.includes(parts[4]) ? parts[4] : 'all',
+  };
+}
+
+function buildCatFolder(catId, page = 1, sort = 'default', filter = 'all') {
+  return `cat:${catId}:p${Math.max(1, page)}:${CAT_SORTS.includes(sort) ? sort : 'default'}:${CAT_FILTERS.includes(filter) ? filter : 'all'}`;
+}
+
+// Pure view computation: filter → sort (out-of-stock always last) → paginate.
+function applyCatalogView(products, { sort = 'default', filter = 'all', page = 1, pageSize = CAT_PAGE_SIZE } = {}) {
+  const safeSort = CAT_SORTS.includes(sort) ? sort : 'default';
+  const safeFilter = CAT_FILTERS.includes(filter) ? filter : 'all';
+  const size = Math.max(1, Math.floor(pageSize) || CAT_PAGE_SIZE);
+  let list = [...(products || [])];
+  if (safeFilter === 'instock') list = list.filter(isInStock);
+  list.sort((a, b) => {
+    const stockDiff = Number(isInStock(b)) - Number(isInStock(a));
+    if (stockDiff) return stockDiff;
+    if (safeSort === 'price_asc') return effectivePrice(a).price - effectivePrice(b).price;
+    if (safeSort === 'price_desc') return effectivePrice(b).price - effectivePrice(a).price;
+    if (safeSort === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+    return 0; // default: keep incoming (price) order, stable sort
+  });
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const safePage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
+  return {
+    items: list.slice((safePage - 1) * size, safePage * size),
+    total,
+    totalPages,
+    page: safePage,
+    pageSize: size,
+    sort: safeSort,
+    filter: safeFilter,
+  };
 }
 
 function telegramPhotoInput(imageUrl) {
@@ -48,8 +119,9 @@ function productButtonLabel(product, columns = 2) {
   // Name + price so customers see the price without opening every product.
   // Keep the whole label short enough for Telegram inline buttons; a
   // 1-column button is roughly twice as wide, so allow a longer name.
-  const priceLabel = product.finalPrice
-    ? ` · ${Number(product.finalPrice).toLocaleString()} Ks`
+  const eff = effectivePrice(product);
+  const priceLabel = eff.price
+    ? ` · ${eff.isFlashSale ? '🔥' : ''}${Number(eff.price).toLocaleString()} Ks`
     : '';
   const totalBudget = columns === 1 ? 56 : 34;
   const nameBudget = Math.max(8, totalBudget - priceLabel.length);
@@ -186,11 +258,12 @@ Nav.register({
 });
 
 // Dynamic catalog view — handles any catalog (root or sub-catalog), any depth.
-// folderId format: `cat:<catalogId>`
+// folderId format: `cat:<catalogId>` or `cat:<catalogId>:p<page>:<sort>:<filter>`
 Nav.registerDynamic({
   match: (id) => id.startsWith('cat:'),
   build: async (ctx, theme, folderId) => {
-    const catId = folderId.slice(4);
+    const parsed = parseCatFolder(folderId) || { catId: '', page: 1, sort: 'default', filter: 'all' };
+    const { catId, sort, filter } = parsed;
 
     let cat = null;
     try {
@@ -217,9 +290,14 @@ Nav.registerDynamic({
       };
     }
 
-    const subRows = Nav.buildRows(subCatalogs.map((k) => Nav.folderButton(`${k.emoji || '📁'} ${k.name}`, `cat:${k._id}`)), 2);
-    const columns = products.length <= SINGLE_COLUMN_MAX_PRODUCTS ? 1 : 2;
-    const productButtons = sortInStockFirst(products).map((p) =>
+    const view = applyCatalogView(products, { sort, filter, page: parsed.page, pageSize: CAT_PAGE_SIZE });
+
+    // Sub-catalogs only on page 1 so later pages stay product-focused.
+    const subRows = view.page === 1
+      ? Nav.buildRows(subCatalogs.map((k) => Nav.folderButton(`${k.emoji || '📁'} ${k.name}`, `cat:${k._id}`)), 2)
+      : [];
+    const columns = view.items.length <= SINGLE_COLUMN_MAX_PRODUCTS ? 1 : 2;
+    const productButtons = view.items.map((p) =>
       withStyle(
         Markup.button.callback(productButtonLabel(p, columns), `product:${p._id}`),
         isInStock(p) ? 'success' : 'danger'
@@ -227,21 +305,48 @@ Nav.registerDynamic({
     );
     const prodRows = Nav.buildRows(productButtons, columns);
 
+    const controlRows = [];
+    if (products.length) {
+      const nextSort = CAT_SORTS[(CAT_SORTS.indexOf(sort) + 1) % CAT_SORTS.length];
+      controlRows.push([
+        Markup.button.callback(
+          filter === 'instock' ? '✅ In stock only' : '○ In stock only',
+          `nav:go:${buildCatFolder(cat._id, 1, sort, filter === 'instock' ? 'all' : 'instock')}`
+        ),
+        Markup.button.callback(
+          `⇅ Sort: ${SORT_LABELS[sort]}`,
+          `nav:go:${buildCatFolder(cat._id, 1, nextSort, filter)}`
+        ),
+      ]);
+    }
+
+    const pageRows = [];
+    if (view.totalPages > 1) {
+      const row = [];
+      if (view.page > 1) row.push(Markup.button.callback('⬅ Prev', `nav:go:${buildCatFolder(cat._id, view.page - 1, sort, filter)}`));
+      row.push(Markup.button.callback(`Page ${view.page}/${view.totalPages}`, `nav:go:${buildCatFolder(cat._id, view.page, sort, filter)}`));
+      if (view.page < view.totalPages) row.push(Markup.button.callback('Next ➡', `nav:go:${buildCatFolder(cat._id, view.page + 1, sort, filter)}`));
+      pageRows.push(row);
+    }
+
     const lines = [];
     if (cat.description) lines.push(cat.description, '');
     if (products.length) {
-      lines.push(`${theme.emoji.bullet} ${products.length} ${t(ctx, 'shop.packages_available')}`);
-      lines.push(`${theme.emoji.bullet} ${t(ctx, 'shop.tap_to_order')}`);
+      lines.push(`${theme.emoji.bullet} ${view.total} ${t(ctx, 'shop.packages_available')}${filter === 'instock' ? ' (in stock only)' : ''}`);
+      if (view.totalPages > 1) lines.push(`${theme.emoji.bullet} Page ${view.page}/${view.totalPages}`);
+      lines.push(view.items.length
+        ? `${theme.emoji.bullet} ${t(ctx, 'shop.tap_to_order')}`
+        : `${theme.emoji.warning} ${t(ctx, 'shop.no_products')}`);
     } else {
       lines.push(`${theme.emoji.bullet} ${t(ctx, 'shop.select_package')}:`);
     }
 
     const text = buildMessage(theme, [{ title, lines }]);
-    return { text, keyboard: Markup.inlineKeyboard([...subRows, ...prodRows, backRow()]) };
+    return { text, keyboard: Markup.inlineKeyboard([...subRows, ...controlRows, ...prodRows, ...pageRows, backRow()]) };
   },
 });
 
-module.exports = function registerShop(bot) {
+function registerShop(bot) {
   // Compact announcement category button → open the full category inside the bot.
   // This reuses the existing shop/catalog renderer, so stock, product details,
   // pagination/navigation and checkout remain on the established path.
@@ -284,6 +389,10 @@ module.exports = function registerShop(bot) {
     await ctx.answerCbQuery('This product is currently out of stock.', { show_alert: true });
   });
 
+  bot.action('shop_coming_soon', async (ctx) => {
+    await ctx.answerCbQuery('🔜 Coming soon — this product is not orderable yet.', { show_alert: true });
+  });
+
   bot.action(/^product:([a-f0-9]{24})$/i, async (ctx) => {
     await ctx.answerCbQuery();
     const productId = ctx.match[1];
@@ -296,7 +405,7 @@ module.exports = function registerShop(bot) {
 
     try {
       product = await Product.findById(productId).catch(() => null);
-      if (!product || !product.isActive) return resolveMessage(ctx, ref, t(ctx, 'shop.product_not_found'),
+      if (!product || !product.isActive || product.status === 'hidden') return resolveMessage(ctx, ref, t(ctx, 'shop.product_not_found'),
         Markup.inlineKeyboard([Nav.backHomeRow('nav:go:shop', '🛒 Shop')]));
 
       const theme = require('../services/ThemeService').getTheme(ctx.user);
@@ -309,7 +418,7 @@ module.exports = function registerShop(bot) {
         lines: [
           `${theme.emoji.folder} ${t(ctx, 'shop.category')}: ${product.category}`,
           `🌍 ${t(ctx, 'shop.region')}: ${product.region}`,
-          `${theme.emoji.money} ${t(ctx, 'shop.price')}: ${theme.format.bold(price(product.finalPrice))}`,
+          `${theme.emoji.money} ${t(ctx, 'shop.price')}: ${(() => { const eff = effectivePrice(product); return eff.isFlashSale ? `~~${price(product.finalPrice)}~~ → ${theme.format.bold(price(eff.price))} 🔥` : theme.format.bold(price(product.finalPrice)); })()}`,
           `📦 ${t(ctx, 'shop.stock')}: ${stockLabel}`,
           product.planDuration ? `🗓 Duration: ${product.planDuration}` : null,
           product.accountSource ? `👤 Account: ${product.accountSource}` : null,
@@ -325,9 +434,11 @@ module.exports = function registerShop(bot) {
         ? `https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${botUsername}?start=product_${product._id}`)}&text=${encodeURIComponent(`🎮 ${product.name} — Mental Gaming Store`)}`
         : null;
       const inStock = isInStock(product);
-      const orderButton = inStock
-        ? withStyle(Markup.button.callback(t(ctx, 'shop.order_now'), `order_start:${product._id}`), 'success')
-        : withStyle(Markup.button.callback('📦 Out of Stock', 'shop_out_of_stock'), 'danger');
+      const orderButton = product.status === 'coming_soon'
+        ? withStyle(Markup.button.callback('🔜 Coming Soon', 'shop_coming_soon'), 'primary')
+        : inStock
+          ? withStyle(Markup.button.callback(t(ctx, 'shop.order_now'), `order_start:${product._id}`), 'success')
+          : withStyle(Markup.button.callback('📦 Out of Stock', 'shop_out_of_stock'), 'danger');
 
       // Product cards return explicitly to the shop/category folder.
       const history = ctx.session?.nav?.history || [];
@@ -372,3 +483,18 @@ module.exports = function registerShop(bot) {
     }
   });
 };
+
+// Pure helpers exported for tests (registerShop remains the default export).
+registerShop.helpers = {
+  isInStock,
+  effectivePrice,
+  parseCatFolder,
+  buildCatFolder,
+  applyCatalogView,
+  productButtonLabel,
+  CAT_SORTS,
+  CAT_FILTERS,
+  CAT_PAGE_SIZE,
+};
+Object.assign(registerShop, registerShop.helpers);
+module.exports = registerShop;

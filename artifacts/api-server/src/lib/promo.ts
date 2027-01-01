@@ -17,8 +17,14 @@ export interface PromoDoc {
 }
 
 export function calcPromoDiscount(promo: PromoDoc, amount: number): number {
-  if (promo.discountType === "Flat") return Math.min(promo.value, amount);
-  return Math.floor((promo.value / 100) * amount);
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (!Number.isFinite(promo.value)) return 0;
+  const raw =
+    promo.discountType === "Flat"
+      ? promo.value
+      : Math.floor((promo.value / 100) * amount);
+  // Discount is always clamped to 0..amount (no negative or over-total).
+  return Math.max(0, Math.min(raw, amount));
 }
 
 export interface PromoValidation {
