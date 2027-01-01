@@ -39,7 +39,7 @@ router.get("/addresses", async (req: Request, res: Response) => {
   const filter: Filter<AddressDoc> = { userId: u._id };
   const gn = req.query["gameName"];
   if (typeof gn === "string" && gn.trim()) {
-    filter.gameName = { $regex: gn.trim(), $options: "i" };
+    filter.gameName = { $regex: gn.trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
   }
   const docs = await col.find(filter).sort({ isDefault: -1, createdAt: -1 }).toArray();
   res.json({ addresses: docs.map(pub) });
@@ -48,21 +48,21 @@ router.get("/addresses", async (req: Request, res: Response) => {
 // ── POST /addresses ─────────────────────────────────────────────────────────
 router.post("/addresses", async (req: Request, res: Response) => {
   const u = req.storeUser as StoreUser;
-  const body = req.body as {
+  const body = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as {
     gameName?: string;
     gameId?: string;
     zoneId?: string;
     nickname?: string;
     setDefault?: boolean;
   };
-  const gameName = (body.gameName ?? "").trim();
-  const gameId = (body.gameId ?? "").trim();
+  const gameName = (typeof body.gameName === "string" ? body.gameName : "").trim().slice(0, 100);
+  const gameId = (typeof body.gameId === "string" ? body.gameId : "").trim().slice(0, 100);
   if (!gameName || !gameId) {
     res.status(400).json({ error: "Game name and ID are required" });
     return;
   }
-  const zoneId = body.zoneId?.trim() ? body.zoneId.trim() : null;
-  const nickname = body.nickname?.trim() ? body.nickname.trim() : gameId;
+  const zoneId = typeof body.zoneId === "string" && body.zoneId.trim() ? body.zoneId.trim().slice(0, 100) : null;
+  const nickname = typeof body.nickname === "string" && body.nickname.trim() ? body.nickname.trim().slice(0, 100) : gameId;
 
   const col = await getCollection<AddressDoc>("addressbooks");
   const existing = await col.find({ userId: u._id, gameName }).toArray();

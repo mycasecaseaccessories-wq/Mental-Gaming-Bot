@@ -47,12 +47,10 @@ async function getDynamicWhitelist(): Promise<string[]> {
 // ── Client IP extraction ──────────────────────────────────────────────────────
 
 function getClientIp(req: Request): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (forwarded) {
-    const first = Array.isArray(forwarded) ? forwarded[0] : forwarded.split(",")[0];
-    return first.trim();
-  }
-  return req.socket.remoteAddress || req.ip || "";
+  // app.ts sets trust proxy=1, so req.ip is already the real client IP.
+  // Reading X-Forwarded-For directly would let any caller spoof a
+  // whitelisted address.
+  return req.ip || req.socket.remoteAddress || "";
 }
 
 // ── Middleware factory ────────────────────────────────────────────────────────

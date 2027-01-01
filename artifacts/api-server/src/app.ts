@@ -23,7 +23,8 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          // Redact redeem codes etc. embedded in paths from logs.
+          url: req.url?.split("?")[0]?.replace(/\/(codes|redeem)\/[^/]+/gi, "/$1/[redacted]"),
         };
       },
       res(res) {
@@ -118,6 +119,23 @@ const apiLimiter = rateLimit({
 });
 app.use("/api", apiLimiter);
 
+// Stricter per-IP limits on enumeration / paid-AI / upload surfaces.
+const sensitiveLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+for (const path of [
+  "/api/store/promo/validate",
+  "/api/store/rewards/codes",
+  "/api/store/ai-chat",
+  "/api/store/topups",
+  "/api/store/admin",
+]) {
+  app.use(path, sensitiveLimiter);
+}
+
 app.use("/api", router);
 
 // Express 5 forwards rejected async handlers here. Return JSON instead of the
@@ -126,6 +144,11 @@ app.use("/api", router);
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const message = err instanceof Error ? err.message : "Internal server error";
   logger.error({ err }, "API request failed");
+  // Multer upload errors are client errors, not 500s.
+  if ((err as { name?: string })?.name === "MulterError") {
+    res.status(400).json({ error: "Invalid upload" });
+    return;
+  }
   const unavailable = /MONGODB_URI|Mongo|topology|server selection|ECONNREFUSED/i.test(message);
   res.status(unavailable ? 503 : 500).json({
     error: unavailable ? "Store database is unavailable" : "Internal server error",

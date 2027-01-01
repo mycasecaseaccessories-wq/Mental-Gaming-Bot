@@ -57,16 +57,21 @@ function verifyInitData(initData: string, botToken: string): TelegramUser | null
       .update(dataCheckString)
       .digest("hex");
 
-    if (calcHash !== hash) return null;
+    const expected = Buffer.from(hash, "hex");
+    const actual = Buffer.from(calcHash, "hex");
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) return null;
 
     const authDate = Number(params.get("auth_date") || 0);
     if (!authDate) return null;
     const ageSec = Math.floor(Date.now() / 1000) - authDate;
-    if (ageSec > 60 * 60 * 24) return null;
+    // 1h window (was 24h) and reject future-dated payloads.
+    if (ageSec < -300 || ageSec > 60 * 60) return null;
 
     const userRaw = params.get("user");
     if (!userRaw) return null;
-    return JSON.parse(userRaw) as TelegramUser;
+    const user = JSON.parse(userRaw) as TelegramUser;
+    if (!Number.isInteger(user.id) || user.id <= 0) return null;
+    return user;
   } catch {
     return null;
   }
@@ -79,7 +84,8 @@ function verifyLoginWidgetData(raw: string, botToken: string): TelegramUser | nu
     const authDate = Number(payload.auth_date || 0);
     const id = Number(payload.id || 0);
     if (!hash || !authDate || !Number.isFinite(id) || id <= 0) return null;
-    if (Math.floor(Date.now() / 1000) - authDate > 60 * 60 * 24) return null;
+    const ageSec = Math.floor(Date.now() / 1000) - authDate;
+    if (ageSec < -300 || ageSec > 60 * 60) return null;
 
     const dataCheckString = Object.entries(payload)
       .filter(([key, value]) => key !== "hash" && value !== undefined && value !== null)
