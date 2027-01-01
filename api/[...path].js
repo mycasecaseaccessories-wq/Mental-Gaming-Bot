@@ -22802,14 +22802,14 @@ var require_etag = __commonJS({
   "node_modules/.pnpm/etag@1.8.1/node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto7 = require("crypto");
+    var crypto8 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto7.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto8.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -26348,17 +26348,17 @@ var require_content_disposition = __commonJS({
 // node_modules/.pnpm/cookie-signature@1.2.2/node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/.pnpm/cookie-signature@1.2.2/node_modules/cookie-signature/index.js"(exports2) {
-    var crypto7 = require("crypto");
+    var crypto8 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" != typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto7.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto8.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(input, secret) {
       if ("string" != typeof input) throw new TypeError("Signed cookie string must be provided.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
       var tentativeValue = input.slice(0, input.lastIndexOf(".")), expectedInput = exports2.sign(tentativeValue, secret), expectedBuffer = Buffer.from(expectedInput), inputBuffer = Buffer.from(input);
-      return expectedBuffer.length === inputBuffer.length && crypto7.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
+      return expectedBuffer.length === inputBuffer.length && crypto8.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
     };
   }
 });
@@ -34800,8 +34800,8 @@ var require_bson = __commonJS({
       return crypto.getRandomValues(nodeJsByteUtils.allocate(byteLength));
     }
     var nodejsRandomBytes = (() => {
-      const { crypto: crypto7 } = globalThis;
-      if (crypto7 != null && typeof crypto7.getRandomValues === "function") {
+      const { crypto: crypto8 } = globalThis;
+      if (crypto8 != null && typeof crypto8.getRandomValues === "function") {
         return nodejsSecureRandomBytes;
       } else {
         return nodejsMathRandomBytes;
@@ -34906,10 +34906,10 @@ var require_bson = __commonJS({
       return webByteUtils.fromNumberArray(Array.from({ length: byteLength }, () => Math.floor(Math.random() * 256)));
     }
     var webRandomBytes = (() => {
-      const { crypto: crypto7 } = globalThis;
-      if (crypto7 != null && typeof crypto7.getRandomValues === "function") {
+      const { crypto: crypto8 } = globalThis;
+      if (crypto8 != null && typeof crypto8.getRandomValues === "function") {
         return (byteLength) => {
-          return crypto7.getRandomValues(webByteUtils.allocate(byteLength));
+          return crypto8.getRandomValues(webByteUtils.allocate(byteLength));
         };
       } else {
         if (isReactNative()) {
@@ -37115,7 +37115,7 @@ var require_bson = __commonJS({
       hexCharCodeToNibble[c] = c - 55;
     for (let c = 97; c <= 102; c++)
       hexCharCodeToNibble[c] = c - 87;
-    var ObjectId11 = class _ObjectId extends BSONValue {
+    var ObjectId13 = class _ObjectId extends BSONValue {
       get _bsontype() {
         return "ObjectId";
       }
@@ -37857,7 +37857,7 @@ var require_bson = __commonJS({
           value = ByteUtils.toUTF8(buffer2, index, index + stringSize - 1, shouldValidateKey);
           index = index + stringSize;
         } else if (elementType === BSON_DATA_OID) {
-          value = new ObjectId11(buffer2, index);
+          value = new ObjectId13(buffer2, index);
           index = index + 12;
         } else if (elementType === BSON_DATA_INT && promoteValues === false) {
           value = new Int32(NumberUtils.getInt32LE(buffer2, index));
@@ -38112,7 +38112,7 @@ var require_bson = __commonJS({
           const oidBuffer = ByteUtils.allocateUnsafe(12);
           for (let i2 = 0; i2 < 12; i2++)
             oidBuffer[i2] = buffer2[index + i2];
-          const oid = new ObjectId11(oidBuffer);
+          const oid = new ObjectId13(oidBuffer);
           index = index + 12;
           value = new DBRef(namespace, oid);
         } else {
@@ -38605,7 +38605,7 @@ var require_bson = __commonJS({
       return value != null && typeof value === "object" && "_bsontype" in value && typeof value._bsontype === "string";
     }
     var keysToCodecs = {
-      $oid: ObjectId11,
+      $oid: ObjectId13,
       $binary: Binary,
       $uuid: Binary,
       $symbol: BSONSymbol,
@@ -38791,7 +38791,7 @@ var require_bson = __commonJS({
       Long: (o) => Long.fromBits(o.low != null ? o.low : o.low_, o.low != null ? o.high : o.high_, o.low != null ? o.unsigned : o.unsigned_),
       MaxKey: () => new MaxKey(),
       MinKey: () => new MinKey(),
-      ObjectId: (o) => new ObjectId11(o),
+      ObjectId: (o) => new ObjectId13(o),
       BSONRegExp: (o) => new BSONRegExp(o.pattern, o.options),
       BSONSymbol: (o) => new BSONSymbol(o.value),
       Timestamp: (o) => Timestamp.fromBits(o.low, o.high)
@@ -39062,7 +39062,7 @@ var require_bson = __commonJS({
       MaxKey,
       MinKey,
       NumberUtils,
-      ObjectId: ObjectId11,
+      ObjectId: ObjectId13,
       Timestamp,
       UUID,
       bsonType,
@@ -39095,7 +39095,7 @@ var require_bson = __commonJS({
     exports2.MaxKey = MaxKey;
     exports2.MinKey = MinKey;
     exports2.NumberUtils = NumberUtils;
-    exports2.ObjectId = ObjectId11;
+    exports2.ObjectId = ObjectId13;
     exports2.Timestamp = Timestamp;
     exports2.UUID = UUID;
     exports2.bsonType = bsonType;
@@ -80504,7 +80504,7 @@ var require_disk = __commonJS({
     var fs = require("fs");
     var os = require("os");
     var path = require("path");
-    var crypto7 = require("crypto");
+    var crypto8 = require("crypto");
     var pipeline = require("stream").pipeline;
     var MulterError = require_multer_error();
     var openStreams = /* @__PURE__ */ new WeakMap();
@@ -80516,7 +80516,7 @@ var require_disk = __commonJS({
       if (flush.onClosed) flush.onClosed();
     }
     function getFilename(req, file, cb) {
-      crypto7.randomBytes(16, function(err, raw) {
+      crypto8.randomBytes(16, function(err, raw) {
         cb(err, err ? void 0 : raw.toString("hex"));
       });
     }
@@ -88207,7 +88207,31 @@ function calcPromoDiscount(promo, amount) {
   const raw = promo.discountType === "Flat" ? promo.value : Math.floor(promo.value / 100 * amount);
   return Math.max(0, Math.min(raw, amount));
 }
-async function validatePromo(code, userId, amount) {
+function promoAppliesToProduct(promo, product = {}) {
+  const scope = promo.scopeType || "all";
+  if (scope === "all") return true;
+  if (scope === "category") {
+    if (!product.category) return false;
+    return (promo.scopeCategories || []).some(
+      (c) => c.toLowerCase() === String(product.category).toLowerCase()
+    );
+  }
+  if (scope === "product") {
+    if (!product.productId) return false;
+    return (promo.scopeProducts || []).some(
+      (p) => p.toString() === product.productId.toString()
+    );
+  }
+  return true;
+}
+function promoScopeText(promo) {
+  if (!promo.scopeType || promo.scopeType === "all") return "All products";
+  if (promo.scopeType === "category") {
+    return (promo.scopeCategories || []).join(", ") || "selected categories";
+  }
+  return "selected products";
+}
+async function validatePromo(code, userId, amount, product = null) {
   const promos = await getCollection("promos");
   const promo = await promos.findOne({ code: code.toUpperCase().trim() });
   if (!promo) return { valid: false, error: "Invalid promo code." };
@@ -88223,8 +88247,18 @@ async function validatePromo(code, userId, amount) {
   if (promo.maxUses !== null && promo.currentUses >= promo.maxUses) {
     return { valid: false, error: "This promo code has reached its usage limit." };
   }
-  if (promo.usedBy?.some((u) => u.userId?.toString() === userId.toString())) {
-    return { valid: false, error: "You have already used this promo code." };
+  const perUserLimit = promo.perUserLimit || 1;
+  const userUseCount = (promo.usedBy || []).filter(
+    (u) => u.userId?.toString() === userId.toString()
+  ).length;
+  if (userUseCount >= perUserLimit) {
+    return {
+      valid: false,
+      error: perUserLimit > 1 ? `You have already used this code ${perUserLimit} times (the limit).` : "You have already used this promo code."
+    };
+  }
+  if (product && !promoAppliesToProduct(promo, product)) {
+    return { valid: false, error: `This code only applies to: ${promoScopeText(promo)}.` };
   }
   if (amount < (promo.minOrderAmount || 0)) {
     return {
@@ -88311,13 +88345,6 @@ function effectivePrice(p) {
 }
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-async function runCompensation(label, fn) {
-  try {
-    await fn();
-  } catch (err) {
-    logger.error({ err }, `order compensation failed: ${label}`);
-  }
 }
 function tierDiscountPct(tier) {
   if (tier === "Platinum") return 5;
@@ -88801,176 +88828,223 @@ router3.post("/orders", async (req, res) => {
   const totalFinalAmount = unitFinalAmount * quantity;
   const wallet = "KS";
   const balanceField = "balanceKS";
-  const currentBalance = u.balanceKS;
   const users = await getCollection("users");
   const txs = await getCollection("transactions");
   const promos = await getCollection("promos");
   const now = /* @__PURE__ */ new Date();
   const orderId = new import_mongodb6.ObjectId();
-  let promoDiscount = 0;
-  let promoCodeApplied = null;
-  let consumedPromoId = null;
+  const unitPrice = baseAmount;
+  let validatedPromo = null;
+  let giveawayClaim = null;
   const rawPromo = typeof body.promoCode === "string" ? body.promoCode.trim() : "";
   if (rawPromo) {
-    const v = await validatePromo(rawPromo, u._id, totalFinalAmount);
+    const v = await validatePromo(rawPromo, u._id, totalFinalAmount, {
+      productId: product._id,
+      category: product.category
+    });
     if (!v.valid || !v.promo) {
       return res.status(400).json({ error: v.error || "Invalid promo code" });
     }
-    const consumed = await promos.findOneAndUpdate(
-      {
-        _id: v.promo._id,
-        isActive: true,
-        "usedBy.userId": { $ne: u._id },
-        $and: [
-          { $or: [{ restrictedToUserId: null }, { restrictedToUserId: { $exists: false } }, { restrictedToUserId: u._id }] }
-        ],
-        $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }],
-        $expr: {
-          $and: [
-            {
-              $or: [
-                { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
-                { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] }
-              ]
-            },
-            { $lte: [{ $ifNull: ["$minOrderAmount", 0] }, totalFinalAmount] }
-          ]
-        }
-      },
-      { $push: { usedBy: { userId: u._id, usedAt: now } }, $inc: { currentUses: 1 } },
-      { returnDocument: "after" }
-    );
-    if (!consumed) {
-      return res.status(409).json({ error: "Promo code is no longer available" });
+    validatedPromo = v.promo;
+    const claims = await getCollection("accountgiveawayclaims");
+    giveawayClaim = await claims.findOne({ couponId: validatedPromo._id });
+    if (giveawayClaim && quantity !== 1) {
+      return res.status(400).json({
+        error: "Giveaway coupon can only be used for quantity 1. Please order 1 unit with this coupon."
+      });
     }
-    promoDiscount = Math.max(
-      0,
-      Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount)
-    );
-    promoCodeApplied = consumed.code;
-    consumedPromoId = consumed._id;
   }
-  const rollbackPromo = async () => {
-    if (!consumedPromoId) return;
-    try {
-      await promos.updateOne(
-        { _id: consumedPromoId },
-        { $pull: { usedBy: { userId: u._id } }, $inc: { currentUses: -1 } }
-      );
-    } catch (err) {
-      logger.error({ err }, "promo rollback failed");
-    }
-  };
-  const payableAmount = Math.max(0, totalFinalAmount - promoDiscount);
-  if (currentBalance < payableAmount) {
-    await runCompensation("rollbackPromo", rollbackPromo);
-    return res.status(402).json({
-      error: "Not enough wallet balance",
-      needed: payableAmount,
-      balance: currentBalance
-    });
-  }
-  let stockReserved = false;
-  const restoreStock = async () => {
-    if (!stockReserved || product.stockCount === -1) return;
-    stockReserved = false;
-    try {
-      await products.updateOne(
-        { _id: product._id },
-        { $inc: { stockCount: quantity } }
-      );
-    } catch (err) {
-      logger.error({ err }, "stock restore failed");
-    }
-  };
-  if (product.stockCount !== -1) {
-    const reserved = await products.updateOne(
-      {
-        _id: product._id,
-        isActive: true,
-        status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
-        stockCount: { $gte: quantity }
-      },
-      { $inc: { stockCount: -quantity } }
-    );
-    if (reserved.modifiedCount !== 1) {
-      await runCompensation("rollbackPromo", rollbackPromo);
-      return res.status(409).json({ error: "Not enough stock for the requested quantity" });
-    }
-    stockReserved = true;
-  }
-  const debited = await users.findOneAndUpdate(
-    { _id: u._id, [balanceField]: { $gte: payableAmount } },
-    { $inc: { [balanceField]: -payableAmount }, $set: { lastActive: now } },
-    { returnDocument: "after" }
-  );
-  if (!debited) {
-    await runCompensation("restoreStock", restoreStock);
-    await runCompensation("rollbackPromo", rollbackPromo);
-    return res.status(402).json({ error: "Balance changed, please retry" });
-  }
-  const balanceAfter = debited.balanceKS;
-  const balanceBefore = balanceAfter + payableAmount;
-  const legacyGameId = checkoutData.find((d) => d.key === "game_id")?.value ?? legacyGameIdInput?.trim() ?? null;
-  const legacyZoneId = checkoutData.find((d) => d.key === "zone_id")?.value ?? legacyZoneIdInput?.trim() ?? null;
-  const unitPrice = baseAmount;
-  const orderDoc = {
-    _id: orderId,
-    userId: u._id,
-    productId: product._id,
-    amount: payableAmount,
-    originalAmount: baseAmount * quantity,
-    tierDiscount: tierDiscount * quantity,
-    tierDiscountPct: tierPct,
-    promoCode: promoCodeApplied,
-    promoDiscount,
-    status: "Pending",
-    productType: product.productType,
-    gameId: legacyGameId,
-    zoneId: legacyZoneId,
-    gameName: product.name,
-    catalogId: product.catalogId ?? null,
-    catalogName,
-    quantity,
-    unitPrice,
-    ...idempotencyKey ? { idempotencyKey } : {},
-    transactionId: `ORD-${orderId.toString()}`,
-    balanceAfter,
-    checkoutData,
-    timestamp: now,
-    notes: "Placed via Mini App"
-  };
+  const fail = (status, body2) => Object.assign(new Error(String(body2["error"] ?? "Order failed")), { status, body: body2 });
+  let placed = null;
+  const client = await getClient();
+  const session = client.startSession();
   try {
-    await orders.insertOne(orderDoc);
-    await txs.insertOne({
-      _id: new import_mongodb6.ObjectId(),
-      userId: u._id,
-      type: "Purchase",
-      wallet,
-      amount: -payableAmount,
-      balanceBefore,
-      balanceAfter,
-      txId: `ORD-${orderId.toString()}`,
-      status: "Completed",
-      paymentMethod: null,
-      description: `Order ${orderId.toString()} \u2014 ${product.name}${quantity > 1 ? ` x${quantity}` : ""}${promoCodeApplied ? ` (promo ${promoCodeApplied})` : ""}`,
-      createdAt: now,
-      timestamp: now
-    });
-    stockReserved = false;
-  } catch (err) {
-    await runCompensation("refund", async () => {
-      await users.updateOne(
-        { _id: u._id },
-        { $inc: { [balanceField]: payableAmount } }
+    await session.withTransaction(async () => {
+      placed = null;
+      let promoDiscount2 = 0;
+      let promoCodeApplied2 = null;
+      let usedGiveawayReservation = false;
+      if (validatedPromo) {
+        const consumed = await promos.findOneAndUpdate(
+          {
+            _id: validatedPromo._id,
+            isActive: true,
+            $and: [
+              {
+                $or: [
+                  { restrictedToUserId: null },
+                  { restrictedToUserId: { $exists: false } },
+                  { restrictedToUserId: u._id }
+                ]
+              },
+              {
+                $or: [
+                  // 'all', missing/null, or unknown scope = applies to all
+                  // (bot Promo.appliesToProduct semantics).
+                  { scopeType: { $nin: ["category", "product"] } },
+                  {
+                    scopeType: "category",
+                    scopeCategories: {
+                      $elemMatch: {
+                        $regex: `^${escapeRegExp(product.category || "")}$`,
+                        $options: "i"
+                      }
+                    }
+                  },
+                  { scopeType: "product", scopeProducts: product._id }
+                ]
+              }
+            ],
+            $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }],
+            $expr: {
+              $and: [
+                {
+                  $or: [
+                    { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
+                    { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] }
+                  ]
+                },
+                { $lte: [{ $ifNull: ["$minOrderAmount", 0] }, totalFinalAmount] },
+                // Per-user limit as a count (bot applyPromo), read from the
+                // document itself so a lowered limit applies immediately.
+                {
+                  $lt: [
+                    {
+                      $size: {
+                        $filter: {
+                          input: { $ifNull: ["$usedBy", []] },
+                          as: "used",
+                          cond: { $eq: ["$$used.userId", u._id] }
+                        }
+                      }
+                    },
+                    {
+                      $cond: [
+                        { $gt: [{ $ifNull: ["$perUserLimit", 1] }, 0] },
+                        { $ifNull: ["$perUserLimit", 1] },
+                        1
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          { $push: { usedBy: { userId: u._id, usedAt: now } }, $inc: { currentUses: 1 } },
+          { returnDocument: "after", session }
+        );
+        if (!consumed) {
+          throw fail(409, { error: "Promo code is no longer available" });
+        }
+        promoDiscount2 = Math.max(
+          0,
+          Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount)
+        );
+        promoCodeApplied2 = consumed.code;
+        if (giveawayClaim?.shopStockReserved && !giveawayClaim.shopStockConsumed) {
+          const claims = await getCollection("accountgiveawayclaims");
+          const claimed = await claims.findOneAndUpdate(
+            {
+              _id: giveawayClaim._id,
+              shopStockReserved: true,
+              shopStockConsumed: false
+            },
+            { $set: { shopStockConsumed: true } },
+            { returnDocument: "after", session }
+          );
+          usedGiveawayReservation = !!claimed;
+        }
+      }
+      const payableAmount2 = Math.max(0, totalFinalAmount - promoDiscount2);
+      const reservationUnits = product.stockCount === -1 || usedGiveawayReservation ? 0 : quantity;
+      if (reservationUnits > 0) {
+        const reserved = await products.updateOne(
+          {
+            _id: product._id,
+            isActive: true,
+            status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
+            stockCount: { $gte: quantity }
+          },
+          { $inc: { stockCount: -quantity } },
+          { session }
+        );
+        if (reserved.modifiedCount !== 1) {
+          throw fail(409, { error: "Not enough stock for the requested quantity" });
+        }
+      }
+      const freshUser = await users.findOne({ _id: u._id }, { session });
+      const freshBalance = freshUser?.balanceKS ?? u.balanceKS;
+      if (freshBalance < payableAmount2) {
+        throw fail(402, {
+          error: "Not enough wallet balance",
+          needed: payableAmount2,
+          balance: freshBalance
+        });
+      }
+      const debited = await users.findOneAndUpdate(
+        { _id: u._id, [balanceField]: { $gte: payableAmount2 } },
+        { $inc: { [balanceField]: -payableAmount2 }, $set: { lastActive: now } },
+        { returnDocument: "after", session }
       );
+      if (!debited) {
+        throw fail(402, { error: "Balance changed, please retry" });
+      }
+      const balanceAfter2 = debited.balanceKS;
+      const balanceBefore = balanceAfter2 + payableAmount2;
+      const legacyGameId = checkoutData.find((d) => d.key === "game_id")?.value ?? legacyGameIdInput?.trim() ?? null;
+      const legacyZoneId = checkoutData.find((d) => d.key === "zone_id")?.value ?? legacyZoneIdInput?.trim() ?? null;
+      const orderDoc = {
+        _id: orderId,
+        userId: u._id,
+        productId: product._id,
+        amount: payableAmount2,
+        originalAmount: baseAmount * quantity,
+        tierDiscount: tierDiscount * quantity,
+        tierDiscountPct: tierPct,
+        promoCode: promoCodeApplied2,
+        promoDiscount: promoDiscount2,
+        status: "Pending",
+        productType: product.productType,
+        gameId: legacyGameId,
+        zoneId: legacyZoneId,
+        gameName: product.name,
+        catalogId: product.catalogId ?? null,
+        catalogName,
+        quantity,
+        unitPrice,
+        reservationUnits,
+        reservationReleasedAt: null,
+        ...idempotencyKey ? { idempotencyKey } : {},
+        transactionId: `ORD-${orderId.toString()}`,
+        balanceAfter: balanceAfter2,
+        checkoutData,
+        timestamp: now,
+        notes: "Placed via Mini App"
+      };
+      await orders.insertOne(orderDoc, { session });
+      await txs.insertOne(
+        {
+          _id: new import_mongodb6.ObjectId(),
+          userId: u._id,
+          type: "Purchase",
+          wallet,
+          amount: -payableAmount2,
+          balanceBefore,
+          balanceAfter: balanceAfter2,
+          txId: `ORD-${orderId.toString()}`,
+          status: "Completed",
+          paymentMethod: null,
+          description: `Order ${orderId.toString()} \u2014 ${product.name}${quantity > 1 ? ` x${quantity}` : ""}${promoCodeApplied2 ? ` (promo ${promoCodeApplied2})` : ""}`,
+          createdAt: now,
+          timestamp: now
+        },
+        { session }
+      );
+      placed = { payableAmount: payableAmount2, promoDiscount: promoDiscount2, promoCodeApplied: promoCodeApplied2, balanceAfter: balanceAfter2 };
     });
-    await runCompensation("restoreStock", restoreStock);
-    await runCompensation("deleteOrder", async () => {
-      await orders.deleteOne({ _id: orderId });
-    });
-    await runCompensation("rollbackPromo", rollbackPromo);
-    if (err?.code === 11e3 && idempotencyKey) {
+  } catch (err) {
+    const failure2 = err;
+    if (failure2?.code === 11e3 && idempotencyKey) {
       const existing = await orders.findOne({ userId: u._id, idempotencyKey });
       if (existing) {
         return res.status(200).json({
@@ -88986,8 +89060,15 @@ router3.post("/orders", async (req, res) => {
         });
       }
     }
+    if (failure2?.status && failure2?.body) {
+      return res.status(failure2.status).json(failure2.body);
+    }
     throw err;
+  } finally {
+    await session.endSession();
   }
+  if (!placed) throw new Error("Order placement did not complete");
+  const { payableAmount, promoDiscount, promoCodeApplied, balanceAfter } = placed;
   void getClient();
   return res.json({
     orderId: orderId.toString(),
@@ -89050,6 +89131,8 @@ router3.get("/orders/:id", async (req, res) => {
     checkoutData: o.checkoutData ?? [],
     quantity: o.quantity ?? 1,
     unitPrice: o.unitPrice ?? null,
+    // Digital codes / delivery payload, only once the order is delivered.
+    deliveredData: o.status === "Success" ? o.deliveredData ?? null : null,
     statusHistory: (o.statusHistory ?? []).map((entry) => ({
       status: entry.status,
       at: entry.at,
@@ -90264,7 +90347,7 @@ var support_default = router5;
 
 // artifacts/api-server/src/routes/admin.ts
 var import_express7 = __toESM(require_express2(), 1);
-var import_mongodb14 = __toESM(require_lib7(), 1);
+var import_mongodb16 = __toESM(require_lib7(), 1);
 
 // artifacts/api-server/src/middlewares/adminProductServiceAuth.ts
 var import_node_crypto5 = require("node:crypto");
@@ -90523,6 +90606,457 @@ router6.patch("/catalogs/:id", adminProductServiceAuth, (req, res) => void updat
 router6.post("/media", adminProductServiceAuth, (req, res) => void uploadPortalImage(req, res));
 var adminPortalAssets_default = router6;
 
+// artifacts/api-server/src/lib/topupRewards.ts
+var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_mongodb14 = __toESM(require_lib7(), 1);
+async function getSystemStatus() {
+  const coll = await getCollection("systemstatuses");
+  return coll.findOne({ _id: "global" });
+}
+async function writeAudit(adminId, action, targetId, details, targetType = "System") {
+  try {
+    const logs = await getCollection("auditlogs");
+    await logs.insertOne({
+      adminId,
+      action,
+      targetId,
+      targetType,
+      details,
+      timestamp: /* @__PURE__ */ new Date()
+    });
+  } catch (err) {
+    logger.error({ err }, "topupRewards writeAudit failed");
+  }
+}
+async function creditCoinIdempotent(userId, amount, txId, note) {
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  const txs = await getCollection("transactions");
+  const users = await getCollection("users");
+  const existing = await txs.findOne({ txId });
+  if (existing) {
+    if (existing.userId.toString() !== userId.toString()) {
+      throw new Error("Transaction reference already used by another account");
+    }
+    return;
+  }
+  const credited = await users.findOneAndUpdate(
+    { _id: userId },
+    { $inc: { balanceCoin: amount } },
+    { returnDocument: "after" }
+  );
+  if (!credited) throw new Error("User not found");
+  try {
+    const now = /* @__PURE__ */ new Date();
+    await txs.insertOne({
+      _id: new import_mongodb14.ObjectId(),
+      userId,
+      type: "Bonus",
+      wallet: "Coin",
+      amount,
+      balanceBefore: credited.balanceCoin - amount,
+      balanceAfter: credited.balanceCoin,
+      txId,
+      status: "Completed",
+      note,
+      timestamp: now,
+      createdAt: now
+    });
+  } catch (err) {
+    await users.updateOne({ _id: userId }, { $inc: { balanceCoin: -amount } }).catch((e) => logger.error({ err: e }, "coin credit compensation failed"));
+    if (err?.code === 11e3) return;
+    throw err;
+  }
+}
+var DEFAULT_COIN_BONUS_RATE = {
+  Silver: 0.01,
+  Gold: 0.015,
+  Platinum: 0.02
+};
+async function getCoinBonusRates() {
+  try {
+    const coll = await getCollection("gameconfigs");
+    const cfg = await coll.findOne({ _id: "global" });
+    const pick2 = (v, fallback) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
+    return {
+      Silver: pick2(cfg?.coinBonusRateSilver, DEFAULT_COIN_BONUS_RATE["Silver"]),
+      Gold: pick2(cfg?.coinBonusRateGold, DEFAULT_COIN_BONUS_RATE["Gold"]),
+      Platinum: pick2(cfg?.coinBonusRatePlatinum, DEFAULT_COIN_BONUS_RATE["Platinum"])
+    };
+  } catch {
+    return { ...DEFAULT_COIN_BONUS_RATE };
+  }
+}
+async function calcCoinBonus(amountKS, tier = "Silver") {
+  const rates = await getCoinBonusRates();
+  const rate = rates[tier] || rates["Silver"] || 0;
+  return Math.floor(amountKS * rate);
+}
+var MMT_OFFSET_MS = 6.5 * 60 * 60 * 1e3;
+function isHappyHourNow(status) {
+  if (!status?.happyHourEnabled) return false;
+  const pct = status.happyHourBonusPct ?? 5;
+  if (pct <= 0) return false;
+  const h = new Date(Date.now() + MMT_OFFSET_MS).getUTCHours();
+  const start = status.happyHourStartMMT ?? 18;
+  const end = status.happyHourEndMMT ?? 20;
+  if (start === end) return false;
+  return start < end ? h >= start && h < end : h >= start || h < end;
+}
+async function happyHourBonusMC(amountKS) {
+  const status = await getSystemStatus();
+  if (!isHappyHourNow(status)) return { bonus: 0, pct: 0 };
+  const pct = status.happyHourBonusPct ?? 5;
+  return { bonus: Math.floor(amountKS * pct / 100), pct };
+}
+var COUPON_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function generateCouponCode(prefix = "TU") {
+  let s = "";
+  for (let i = 0; i < 6; i++) s += COUPON_CHARS[import_node_crypto7.default.randomInt(COUPON_CHARS.length)];
+  return `${prefix}-${s}`;
+}
+async function grantTopupCoupon(adminId, userId, amountKS, topupTxId) {
+  const st = await getSystemStatus();
+  if (!st?.topupCouponEnabled) return null;
+  const minKS = (st.topupCouponMinKS ?? 1e4) || 0;
+  const value = st.topupCouponValue ?? 5;
+  if (amountKS < minKS || !(value > 0)) return null;
+  const discountType = st.topupCouponType || "Percentage";
+  const expiryDate = new Date(
+    Date.now() + (st.topupCouponExpiryDays || 7) * 24 * 60 * 60 * 1e3
+  );
+  const promos = await getCollection("promos");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateCouponCode("TU");
+    try {
+      const now = /* @__PURE__ */ new Date();
+      await promos.insertOne({
+        _id: new import_mongodb14.ObjectId(),
+        code,
+        discountType,
+        value,
+        maxUses: 1,
+        currentUses: 0,
+        perUserLimit: 1,
+        expiryDate,
+        minOrderAmount: 0,
+        usedBy: [],
+        scopeType: st.topupCouponScopeType || "all",
+        scopeCategories: st.topupCouponScopeCategories || [],
+        scopeProducts: st.topupCouponScopeProducts || [],
+        restrictedToUserId: userId,
+        source: "topup",
+        isActive: true,
+        createdBy: adminId,
+        description: `Top-up reward \u2014 ${amountKS.toLocaleString()} KS (${topupTxId})`,
+        createdAt: now,
+        updatedAt: now
+      });
+      return { code, discountType, value, expiryDate };
+    } catch (err) {
+      if (err?.code !== 11e3) throw err;
+    }
+  }
+  throw new Error("Could not generate a unique coupon code");
+}
+var DEFAULT_REFERRAL_TIERS = [
+  { minRefs: 1, rate: 2, label: "Bronze", emoji: "\u{1F949}" },
+  { minRefs: 6, rate: 3, label: "Silver", emoji: "\u{1F948}" },
+  { minRefs: 16, rate: 5, label: "Gold", emoji: "\u{1F947}" }
+];
+function resolveCurrentTier(completedCount, tiers) {
+  const pool = tiers && tiers.length ? tiers : DEFAULT_REFERRAL_TIERS;
+  const sorted = [...pool].sort((a, b) => b.minRefs - a.minRefs);
+  for (const t of sorted) {
+    if (completedCount >= t.minRefs) return t;
+  }
+  return null;
+}
+function budgetPeriodKeys(now = /* @__PURE__ */ new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Rangoon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now).reduce((acc, item) => ({ ...acc, [item.type]: item.value }), {});
+  return {
+    dayKey: `${parts["year"]}-${parts["month"]}-${parts["day"]}`,
+    monthKey: `${parts["year"]}-${parts["month"]}`
+  };
+}
+async function reserveReferralBudget(amount) {
+  const requested = Math.max(0, Math.floor(Number(amount) || 0));
+  const current = await getSystemStatus();
+  if (!current?.referralBudgetEnabled || requested === 0) {
+    return { allowed: true, reserved: false };
+  }
+  const coll = await getCollection("systemstatuses");
+  const { dayKey, monthKey } = budgetPeriodKeys();
+  await coll.updateOne({ _id: "global" }, [
+    {
+      $set: {
+        referralBudgetDayUsed: {
+          $cond: [{ $eq: ["$referralBudgetDayKey", dayKey] }, "$referralBudgetDayUsed", 0]
+        },
+        referralBudgetDayKey: dayKey,
+        referralBudgetMonthUsed: {
+          $cond: [
+            { $eq: ["$referralBudgetMonthKey", monthKey] },
+            "$referralBudgetMonthUsed",
+            0
+          ]
+        },
+        referralBudgetMonthKey: monthKey
+      }
+    }
+  ]);
+  const reserved = await coll.findOneAndUpdate(
+    {
+      _id: "global",
+      referralBudgetEnabled: true,
+      $and: [
+        {
+          $or: [
+            { referralDailyBudgetCoins: { $lte: 0 } },
+            {
+              $expr: {
+                $lte: [
+                  { $add: ["$referralBudgetDayUsed", requested] },
+                  "$referralDailyBudgetCoins"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          $or: [
+            { referralMonthlyBudgetCoins: { $lte: 0 } },
+            {
+              $expr: {
+                $lte: [
+                  { $add: ["$referralBudgetMonthUsed", requested] },
+                  "$referralMonthlyBudgetCoins"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    { $inc: { referralBudgetDayUsed: requested, referralBudgetMonthUsed: requested } },
+    { returnDocument: "after" }
+  );
+  return { allowed: !!reserved, reserved: !!reserved };
+}
+async function releaseReferralBudget(amount) {
+  const requested = Math.max(0, Math.floor(Number(amount) || 0));
+  if (!requested) return false;
+  const coll = await getCollection("systemstatuses");
+  const { dayKey, monthKey } = budgetPeriodKeys();
+  const released = await coll.findOneAndUpdate(
+    {
+      _id: "global",
+      referralBudgetDayKey: dayKey,
+      referralBudgetMonthKey: monthKey,
+      referralBudgetDayUsed: { $gte: requested },
+      referralBudgetMonthUsed: { $gte: requested }
+    },
+    { $inc: { referralBudgetDayUsed: -requested, referralBudgetMonthUsed: -requested } },
+    { returnDocument: "after" }
+  );
+  return !!released;
+}
+async function processTopupCommission(userId, topupAmount, topupTxId) {
+  const referrals = await getCollection("referrals");
+  const users = await getCollection("users");
+  const referral = await referrals.findOne({
+    refereeId: userId,
+    status: { $in: ["Pending", "Active"] },
+    isFraudSuspected: false
+  });
+  if (!referral) return null;
+  if ((referral.commissionHistory || []).some((entry) => entry.txId === topupTxId)) {
+    return null;
+  }
+  const [referee, referrer] = await Promise.all([
+    users.findOne({ _id: userId }),
+    users.findOne({ _id: referral.referrerId })
+  ]);
+  if (!referee || !referrer) return null;
+  const status = await getSystemStatus();
+  if (status && status.referralEnabled === false) return null;
+  if (topupAmount < (status?.referralMinTopup || 1e3)) return null;
+  if (referral.commissionMode === "first" && referral.bonusPaid) return null;
+  const rapidTopupSeconds = Number.isFinite(status?.referralRapidTopupSeconds) ? status.referralRapidTopupSeconds : 120;
+  const refereeAge = referee.joinDate ? Date.now() - new Date(referee.joinDate).getTime() : Infinity;
+  if (rapidTopupSeconds > 0 && refereeAge < rapidTopupSeconds * 1e3) {
+    const flags = await getCollection("fraudflags");
+    const now = /* @__PURE__ */ new Date();
+    await flags.insertOne({
+      _id: new import_mongodb14.ObjectId(),
+      referralId: referral._id,
+      referrerTid: referrer.telegramId || 0,
+      refereeTid: referee.telegramId || 0,
+      type: "RAPID_TOPUP",
+      severity: "LOW",
+      details: { refereeAgeSeconds: Math.floor(refereeAge / 1e3) },
+      resolved: false,
+      resolvedBy: null,
+      resolvedAt: null,
+      resolution: null,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+  const completedBefore = await referrals.countDocuments({
+    referrerId: referrer._id,
+    status: { $in: ["Completed", "Active"] },
+    _id: { $ne: referral._id }
+  });
+  const currentTier = resolveCurrentTier(completedBefore + 1, status?.referralTiers);
+  const rate = currentTier ? currentTier.rate : referral.commissionRate || status?.referralCommissionRate || 2;
+  const commissionCoins = Math.floor(topupAmount * rate / 100);
+  let budgetReserved = false;
+  if (status?.referralBudgetEnabled && commissionCoins > 0) {
+    const reservation = await reserveReferralBudget(commissionCoins);
+    if (!reservation.allowed) {
+      await writeAudit(
+        "System",
+        "REFERRAL_BUDGET_BLOCKED",
+        referral._id.toString(),
+        { commissionKS: commissionCoins },
+        "Referral"
+      );
+      return null;
+    }
+    budgetReserved = reservation.reserved;
+  }
+  const releaseBudget = async () => {
+    if (budgetReserved) {
+      budgetReserved = false;
+      await releaseReferralBudget(commissionCoins).catch(() => {
+      });
+    }
+  };
+  const isFirstTopup = !referral.bonusPaid;
+  const welcomeCoins = isFirstTopup ? (status?.referralWelcomeBonusCoins || 50) + (status?.referralWelcomeBonusKS || 200) : 0;
+  const prevState = {
+    bonusPaid: !!referral.bonusPaid,
+    status: referral.status,
+    completedAt: referral.completedAt || null,
+    topupAmount: referral.topupAmount || null,
+    refereeBonusCoins: referral.refereeBonus?.coins || 0
+  };
+  let claimed;
+  try {
+    claimed = await referrals.findOneAndUpdate(
+      {
+        _id: referral._id,
+        status: { $in: ["Pending", "Active"] },
+        isFraudSuspected: false,
+        "commissionHistory.txId": { $ne: topupTxId },
+        ...referral.commissionMode === "first" ? { bonusPaid: false } : {}
+      },
+      {
+        $inc: { totalCommissionCoins: commissionCoins },
+        $set: {
+          bonusPaid: true,
+          completedAt: referral.completedAt || /* @__PURE__ */ new Date(),
+          topupAmount: referral.topupAmount || topupAmount,
+          status: referral.commissionMode === "first" ? "Completed" : "Active",
+          ...isFirstTopup ? { "refereeBonus.coins": welcomeCoins } : {},
+          updatedAt: /* @__PURE__ */ new Date()
+        },
+        $push: {
+          commissionHistory: {
+            topupAmount,
+            commissionRate: rate,
+            commissionKS: commissionCoins,
+            commissionCoins,
+            paidAt: /* @__PURE__ */ new Date(),
+            txId: topupTxId,
+            reversed: false,
+            reversedAt: null,
+            reversalTxId: null
+          }
+        }
+      },
+      { returnDocument: "after" }
+    );
+  } catch (err) {
+    await releaseBudget();
+    throw err;
+  }
+  if (!claimed) {
+    await releaseBudget();
+    return null;
+  }
+  const rollbackClaim = async () => {
+    try {
+      const afterPull = await referrals.findOneAndUpdate(
+        { _id: referral._id, "commissionHistory.txId": topupTxId },
+        {
+          $pull: { commissionHistory: { txId: topupTxId } },
+          $inc: { totalCommissionCoins: -commissionCoins }
+        },
+        { returnDocument: "after" }
+      );
+      if (!afterPull) return;
+      const remaining = (afterPull.commissionHistory || []).length;
+      const restore = remaining === 0 ? {
+        bonusPaid: prevState.bonusPaid,
+        status: prevState.status,
+        completedAt: prevState.completedAt,
+        topupAmount: prevState.topupAmount,
+        "refereeBonus.coins": prevState.refereeBonusCoins
+      } : {
+        bonusPaid: true,
+        status: referral.commissionMode === "first" ? "Completed" : "Active"
+      };
+      await referrals.updateOne(
+        { _id: referral._id },
+        { $set: { ...restore, updatedAt: /* @__PURE__ */ new Date() } }
+      );
+    } catch (err) {
+      logger.error({ err }, "referral claim rollback failed");
+    }
+  };
+  try {
+    if (commissionCoins > 0) {
+      await creditCoinIdempotent(
+        referrer._id,
+        commissionCoins,
+        `referral:commission:${topupTxId}`,
+        `Referral coin commission \u2014 source ${topupTxId}`
+      );
+    }
+    if (isFirstTopup && welcomeCoins > 0) {
+      await creditCoinIdempotent(
+        referee._id,
+        welcomeCoins,
+        `referral:welcome:${referral._id.toString()}`,
+        "Welcome bonus \u2014 joined via referral"
+      );
+    }
+  } catch (err) {
+    await rollbackClaim();
+    await releaseBudget();
+    throw err;
+  }
+  await writeAudit(
+    referee.telegramId,
+    "REFERRAL_COMMISSION_PAID",
+    referral._id.toString(),
+    {
+      referrerId: referrer.telegramId,
+      topupAmount,
+      commissionKS: commissionCoins,
+      rate
+    },
+    "Referral"
+  );
+  return { commissionCoins, rate, isFirstTopup, welcomeCoins };
+}
+
 // artifacts/api-server/src/routes/admin.ts
 var router7 = (0, import_express7.Router)();
 var adminProductPortalRouter = (0, import_express7.Router)();
@@ -90569,23 +91103,25 @@ function requireManager(req, res, next) {
   }
   return next();
 }
+function requireOwner(req, res, next) {
+  if (adminRoleOf(req).toUpperCase() !== "OWNER") {
+    res.status(403).json({ error: "Forbidden: owner role required" });
+    return;
+  }
+  return next();
+}
 function pageOf(req) {
   const n = parseInt(String(req.query["page"] ?? "1"), 10);
   return Number.isFinite(n) && n >= 1 ? n : 1;
 }
 function objectIdParam(req, res) {
   const id = String(req.params["id"] ?? "");
-  if (!import_mongodb14.ObjectId.isValid(id)) {
+  if (!import_mongodb16.ObjectId.isValid(id)) {
     res.status(400).json({ error: "Invalid id" });
     return null;
   }
-  return new import_mongodb14.ObjectId(id);
+  return new import_mongodb16.ObjectId(id);
 }
-var COIN_BONUS_RATE = {
-  Silver: 0.01,
-  Gold: 0.015,
-  Platinum: 0.02
-};
 function calcTier(totalDeposited) {
   if (totalDeposited >= 2e6) return "Platinum";
   if (totalDeposited >= 5e5) return "Gold";
@@ -90662,7 +91198,7 @@ router7.get("/admin/orders", telegramAuth, adminAuth, async (req, res) => {
     const users = await getCollection("users");
     const docs = await orders.find({ status }).sort({ timestamp: -1 }).skip(skip).limit(limit).toArray();
     const userObjIds = Array.from(new Set(docs.map((o) => o.userId.toString()))).map(
-      (s) => new import_mongodb14.ObjectId(s)
+      (s) => new import_mongodb16.ObjectId(s)
     );
     const userDocs = await users.find({ _id: { $in: userObjIds } }).toArray();
     const userMap = Object.fromEntries(userDocs.map((u) => [u._id.toString(), u]));
@@ -90696,10 +91232,28 @@ router7.get("/admin/orders", telegramAuth, adminAuth, async (req, res) => {
     res.status(500).json({ error: "Internal error" });
   }
 });
+var gameCodeIndexEnsured = null;
+function ensureGameCodeUniqueIndex() {
+  if (!gameCodeIndexEnsured) {
+    gameCodeIndexEnsured = (async () => {
+      const gameCodes = await getCollection("gamecodes");
+      await gameCodes.createIndex(
+        { code: 1 },
+        { unique: true, name: "uniq_gamecode_code" }
+      );
+    })().catch((err) => {
+      logger.error(
+        { err },
+        "Could not ensure unique gamecodes.code index \u2014 check for duplicate codes"
+      );
+    });
+  }
+  return gameCodeIndexEnsured;
+}
 router7.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid id" });
       return;
     }
@@ -90714,85 +91268,181 @@ router7.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => 
       return;
     }
     const orders = await getCollection("orders");
-    const order = await orders.findOne({ _id: new import_mongodb14.ObjectId(id) });
+    const order = await orders.findOne({ _id: new import_mongodb16.ObjectId(id) });
     if (!order) {
       res.status(404).json({ error: "Order not found" });
       return;
     }
+    const oExt = order;
     const terminal = ["Cancelled", "Refunded"];
-    if (terminal.includes(order.status) && status !== order.status) {
+    const isRefundRetry = terminal.includes(order.status) && status === order.status && oExt.refundPending === true;
+    if (order.status === "Success" && status !== "Success") {
+      res.status(409).json({ error: "A delivered (Success) order cannot be changed or refunded" });
+      return;
+    }
+    if (terminal.includes(order.status) && !isRefundRetry && status !== order.status) {
       res.status(409).json({ error: "A cancelled or refunded order cannot be reopened" });
       return;
     }
+    if (terminal.includes(status) && !isRefundRetry && !["Pending", "Processing"].includes(order.status)) {
+      res.status(409).json({ error: `Order is already ${order.status}` });
+      return;
+    }
     const historyEntry = { status, at: /* @__PURE__ */ new Date(), byAdminId: req.tgUser.id, note: note ?? "" };
+    let issuedCodes = [];
+    const releaseIssuedCodes = async () => {
+      if (!issuedCodes.length) return;
+      const codes = issuedCodes;
+      issuedCodes = [];
+      const gameCodes = await getCollection("gamecodes");
+      await gameCodes.updateMany(
+        { productId: oExt.productId, code: { $in: codes }, usedBy: order._id },
+        { $set: { isUsed: false, usedAt: null, usedBy: null } }
+      );
+    };
+    if (status === "Success" && order.status !== "Success" && order.productType === "DigitalCode" && !oExt.deliveredData) {
+      if (!oExt.productId) {
+        res.status(409).json({ error: "DigitalCode order has no product; cannot issue codes" });
+        return;
+      }
+      await ensureGameCodeUniqueIndex();
+      const qty = oExt.quantity && Number.isInteger(oExt.quantity) && oExt.quantity > 0 ? oExt.quantity : 1;
+      const gameCodes = await getCollection("gamecodes");
+      for (let i = 0; i < qty; i++) {
+        const claimed = await gameCodes.findOneAndUpdate(
+          { productId: oExt.productId, isUsed: false },
+          { $set: { isUsed: true, usedAt: /* @__PURE__ */ new Date(), usedBy: order._id } },
+          { returnDocument: "after", sort: { createdAt: 1 } }
+        );
+        if (!claimed) break;
+        issuedCodes.push(claimed.code);
+      }
+      if (issuedCodes.length < qty) {
+        const available = issuedCodes.length;
+        await releaseIssuedCodes().catch(
+          (err) => logger.error({ err }, "digital code release after insufficient stock failed")
+        );
+        res.status(409).json({
+          error: `Not enough digital codes available: need ${qty}, have ${available}. Add codes and retry.`
+        });
+        return;
+      }
+    }
+    const claimFilter = { _id: order._id, status: order.status };
+    if (isRefundRetry) claimFilter["refundPending"] = true;
+    const claimSet = { status };
+    if (terminal.includes(status)) claimSet["refundPending"] = true;
+    if (status === "Success") {
+      claimSet["processedBy"] = req.tgUser.id;
+      if (issuedCodes.length) claimSet["deliveredData"] = issuedCodes.join("\n");
+    }
     const changed = await orders.updateOne(
-      { _id: order._id, status: order.status },
-      { $set: { status }, $push: { statusHistory: historyEntry } }
+      claimFilter,
+      isRefundRetry ? { $set: claimSet } : { $set: claimSet, $push: { statusHistory: historyEntry } }
     );
     if (changed.modifiedCount !== 1) {
+      await releaseIssuedCodes().catch(
+        (err) => logger.error({ err }, "digital code release after lost race failed")
+      );
       res.status(409).json({ error: "Order was updated by another admin; refresh and retry" });
       return;
     }
-    if (terminal.includes(status) && !terminal.includes(order.status)) {
-      const oMoney = order;
-      const refundField = oMoney.paidWith === "coin" ? "balanceCoin" : "balanceKS";
-      const refundAmount = oMoney.paidWith === "coin" ? oMoney.coinCost ?? 0 : oMoney.amount ?? 0;
-      if (refundAmount > 0) {
-        const users = await getCollection("users");
-        const txs = await getCollection("transactions");
-        const credited = await users.findOneAndUpdate(
-          { _id: order.userId },
-          { $inc: { [refundField]: refundAmount } },
-          { returnDocument: "after" }
-        );
-        if (!credited) {
-          await orders.updateOne({ _id: order._id, status }, { $set: { status: order.status } });
-          res.status(404).json({ error: "Order user not found; status restored" });
-          return;
-        }
-        const after = credited[refundField] ?? refundAmount;
-        try {
-          await txs.insertOne({
-            _id: new import_mongodb14.ObjectId(),
-            userId: order.userId,
-            type: "Refund",
-            wallet: refundField === "balanceCoin" ? "Coin" : "KS",
-            amount: refundAmount,
-            balanceBefore: after - refundAmount,
-            balanceAfter: after,
-            txId: `REFUND-${order._id.toString()}`,
-            status: "Completed",
-            note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
-            timestamp: /* @__PURE__ */ new Date()
-          });
+    issuedCodes = [];
+    if (terminal.includes(status)) {
+      try {
+        const refundTxId = `REFUND-${order._id.toString()}`;
+        const refundField = oExt.paidWith === "coin" ? "balanceCoin" : "balanceKS";
+        const refundAmount = oExt.paidWith === "coin" ? oExt.coinCost ?? 0 : oExt.amount ?? 0;
+        if (refundAmount > 0) {
+          const users = await getCollection("users");
+          const txs = await getCollection("transactions");
+          const existingRefund = await txs.findOne({ txId: refundTxId });
+          if (!existingRefund) {
+            const credited = await users.findOneAndUpdate(
+              { _id: order.userId },
+              { $inc: { [refundField]: refundAmount } },
+              { returnDocument: "after" }
+            );
+            if (!credited) {
+              throw new Error("Order user not found");
+            }
+            const after = credited[refundField] ?? refundAmount;
+            try {
+              await txs.insertOne({
+                _id: new import_mongodb16.ObjectId(),
+                userId: order.userId,
+                type: "Refund",
+                wallet: refundField === "balanceCoin" ? "Coin" : "KS",
+                amount: refundAmount,
+                balanceBefore: after - refundAmount,
+                balanceAfter: after,
+                txId: refundTxId,
+                status: "Completed",
+                note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
+                timestamp: /* @__PURE__ */ new Date()
+              });
+            } catch (ledgerErr) {
+              await users.updateOne(
+                { _id: order.userId },
+                { $inc: { [refundField]: -refundAmount } }
+              ).catch(() => {
+              });
+              if (ledgerErr?.code !== 11e3) throw ledgerErr;
+            }
+          }
           await orders.updateOne(
             { _id: order._id },
-            { $set: { refundTransactionId: `REFUND-${order._id.toString()}` } }
+            { $set: { refundTransactionId: refundTxId } }
           );
-        } catch (ledgerErr) {
-          await users.updateOne(
-            { _id: order.userId },
-            { $inc: { [refundField]: -refundAmount } }
-          ).catch(() => {
-          });
-          if (ledgerErr?.code !== 11e3) throw ledgerErr;
         }
-      }
-      const oExt = order;
-      if (oExt.productId) {
-        const products = await getCollection("products");
-        const prod = await products.findOne({ _id: oExt.productId });
-        if (prod && prod.stockCount !== -1) {
-          const qty = oExt.reservationUnits && oExt.reservationUnits > 0 ? oExt.reservationUnits : oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
-          await products.updateOne({ _id: oExt.productId }, { $inc: { stockCount: qty } });
+        if (oExt.productId) {
+          const products = await getCollection("products");
+          const prod = await products.findOne({ _id: oExt.productId });
+          if (prod && prod.stockCount !== -1) {
+            const qty = typeof oExt.reservationUnits === "number" ? oExt.reservationUnits : oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
+            if (qty > 0) {
+              const released = await orders.findOneAndUpdate(
+                { _id: order._id, reservationReleasedAt: null },
+                { $set: { reservationReleasedAt: /* @__PURE__ */ new Date(), reservationExpiresAt: null } },
+                { returnDocument: "after" }
+              );
+              if (released) {
+                try {
+                  await products.updateOne(
+                    { _id: oExt.productId },
+                    { $inc: { stockCount: qty } }
+                  );
+                } catch (stockErr) {
+                  await orders.updateOne(
+                    { _id: order._id },
+                    { $set: { reservationReleasedAt: null } }
+                  ).catch(() => {
+                  });
+                  throw stockErr;
+                }
+              }
+            }
+          }
         }
+        await orders.updateOne(
+          { _id: order._id },
+          { $set: { refundPending: false } }
+        );
+      } catch (refundErr) {
+        logger.error({ err: refundErr, orderId: order._id.toString() }, "admin order refund failed; refundPending left set for retry");
+        res.status(500).json({
+          error: "Refund failed and is pending retry. Re-apply the same status to retry the refund.",
+          refundPending: true,
+          status
+        });
+        return;
       }
     }
-    await writeAudit(
+    await writeAudit2(
       req.tgUser.id,
       "ORDER_STATUS_" + status.toUpperCase(),
       order._id.toString(),
-      { from: order.status, to: status, note: note ?? "" },
+      { from: order.status, to: status, note: note ?? "", refundRetry: isRefundRetry },
       "Order"
     );
     res.json({ ok: true, status });
@@ -90814,12 +91464,12 @@ async function listAdminProducts(req, res) {
     }
     const requestedCatalogId = String(req.query["catalogId"] ?? "").trim();
     if (requestedCatalogId) {
-      if (!import_mongodb14.ObjectId.isValid(requestedCatalogId)) {
+      if (!import_mongodb16.ObjectId.isValid(requestedCatalogId)) {
         res.status(400).json({ error: "Invalid catalog id" });
         return;
       }
       const catalogs = await getCollection("catalogs");
-      const catalog = await catalogs.findOne({ _id: new import_mongodb14.ObjectId(requestedCatalogId) });
+      const catalog = await catalogs.findOne({ _id: new import_mongodb16.ObjectId(requestedCatalogId) });
       if (!catalog) {
         res.status(404).json({ error: "Catalog not found" });
         return;
@@ -90887,12 +91537,12 @@ async function createAdminProduct(req, res) {
     let catalogId = null;
     const requestedCatalogId = String(body["catalogId"] ?? "").trim();
     if (requestedCatalogId) {
-      if (!import_mongodb14.ObjectId.isValid(requestedCatalogId)) {
+      if (!import_mongodb16.ObjectId.isValid(requestedCatalogId)) {
         res.status(400).json({ error: "Invalid catalog id" });
         return;
       }
       const catalogs = await getCollection("catalogs");
-      const catalog = await catalogs.findOne({ _id: new import_mongodb14.ObjectId(requestedCatalogId), isActive: true });
+      const catalog = await catalogs.findOne({ _id: new import_mongodb16.ObjectId(requestedCatalogId), isActive: true });
       if (!catalog) {
         res.status(400).json({ error: "Select an active catalog" });
         return;
@@ -90939,7 +91589,7 @@ async function createAdminProduct(req, res) {
     };
     const products = await getCollection("products");
     const result = await products.insertOne(doc);
-    await writeAudit(
+    await writeAudit2(
       req.tgUser?.id ?? 0,
       "CREATE_PRODUCT",
       result.insertedId.toString(),
@@ -90955,7 +91605,7 @@ async function createAdminProduct(req, res) {
 async function updateAdminProduct(req, res) {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid product id" });
       return;
     }
@@ -91002,9 +91652,9 @@ async function updateAdminProduct(req, res) {
       const requestedCatalogId = body["catalogId"];
       if (requestedCatalogId === null || requestedCatalogId === "") {
         update.catalogId = null;
-      } else if (typeof requestedCatalogId === "string" && import_mongodb14.ObjectId.isValid(requestedCatalogId)) {
+      } else if (typeof requestedCatalogId === "string" && import_mongodb16.ObjectId.isValid(requestedCatalogId)) {
         const catalogs = await getCollection("catalogs");
-        const catalog = await catalogs.findOne({ _id: new import_mongodb14.ObjectId(requestedCatalogId), isActive: true });
+        const catalog = await catalogs.findOne({ _id: new import_mongodb16.ObjectId(requestedCatalogId), isActive: true });
         if (!catalog) {
           res.status(400).json({ error: "Select an active catalog" });
           return;
@@ -91068,12 +91718,12 @@ async function updateAdminProduct(req, res) {
     if (update.status === "hidden") update.isActive = false;
     if (update.status === "active") update.isActive = true;
     const products = await getCollection("products");
-    const result = await products.updateOne({ _id: new import_mongodb14.ObjectId(id) }, { $set: update });
+    const result = await products.updateOne({ _id: new import_mongodb16.ObjectId(id) }, { $set: update });
     if (!result.matchedCount) {
       res.status(404).json({ error: "Product not found" });
       return;
     }
-    await writeAudit(
+    await writeAudit2(
       req.tgUser?.id ?? 0,
       "UPDATE_PRODUCT",
       id,
@@ -91102,7 +91752,7 @@ router7.get("/admin/topups", telegramAuth, adminAuth, requireManager, async (req
     const users = await getCollection("users");
     const docs = await txs.find({ type: "Topup", status: "Pending" }).sort({ timestamp: -1 }).skip(skip).limit(limit).toArray();
     const userObjIds = Array.from(new Set(docs.map((t) => t.userId.toString()))).map(
-      (s) => new import_mongodb14.ObjectId(s)
+      (s) => new import_mongodb16.ObjectId(s)
     );
     const userDocs = await users.find({ _id: { $in: userObjIds } }).toArray();
     const userMap = Object.fromEntries(userDocs.map((u) => [u._id.toString(), u]));
@@ -91155,14 +91805,14 @@ router7.get("/admin/topups/:id/screenshot", telegramAuth, adminAuth, requireMana
 router7.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid id" });
       return;
     }
     const adminTid = req.tgUser.id;
     const txs = await getCollection("transactions");
     const users = await getCollection("users");
-    const tx = await txs.findOne({ _id: new import_mongodb14.ObjectId(id), type: "Topup", status: "Pending" });
+    const tx = await txs.findOne({ _id: new import_mongodb16.ObjectId(id), type: "Topup", status: "Pending" });
     if (!tx) {
       res.status(404).json({ error: "Pending top-up not found" });
       return;
@@ -91173,8 +91823,7 @@ router7.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManag
       return;
     }
     const amountKS = tx.amount;
-    const rate = COIN_BONUS_RATE[user.membershipTier] ?? COIN_BONUS_RATE["Silver"];
-    const bonusCoins = Math.floor(amountKS * rate);
+    const sourceTxId = tx.txId ?? tx._id.toString();
     const claimed = await txs.updateOne(
       { _id: tx._id, type: "Topup", status: "Pending" },
       {
@@ -91193,7 +91842,7 @@ router7.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManag
     try {
       updatedUser = await users.findOneAndUpdate(
         { _id: user._id },
-        { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
+        { $inc: { balanceKS: amountKS, totalDeposited: amountKS } },
         { returnDocument: "after" }
       );
       if (!updatedUser) throw new Error("User not found");
@@ -91205,38 +91854,77 @@ router7.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManag
       });
       throw creditErr;
     }
+    const newTier = calcTier(updatedUser.totalDeposited ?? amountKS);
     await txs.updateOne(
       { _id: tx._id },
       { $set: { balanceBefore: updatedUser.balanceKS - amountKS, balanceAfter: updatedUser.balanceKS } }
-    );
-    if (bonusCoins > 0) {
-      const now = /* @__PURE__ */ new Date();
-      await txs.insertOne({
-        _id: new import_mongodb14.ObjectId(),
-        userId: user._id,
-        type: "Bonus",
-        wallet: "Coin",
-        amount: bonusCoins,
-        balanceBefore: updatedUser.balanceCoin - bonusCoins,
-        balanceAfter: updatedUser.balanceCoin,
-        txId: `${tx.txId ?? tx._id.toString()}_bonus`,
-        status: "Completed",
-        note: "Top-up bonus (Mini App approval)",
-        timestamp: now
-      }).catch((e) => {
-        if (e?.code !== 11e3) throw e;
-      });
+    ).catch((err) => logger.error({ err }, "topup approve balance stamp failed"));
+    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } }).catch((err) => logger.error({ err }, "topup approve tier update failed"));
+    let bonusCoins = 0;
+    try {
+      bonusCoins = await calcCoinBonus(amountKS, newTier);
+      if (bonusCoins > 0) {
+        await creditCoinIdempotent(
+          user._id,
+          bonusCoins,
+          `${sourceTxId}_bonus`,
+          "Top-up bonus (Mini App approval)"
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "topup bonus error");
+      bonusCoins = 0;
     }
-    const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
-    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
-    await writeAudit(
+    let happyHourCoins = 0;
+    let happyHourPct = 0;
+    try {
+      const hh = await happyHourBonusMC(amountKS);
+      if (hh.bonus > 0) {
+        happyHourCoins = hh.bonus;
+        happyHourPct = hh.pct;
+        await creditCoinIdempotent(
+          user._id,
+          happyHourCoins,
+          `${sourceTxId}_happyhour`,
+          `Happy Hour bonus (+${hh.pct}%)`
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "happy hour bonus error");
+      happyHourCoins = 0;
+      happyHourPct = 0;
+    }
+    let topupCoupon = null;
+    try {
+      const coupon = await grantTopupCoupon(adminTid, user._id, amountKS, sourceTxId);
+      topupCoupon = coupon?.code ?? null;
+    } catch (err) {
+      logger.error({ err }, "topup coupon grant error");
+    }
+    let referralCommissionCoins = 0;
+    try {
+      const commission = await processTopupCommission(user._id, amountKS, sourceTxId);
+      referralCommissionCoins = commission?.commissionCoins ?? 0;
+    } catch (err) {
+      logger.error({ err }, "referral commission error");
+    }
+    await writeAudit2(
       adminTid,
       "APPROVE_TOPUP",
       tx._id.toString(),
-      { amountKS, bonusCoins, txId: tx.txId ?? null },
+      { amountKS, bonusCoins, happyHourCoins, topupCoupon, referralCommissionCoins, txId: tx.txId ?? null },
       "Transaction"
     );
-    res.json({ ok: true, amountKS, bonusCoins, newTier });
+    res.json({
+      ok: true,
+      amountKS,
+      bonusCoins,
+      happyHourCoins,
+      happyHourPct,
+      topupCoupon,
+      referralCommissionCoins,
+      newTier
+    });
   } catch (err) {
     if (err?.code === 11e3) {
       res.status(409).json({ error: "Already approved" });
@@ -91249,14 +91937,14 @@ router7.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManag
 router7.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid id" });
       return;
     }
     const { reason } = req.body;
     const adminTid = req.tgUser.id;
     const txs = await getCollection("transactions");
-    const tx = await txs.findOne({ _id: new import_mongodb14.ObjectId(id), type: "Topup", status: "Pending" });
+    const tx = await txs.findOne({ _id: new import_mongodb16.ObjectId(id), type: "Topup", status: "Pending" });
     if (!tx) {
       res.status(404).json({ error: "Pending top-up not found" });
       return;
@@ -91276,7 +91964,7 @@ router7.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, requireManage
       res.status(409).json({ error: "Already processed" });
       return;
     }
-    await writeAudit(
+    await writeAudit2(
       adminTid,
       "REJECT_TOPUP",
       tx._id.toString(),
@@ -91302,7 +91990,7 @@ async function uniqueTxId(txs) {
   }
   throw new Error("Could not generate unique txId");
 }
-async function writeAudit(adminId, action, targetId, details, targetType = "User") {
+async function writeAudit2(adminId, action, targetId, details, targetType = "User") {
   try {
     const logs = await getCollection("auditlogs");
     await logs.insertOne({
@@ -91366,14 +92054,14 @@ router7.get("/admin/users", telegramAuth, adminAuth, requireManager, async (req,
 router7.get("/admin/users/:id", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid user id" });
       return;
     }
     const users = await getCollection("users");
     const orders = await getCollection("orders");
     const txs = await getCollection("transactions");
-    const user = await users.findOne({ _id: new import_mongodb14.ObjectId(id) });
+    const user = await users.findOne({ _id: new import_mongodb16.ObjectId(id) });
     if (!user) {
       res.status(404).json({ error: "User not found" });
       return;
@@ -91402,7 +92090,7 @@ router7.get("/admin/users/:id", telegramAuth, adminAuth, requireManager, async (
 router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
-    if (!import_mongodb14.ObjectId.isValid(id)) {
+    if (!import_mongodb16.ObjectId.isValid(id)) {
       res.status(400).json({ error: "Invalid user id" });
       return;
     }
@@ -91410,7 +92098,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
     const body = req.body ?? {};
     const action = String(body.action ?? "");
     const users = await getCollection("users");
-    const user = await users.findOne({ _id: new import_mongodb14.ObjectId(id) });
+    const user = await users.findOne({ _id: new import_mongodb16.ObjectId(id) });
     if (!user) {
       res.status(404).json({ error: "User not found" });
       return;
@@ -91430,7 +92118,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
     }
     if (action === "ban") {
       await users.updateOne({ _id: user._id }, { $set: { isBlocked: true } });
-      await writeAudit(adminTid, "BAN_USER", String(user.telegramId), {
+      await writeAudit2(adminTid, "BAN_USER", String(user.telegramId), {
         reason: body.reason ?? "No reason given"
       });
       res.json({ ok: true, isBlocked: true });
@@ -91441,7 +92129,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
         { _id: user._id },
         { $set: { isBlocked: false, warningsCount: 0 } }
       );
-      await writeAudit(adminTid, "UNBAN_USER", String(user.telegramId), {});
+      await writeAudit2(adminTid, "UNBAN_USER", String(user.telegramId), {});
       res.json({ ok: true, isBlocked: false, warningsCount: 0 });
       return;
     }
@@ -91452,7 +92140,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
         { _id: user._id },
         { $set: { warningsCount: newCount, ...autoBanned ? { isBlocked: true } : {} } }
       );
-      await writeAudit(adminTid, "WARN_USER", String(user.telegramId), {
+      await writeAudit2(adminTid, "WARN_USER", String(user.telegramId), {
         reason: body.reason ?? "No reason given",
         warningsCount: newCount,
         autoBanned
@@ -91467,7 +92155,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
         { _id: user._id },
         { $set: { warningsCount: newCount, ...unblock ? { isBlocked: false } : {} } }
       );
-      await writeAudit(adminTid, "UNWARN_USER", String(user.telegramId), { newCount });
+      await writeAudit2(adminTid, "UNWARN_USER", String(user.telegramId), { newCount });
       res.json({ ok: true, warningsCount: newCount });
       return;
     }
@@ -91496,7 +92184,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
       const txId = await uniqueTxId(txs);
       try {
         await txs.insertOne({
-          _id: new import_mongodb14.ObjectId(),
+          _id: new import_mongodb16.ObjectId(),
           userId: user._id,
           type: amount > 0 ? "AdminCredit" : "AdminDebit",
           wallet: "KS",
@@ -91513,7 +92201,7 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
         });
         throw ledgerErr;
       }
-      await writeAudit(adminTid, amount > 0 ? "ADMIN_CREDIT" : "ADMIN_DEBIT", String(user.telegramId), {
+      await writeAudit2(adminTid, amount > 0 ? "ADMIN_CREDIT" : "ADMIN_DEBIT", String(user.telegramId), {
         amount,
         note
       });
@@ -91527,19 +92215,19 @@ router7.patch("/admin/users/:id", telegramAuth, adminAuth, requireManager, async
   }
 });
 var TZ = "Asia/Rangoon";
-var MMT_OFFSET_MS = 6.5 * 36e5;
+var MMT_OFFSET_MS2 = 6.5 * 36e5;
 function analyticsDateRange(period) {
   const now = /* @__PURE__ */ new Date();
   if (period === "today") {
-    const mmtNow = new Date(now.getTime() + MMT_OFFSET_MS);
+    const mmtNow = new Date(now.getTime() + MMT_OFFSET_MS2);
     const dateStr = mmtNow.toISOString().split("T")[0];
-    const start2 = new Date((/* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`)).getTime() - MMT_OFFSET_MS);
+    const start2 = new Date((/* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`)).getTime() - MMT_OFFSET_MS2);
     return { start: start2, end: now, label: `Today (${dateStr} MMT)` };
   }
   if (period === "yesterday") {
-    const mmtYest = new Date(now.getTime() + MMT_OFFSET_MS - 864e5);
+    const mmtYest = new Date(now.getTime() + MMT_OFFSET_MS2 - 864e5);
     const dateStr = mmtYest.toISOString().split("T")[0];
-    const start2 = new Date((/* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`)).getTime() - MMT_OFFSET_MS);
+    const start2 = new Date((/* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`)).getTime() - MMT_OFFSET_MS2);
     const end = new Date(start2.getTime() + 864e5 - 1);
     return { start: start2, end, label: `Yesterday (${dateStr} MMT)` };
   }
@@ -91641,7 +92329,7 @@ router7.get("/admin/analytics", telegramAuth, adminAuth, requireManager, async (
         { $sort: { count: -1 } }
       ]).toArray()
     ]);
-    const pids = [...new Set(successOrders.map((o) => o.productId?.toString()).filter(Boolean))].map((s) => new import_mongodb14.ObjectId(s));
+    const pids = [...new Set(successOrders.map((o) => o.productId?.toString()).filter(Boolean))].map((s) => new import_mongodb16.ObjectId(s));
     const prodDocs = pids.length ? await products.find({ _id: { $in: pids } }).toArray() : [];
     const profitById = new Map(prodDocs.map((p) => [p._id.toString(), p]));
     let grossRevenue = 0;
@@ -91713,7 +92401,7 @@ router7.get("/admin/analytics", telegramAuth, adminAuth, requireManager, async (
     res.status(500).json({ error: "Internal error" });
   }
 });
-var DEFAULT_REFERRAL_TIERS = [
+var DEFAULT_REFERRAL_TIERS2 = [
   { minRefs: 1, rate: 2, label: "Bronze", emoji: "\u{1F949}" },
   { minRefs: 6, rate: 3, label: "Silver", emoji: "\u{1F948}" },
   { minRefs: 16, rate: 5, label: "Gold", emoji: "\u{1F947}" }
@@ -91736,7 +92424,7 @@ router7.get("/admin/config", telegramAuth, adminAuth, requireManager, async (_re
       statusColl.findOne({ _id: "global" }),
       gameColl.findOne({ _id: "global" })
     ]);
-    const referralTiers = Array.isArray(status?.referralTiers) && status.referralTiers.length > 0 ? status.referralTiers : DEFAULT_REFERRAL_TIERS;
+    const referralTiers = Array.isArray(status?.referralTiers) && status.referralTiers.length > 0 ? status.referralTiers : DEFAULT_REFERRAL_TIERS2;
     res.json({
       referralTiers: referralTiers.map((t) => ({
         minRefs: t.minRefs,
@@ -91809,7 +92497,7 @@ router7.put("/admin/config/referral-tiers", telegramAuth, adminAuth, requireMana
       { upsert: true }
     );
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "config_referral_tiers", "global", { tiers: cleaned });
+    await writeAudit2(admin?.id ?? 0, "config_referral_tiers", "global", { tiers: cleaned });
     res.json({ ok: true, referralTiers: cleaned });
   } catch (err) {
     logger.error({ err }, "admin put referral-tiers error");
@@ -91856,7 +92544,7 @@ router7.put("/admin/config/spin", telegramAuth, adminAuth, requireManager, async
     const gameColl = await getCollection("gameconfigs");
     await gameColl.updateOne({ _id: "global" }, { $set: update }, { upsert: true });
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "config_spin", "global", update);
+    await writeAudit2(admin?.id ?? 0, "config_spin", "global", update);
     res.json({ ok: true, updated: update });
   } catch (err) {
     logger.error({ err }, "admin put spin config error");
@@ -91887,7 +92575,7 @@ router7.post("/admin/config/spin/prizes", telegramAuth, adminAuth, requireManage
       return;
     }
     const prize = {
-      _id: new import_mongodb14.ObjectId(),
+      _id: new import_mongodb16.ObjectId(),
       label,
       type,
       value,
@@ -91900,7 +92588,7 @@ router7.post("/admin/config/spin/prizes", telegramAuth, adminAuth, requireManage
       { upsert: true }
     );
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "config_spin_prize_add", "global", { prize });
+    await writeAudit2(admin?.id ?? 0, "config_spin_prize_add", "global", { prize });
     res.json({
       ok: true,
       prize: {
@@ -91919,21 +92607,21 @@ router7.post("/admin/config/spin/prizes", telegramAuth, adminAuth, requireManage
 router7.delete("/admin/config/spin/prizes/:prizeId", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const prizeId = String(req.params["prizeId"]);
-    if (!import_mongodb14.ObjectId.isValid(prizeId)) {
+    if (!import_mongodb16.ObjectId.isValid(prizeId)) {
       res.status(400).json({ error: "Invalid prize id" });
       return;
     }
     const gameColl = await getCollection("gameconfigs");
     const result = await gameColl.updateOne(
       { _id: "global" },
-      { $pull: { customSpinPrizes: { _id: new import_mongodb14.ObjectId(prizeId) } } }
+      { $pull: { customSpinPrizes: { _id: new import_mongodb16.ObjectId(prizeId) } } }
     );
     if (result.modifiedCount === 0) {
       res.status(404).json({ error: "Prize not found" });
       return;
     }
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "config_spin_prize_remove", "global", { prizeId });
+    await writeAudit2(admin?.id ?? 0, "config_spin_prize_remove", "global", { prizeId });
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "admin remove spin prize error");
@@ -91947,7 +92635,7 @@ var GATEWAY_FIELDS = {
   aya: "ayaStatus",
   cb: "cbStatus"
 };
-router7.get("/admin/gateways", telegramAuth, adminAuth, requireManager, async (_req, res) => {
+router7.get("/admin/gateways", telegramAuth, adminAuth, requireOwner, async (_req, res) => {
   try {
     const statusColl = await getCollection("systemstatuses");
     const doc = await statusColl.findOne({ _id: "global" });
@@ -91965,7 +92653,7 @@ router7.get("/admin/gateways", telegramAuth, adminAuth, requireManager, async (_
     res.status(500).json({ error: "Internal error" });
   }
 });
-router7.put("/admin/gateways", telegramAuth, adminAuth, requireManager, async (req, res) => {
+router7.put("/admin/gateways", telegramAuth, adminAuth, requireOwner, async (req, res) => {
   try {
     const body = req.body;
     const update = {};
@@ -91992,7 +92680,7 @@ router7.put("/admin/gateways", telegramAuth, adminAuth, requireManager, async (r
     const statusColl = await getCollection("systemstatuses");
     await statusColl.updateOne({ _id: "global" }, { $set: update }, { upsert: true });
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "config_gateways", "global", update);
+    await writeAudit2(admin?.id ?? 0, "config_gateways", "global", update);
     res.json({ ok: true, updated: update });
   } catch (err) {
     logger.error({ err }, "admin put gateways error");
@@ -92037,7 +92725,7 @@ function csvEsc(val) {
 function csvRow(...cols) {
   return cols.map(csvEsc).join(",");
 }
-router7.get("/admin/export", telegramAuth, adminAuth, requireManager, async (req, res) => {
+router7.get("/admin/export", telegramAuth, adminAuth, requireOwner, async (req, res) => {
   try {
     const period = String(req.query["period"] ?? "month");
     const allowed = ["today", "week", "month", "custom"];
@@ -92224,7 +92912,7 @@ router7.get("/admin/export", telegramAuth, adminAuth, requireManager, async (req
     lines.push("", csvRow("--- End of Report ---"));
     const csv = "\uFEFF" + lines.join("\r\n");
     const admin = req.tgUser;
-    await writeAudit(admin?.id ?? 0, "financial_export", "global", { period, label });
+    await writeAudit2(admin?.id ?? 0, "financial_export", "global", { period, label });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().split("T")[0].replace(/-/g, "");
     const filename = `MGS_Report_${period}_${stamp}.csv`;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -92239,6 +92927,7 @@ var admin_default = router7;
 
 // artifacts/api-server/src/routes/promo.ts
 var import_express8 = __toESM(require_express2(), 1);
+var import_mongodb18 = __toESM(require_lib7(), 1);
 var router8 = (0, import_express8.Router)();
 router8.use(telegramAuth);
 router8.post("/promo/validate", async (req, res) => {
@@ -92250,7 +92939,24 @@ router8.post("/promo/validate", async (req, res) => {
     return;
   }
   const amount = Number(body.amount) || 0;
-  const result = await validatePromo(code, u._id, amount);
+  let scope = null;
+  if (body.productId !== void 0) {
+    if (typeof body.productId !== "string" || !import_mongodb18.ObjectId.isValid(body.productId)) {
+      res.status(400).json({ error: "Bad product id" });
+      return;
+    }
+    const products = await getCollection("products");
+    const product = await products.findOne(
+      { _id: new import_mongodb18.ObjectId(body.productId) },
+      { projection: { category: 1 } }
+    );
+    if (!product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+    scope = { productId: product._id, category: product.category };
+  }
+  const result = await validatePromo(code, u._id, amount, scope);
   if (!result.valid || !result.promo) {
     res.status(400).json({ error: result.error || "Invalid promo code" });
     return;
@@ -92269,7 +92975,7 @@ var promo_default = router8;
 
 // artifacts/api-server/src/routes/addressBook.ts
 var import_express9 = __toESM(require_express2(), 1);
-var import_mongodb16 = __toESM(require_lib7(), 1);
+var import_mongodb20 = __toESM(require_lib7(), 1);
 var MAX_PER_GAME = 5;
 var router9 = (0, import_express9.Router)();
 router9.use(telegramAuth);
@@ -92319,7 +93025,7 @@ router9.post("/addresses", async (req, res) => {
   }
   const now = /* @__PURE__ */ new Date();
   const doc = {
-    _id: new import_mongodb16.ObjectId(),
+    _id: new import_mongodb20.ObjectId(),
     userId: u._id,
     gameName,
     gameId,
@@ -92335,12 +93041,12 @@ router9.post("/addresses", async (req, res) => {
 router9.delete("/addresses/:id", async (req, res) => {
   const u = req.storeUser;
   const idStr = String(req.params["id"] ?? "");
-  if (!import_mongodb16.ObjectId.isValid(idStr)) {
+  if (!import_mongodb20.ObjectId.isValid(idStr)) {
     res.status(400).json({ error: "Bad id" });
     return;
   }
   const col = await getCollection("addressbooks");
-  const del = await col.findOneAndDelete({ _id: new import_mongodb16.ObjectId(idStr), userId: u._id });
+  const del = await col.findOneAndDelete({ _id: new import_mongodb20.ObjectId(idStr), userId: u._id });
   if (!del) {
     res.status(404).json({ error: "Entry not found" });
     return;
@@ -92350,12 +93056,12 @@ router9.delete("/addresses/:id", async (req, res) => {
 router9.patch("/addresses/:id/default", async (req, res) => {
   const u = req.storeUser;
   const idStr = String(req.params["id"] ?? "");
-  if (!import_mongodb16.ObjectId.isValid(idStr)) {
+  if (!import_mongodb20.ObjectId.isValid(idStr)) {
     res.status(400).json({ error: "Bad id" });
     return;
   }
   const col = await getCollection("addressbooks");
-  const entry = await col.findOne({ _id: new import_mongodb16.ObjectId(idStr), userId: u._id });
+  const entry = await col.findOne({ _id: new import_mongodb20.ObjectId(idStr), userId: u._id });
   if (!entry) {
     res.status(404).json({ error: "Entry not found" });
     return;
@@ -92423,10 +93129,10 @@ var faq_default = router10;
 
 // artifacts/api-server/src/routes/reviews.ts
 var import_express11 = __toESM(require_express2(), 1);
-var import_mongodb19 = __toESM(require_lib7(), 1);
+var import_mongodb23 = __toESM(require_lib7(), 1);
 var router11 = (0, import_express11.Router)();
 function safeId2(s) {
-  return import_mongodb19.ObjectId.isValid(s) ? new import_mongodb19.ObjectId(s) : null;
+  return import_mongodb23.ObjectId.isValid(s) ? new import_mongodb23.ObjectId(s) : null;
 }
 function displayName(u) {
   if (!u) return "Anonymous";
@@ -92497,7 +93203,7 @@ router11.get("/reviews/ratable", telegramAuth, async (req, res) => {
   const orderIds = successOrders.map((o) => o._id);
   const existing = await reviews.find({ orderId: { $in: orderIds }, rating: { $ne: null } }).toArray();
   const ratedSet = new Set(existing.map((r) => r.orderId.toString()));
-  const productIds = [...new Set(successOrders.map((o) => o.productId?.toString()).filter(Boolean))].map((s) => new import_mongodb19.ObjectId(s));
+  const productIds = [...new Set(successOrders.map((o) => o.productId?.toString()).filter(Boolean))].map((s) => new import_mongodb23.ObjectId(s));
   const prodDocs = productIds.length ? await products.find({ _id: { $in: productIds } }).toArray() : [];
   const nameById = new Map(prodDocs.map((p) => [p._id.toString(), p.name]));
   const ratable = successOrders.filter((o) => !ratedSet.has(o._id.toString())).map((o) => ({
@@ -92570,7 +93276,7 @@ var reviews_default = router11;
 
 // artifacts/api-server/src/routes/rewards.ts
 var import_express12 = __toESM(require_express2(), 1);
-var import_mongodb21 = __toESM(require_lib7(), 1);
+var import_mongodb25 = __toESM(require_lib7(), 1);
 var router12 = (0, import_express12.Router)();
 router12.use(telegramAuth);
 function asUser4(req) {
@@ -92682,7 +93388,7 @@ async function debitCoins(userId, cost, note, txId) {
   const txs = await getCollection("transactions");
   try {
     await txs.insertOne({
-      _id: new import_mongodb21.ObjectId(),
+      _id: new import_mongodb25.ObjectId(),
       userId,
       type: "Debit",
       wallet: "Coin",
@@ -92715,7 +93421,7 @@ async function creditCoins(userId, amount, note, txId) {
   const txs = await getCollection("transactions");
   try {
     await txs.insertOne({
-      _id: new import_mongodb21.ObjectId(),
+      _id: new import_mongodb25.ObjectId(),
       userId,
       type: "Refund",
       wallet: "Coin",
@@ -92741,7 +93447,7 @@ async function issuePersonalCoupon(userId, spec, source) {
   const code = await uniqueCouponCode();
   const now = /* @__PURE__ */ new Date();
   const doc = {
-    _id: new import_mongodb21.ObjectId(),
+    _id: new import_mongodb25.ObjectId(),
     code,
     discountType: spec.discountType,
     value: spec.value,
@@ -92762,7 +93468,7 @@ async function issuePersonalCoupon(userId, spec, source) {
 }
 async function createRedemptionOrder(userId, product, checkoutData, coinCost, source) {
   const products = await getCollection("products");
-  const orderId = new import_mongodb21.ObjectId();
+  const orderId = new import_mongodb25.ObjectId();
   let stockReserved = false;
   let coinDebited = false;
   try {
@@ -92966,11 +93672,11 @@ async function rollbackRewardItemReservation(itemId, entryId) {
 router12.post("/items/:id/redeem", async (req, res) => {
   const u = asUser4(req);
   const idParam = String(req.params["id"] ?? "");
-  if (!idParam || !import_mongodb21.ObjectId.isValid(idParam)) return res.status(400).json({ error: "Invalid reward id" });
+  if (!idParam || !import_mongodb25.ObjectId.isValid(idParam)) return res.status(400).json({ error: "Invalid reward id" });
   const freshUser = await enforceRewardsRight(u._id, res);
   if (!freshUser) return;
   const items = await getCollection("rewarditems");
-  const item = await items.findOne({ _id: new import_mongodb21.ObjectId(idParam) });
+  const item = await items.findOne({ _id: new import_mongodb25.ObjectId(idParam) });
   if (!item) return res.status(404).json({ error: "Reward not found." });
   const inStock = item.stockCount === -1 || (typeof item.stockCount === "number" ? item.stockCount > 0 : true);
   if (item.status !== "active" || !inStock) return res.status(409).json({ error: "This reward is not available right now." });
@@ -92996,7 +93702,7 @@ router12.post("/items/:id/redeem", async (req, res) => {
     if (collected.error) return res.status(400).json({ error: collected.error });
     checkoutValues = collected.values;
   }
-  const entryId = new import_mongodb21.ObjectId().toString();
+  const entryId = new import_mongodb25.ObjectId().toString();
   const reserved = await reserveRewardItem(item._id, u._id, entryId);
   if (!reserved) {
     const current = await items.findOne({ _id: item._id });
@@ -93174,7 +93880,7 @@ function codePerUserLimit(c) {
 async function tryConsumeCode(code, userId) {
   const codes = await getCollection("redeemcodes");
   const now = /* @__PURE__ */ new Date();
-  const entryId = new import_mongodb21.ObjectId().toString();
+  const entryId = new import_mongodb25.ObjectId().toString();
   const userEntryCount = {
     $size: {
       $filter: {
@@ -93255,12 +93961,12 @@ var rewards_default = router12;
 
 // artifacts/api-server/src/routes/vpn.ts
 var import_express13 = __toESM(require_express2(), 1);
-var import_mongodb25 = __toESM(require_lib7(), 1);
+var import_mongodb29 = __toESM(require_lib7(), 1);
 
 // artifacts/api-server/src/lib/vpn.ts
-var import_node_crypto7 = __toESM(require("node:crypto"), 1);
+var import_node_crypto8 = __toESM(require("node:crypto"), 1);
 var import_node_https = __toESM(require("node:https"), 1);
-var import_mongodb23 = __toESM(require_lib7(), 1);
+var import_mongodb27 = __toESM(require_lib7(), 1);
 var GB = 1024 * 1024 * 1024;
 var MONTH_DAYS = 30;
 function discountPctForMonths(months, cfg = {}) {
@@ -93275,17 +93981,21 @@ function priceForMonths(priceKsPerMonth, months, cfg = {}) {
   const discount = Math.min(90, Math.max(0, discountPctForMonths(m, cfg) || 0));
   return Math.max(0, Math.round(price * m * (100 - discount) / 100));
 }
+function remainingDataGb(dataLimitGb, usedBytes) {
+  if (!dataLimitGb) return null;
+  return Math.max(0, dataLimitGb - (usedBytes || 0) / GB);
+}
 function secretKey() {
   const secret = process.env["OUTLINE_ENCRYPTION_KEY"] || process.env["SESSION_SECRET"];
   if (!secret) {
     throw new Error("OUTLINE_ENCRYPTION_KEY or SESSION_SECRET must be configured");
   }
-  return import_node_crypto7.default.createHash("sha256").update(secret).digest();
+  return import_node_crypto8.default.createHash("sha256").update(secret).digest();
 }
 function decryptSecret(stored) {
   if (!stored || !stored.startsWith("enc:v1:")) return stored;
   const [, , ivB64, tagB64, ctB64] = stored.split(":");
-  const decipher = import_node_crypto7.default.createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(ivB64, "base64"));
+  const decipher = import_node_crypto8.default.createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(ivB64, "base64"));
   decipher.setAuthTag(Buffer.from(tagB64, "base64"));
   return Buffer.concat([
     decipher.update(Buffer.from(ctB64, "base64")),
@@ -93349,7 +94059,7 @@ async function getVpnConfig() {
   let cfg = await col.findOne({ _singleton: "free_config" });
   if (!cfg) {
     cfg = {
-      _id: new import_mongodb23.ObjectId(),
+      _id: new import_mongodb27.ObjectId(),
       _singleton: "free_config",
       enabled: true,
       dataLimitGb: 5,
@@ -93374,7 +94084,7 @@ async function ensureDefaultPlans() {
   if (await col.countDocuments({}) > 0) return;
   const now = /* @__PURE__ */ new Date();
   await col.insertMany(DEFAULT_PLANS.map((p) => ({
-    _id: new import_mongodb23.ObjectId(),
+    _id: new import_mongodb27.ObjectId(),
     ...p,
     durationDays: MONTH_DAYS,
     isActive: true,
@@ -93401,7 +94111,7 @@ async function issueKey(opts) {
     }
     const base = (created.accessUrl || "").split("#")[0];
     const doc = {
-      _id: new import_mongodb23.ObjectId(),
+      _id: new import_mongodb27.ObjectId(),
       serverId: opts.server._id,
       keyId,
       name: label,
@@ -93438,7 +94148,7 @@ async function issueKey(opts) {
 var router13 = (0, import_express13.Router)();
 router13.use(telegramAuth);
 function safeId3(s) {
-  return typeof s === "string" && import_mongodb25.ObjectId.isValid(s) ? new import_mongodb25.ObjectId(s) : null;
+  return typeof s === "string" && import_mongodb29.ObjectId.isValid(s) ? new import_mongodb29.ObjectId(s) : null;
 }
 async function publicKey(k) {
   const servers = await getCollection("outlineservers");
@@ -93481,7 +94191,7 @@ async function debitWallet(req, amount, note) {
   const now = /* @__PURE__ */ new Date();
   try {
     await txs.insertOne({
-      _id: new import_mongodb25.ObjectId(),
+      _id: new import_mongodb29.ObjectId(),
       userId: u._id,
       type: "Purchase",
       wallet: "KS",
@@ -93515,7 +94225,7 @@ async function refundWallet(req, amount, note) {
   const now = /* @__PURE__ */ new Date();
   const after = credited?.balanceKS ?? amount;
   await txs.insertOne({
-    _id: new import_mongodb25.ObjectId(),
+    _id: new import_mongodb29.ObjectId(),
     userId: u._id,
     type: "Refund",
     wallet: "KS",
@@ -93541,7 +94251,12 @@ router13.get("/", async (req, res) => {
     const [servers, plans, keys, me] = await Promise.all([
       serversCol.find({ isActive: true }).sort({ createdAt: 1 }).toArray(),
       plansCol.find({ isActive: true }).sort({ displayOrder: 1, priceKs: 1 }).toArray(),
-      keysCol.find({ telegramId: req.storeUser.telegramId, status: "active" }).sort({ createdAt: -1 }).toArray(),
+      keysCol.find({
+        telegramId: req.storeUser.telegramId,
+        status: "active",
+        isDisabled: { $ne: true },
+        deletePending: { $ne: true }
+      }).sort({ createdAt: -1 }).toArray(),
       usersCol.findOne({ _id: req.storeUser._id })
     ]);
     res.json({
@@ -93676,7 +94391,7 @@ router13.post("/keys/:id/renew", async (req, res) => {
     if (!keyId) return res.status(400).json({ error: "Invalid key id" });
     const keysCol = await getCollection("outlinekeys");
     const key = await keysCol.findOne({ _id: keyId, telegramId: req.storeUser.telegramId });
-    if (!key || !key.planId || key.status !== "active" || key.isDisabled) {
+    if (!key || !key.planId || key.status !== "active" || key.isDisabled || key.deletePending) {
       return res.status(404).json({ error: "Key not renewable" });
     }
     const [plan, cfg, server] = await Promise.all([
@@ -93738,7 +94453,7 @@ router13.post("/keys/:id/region", async (req, res) => {
     const keysCol = await getCollection("outlinekeys");
     const key = await keysCol.findOne({ _id: keyId, telegramId: req.storeUser.telegramId });
     if (!key) return res.status(404).json({ error: "Key not found" });
-    if (key.status !== "active" || key.isDisabled || key.expiresAt && new Date(key.expiresAt) <= /* @__PURE__ */ new Date()) {
+    if (key.status !== "active" || key.isDisabled || key.deletePending || key.expiresAt && new Date(key.expiresAt) <= /* @__PURE__ */ new Date()) {
       return res.status(409).json({ error: "Only an active, unexpired key can change region" });
     }
     if (key.serverId.toString() === serverId.toString()) {
@@ -93751,6 +94466,20 @@ router13.post("/keys/:id/region", async (req, res) => {
       key.planId ? (await getCollection("outlineplans")).findOne({ _id: key.planId }) : Promise.resolve(null)
     ]);
     if (!target) return res.status(503).json({ error: "Region not available" });
+    let usedBytes = key.usedBytes || 0;
+    if (key.dataLimitGb && source) {
+      const metrics = await outlineRequest(
+        source,
+        "GET",
+        "/metrics/transfer"
+      ).catch(() => null);
+      const fresh = metrics?.bytesTransferredByUserId?.[key.keyId];
+      if (fresh !== void 0) usedBytes = Math.max(usedBytes, fresh || 0);
+    }
+    const remainingGb = remainingDataGb(key.dataLimitGb, usedBytes);
+    if (remainingGb !== null && remainingGb <= 0) {
+      return res.status(409).json({ error: "Data allowance exhausted" });
+    }
     const remainingDays = key.expiresAt ? Math.max(1, Math.ceil((new Date(key.expiresAt).getTime() - Date.now()) / 864e5)) : null;
     const newKey = await issueKey({
       userId: req.storeUser._id,
@@ -93759,19 +94488,45 @@ router13.post("/keys/:id/region", async (req, res) => {
       plan,
       isFree: key.isFree,
       months: key.months || 1,
+      // New key's limit IS the remaining allowance; usedBytes starts at 0,
+      // matching how the new server counts. Expiry unchanged below.
       pricePaidKs: 0,
-      dataLimitGb: key.dataLimitGb,
+      dataLimitGb: remainingGb,
       durationDays: remainingDays
     });
     await keysCol.updateOne(
       { _id: newKey._id },
-      { $set: { expiresAt: key.expiresAt, usedBytes: key.usedBytes || 0 } }
+      { $set: { expiresAt: key.expiresAt, usedBytes: 0 } }
     );
+    let deleteError = source ? "" : "server_not_found";
     if (source) {
-      await outlineRequest(source, "DELETE", `/access-keys/${key.keyId}`).catch(() => {
+      await outlineRequest(source, "DELETE", `/access-keys/${key.keyId}`).catch((err) => {
+        if (!/^Outline API 404\b/.test(err.message)) deleteError = err.message;
       });
     }
-    await keysCol.updateOne({ _id: key._id }, { $set: { status: "revoked", isDisabled: true } });
+    await keysCol.updateOne(
+      { _id: key._id },
+      deleteError ? {
+        $set: {
+          status: "revoked",
+          isDisabled: true,
+          deletePending: true,
+          deleteLastError: deleteError.slice(0, 300),
+          deleteLastAttemptAt: /* @__PURE__ */ new Date(),
+          updatedAt: /* @__PURE__ */ new Date()
+        },
+        $inc: { deleteAttempts: 1 }
+      } : {
+        $set: {
+          status: "revoked",
+          isDisabled: true,
+          deletePending: false,
+          deleteLastError: "",
+          deleteLastAttemptAt: /* @__PURE__ */ new Date(),
+          updatedAt: /* @__PURE__ */ new Date()
+        }
+      }
+    );
     const updated = await keysCol.findOne({ _id: newKey._id });
     return res.json({ key: await publicKey(updated) });
   } catch (err) {
