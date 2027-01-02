@@ -100,6 +100,10 @@ const orderSchema = new mongoose.Schema(
     gameName: { type: String, default: null },
 
     transactionId: { type: String, default: null },
+    // Client-supplied idempotency key (Mini App Idempotency-Key / bot scene
+    // confirm token): a retry with the same key returns the existing order
+    // instead of debiting twice. Index spec mirrors the API store route.
+    idempotencyKey: { type: String, default: null },
     deliveredData: { type: String, default: null },
     notes: { type: String, default: '' },
     cancelReason: { type: String, default: null },
@@ -137,6 +141,10 @@ orderSchema.index({ timestamp: -1 });
 orderSchema.index({ status: 1, reservationExpiresAt: 1 });
 orderSchema.index({ status: 1, timestamp: -1 });
 orderSchema.index({ userId: 1, timestamp: -1 });
+orderSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } }, name: 'uniq_order_idempotency_per_user' },
+);
 
 orderSchema.statics.findByUser = function (userId, status = null) {
   const query = { userId };

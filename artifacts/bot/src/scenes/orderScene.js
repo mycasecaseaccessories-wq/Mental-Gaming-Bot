@@ -790,7 +790,9 @@ orderScene.action('order_final_confirm', async (ctx) => {
     // discount). On success the discount is already baked into sess.finalAmount.
     if (sess.redeemCodeToConsume) {
       const { promo } = await RewardService.redeemCouponCode(user, sess.redeemCodeToConsume);
-      await applyPromo(promo.code, ctx.from.id);
+      await applyPromo(promo.code, ctx.from.id, {
+        amount: sess.effectivePrice, productId: sess.productId, category: sess.gameName,
+      });
       consumedPromoCode = promo.code;
     }
 
@@ -821,8 +823,19 @@ orderScene.action('order_final_confirm', async (ctx) => {
     // silently granting it.
     if (!sess.redeemCodeToConsume && sess.promoCode) {
       try {
-        await applyPromo(sess.promoCode, ctx.from.id);
+        const consumed = await applyPromo(sess.promoCode, ctx.from.id, {
+          amount: sess.effectivePrice, productId: sess.productId, category: sess.gameName,
+        });
         consumedPromoCode = sess.promoCode;
+        // Recompute the discount from the authoritative consumed document:
+        // an admin edit to the promo value since validation must not leave
+        // a stale (larger) discount baked into finalAmount.
+        const { calcDiscount } = require('../services/PromoService');
+        const freshDiscount = Math.min(calcDiscount(consumed, sess.effectivePrice || 0), sess.effectivePrice || 0);
+        if (freshDiscount !== (sess.promoDiscount || 0)) {
+          sess.finalAmount = Math.max(0, sess.finalAmount + (sess.promoDiscount || 0) - freshDiscount);
+          sess.promoDiscount = freshDiscount;
+        }
       } catch (e) {
         sess.finalAmount = Math.min(sess.finalAmount + (sess.promoDiscount || 0), sess.effectivePrice ?? sess.finalAmount + (sess.promoDiscount || 0));
         sess.promoCode = null;
@@ -852,7 +865,11 @@ orderScene.action('order_final_confirm', async (ctx) => {
       return { key, label: fdef?.label || key, value: String(value) };
     });
 
+    // One idempotency key per confirm session: a retried confirm returns
+    // the same order instead of debiting twice.
+    if (!sess._idempotencyKey) sess._idempotencyKey = require('crypto').randomUUID();
     const { order } = await createOrder(ctx.from.id, sess.productId, {
+      idempotencyKey: sess._idempotencyKey,
       gameId: sess.gameId,
       zoneId: sess.zoneId,
       gameName: sess.gameName,

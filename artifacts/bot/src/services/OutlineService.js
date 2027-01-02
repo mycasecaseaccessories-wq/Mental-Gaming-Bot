@@ -46,6 +46,17 @@ function _agentFor(certSha256) {
   return _pinnedAgents.get(want);
 }
 
+/**
+ * Error text from the Outline API must never carry credentials into logs,
+ * admin alerts or DB error fields: the management apiUrl has its secret
+ * in the URL path and access keys are ss:// URLs. Strip both.
+ */
+function redactOutlineError(value) {
+  return String(value?.message || value || '')
+    .replace(/ss:\/\/[^\s"'`]+/gi, 'ss://[redacted]')
+    .replace(/(https?:\/\/[^\s"'`/]+)\/[^\s"'`]+/gi, '$1/[redacted]');
+}
+
 function _client(apiUrl, certSha256) {
   return axios.create({
     baseURL: apiUrl.replace(/\/$/, ''),
@@ -82,7 +93,7 @@ async function testConnection(apiUrl, certSha256) {
     await _client(apiUrl, certSha256).get('/access-keys');
     return { ok: true, error: '' };
   } catch (err) {
-    return { ok: false, error: err.message || String(err) };
+    return { ok: false, error: redactOutlineError(err) };
   }
 }
 
@@ -97,7 +108,7 @@ async function listKeys(apiUrl, certSha256) {
     const res = await _client(apiUrl, certSha256).get('/access-keys');
     return { ok: true, keys: res.data?.accessKeys || [], error: '' };
   } catch (err) {
-    return { ok: false, keys: [], error: err.message };
+    return { ok: false, keys: [], error: redactOutlineError(err) };
   }
 }
 
@@ -127,13 +138,13 @@ async function createKey(apiUrl, name, dataLimitGb = null, certSha256) {
         await client.put(`/access-keys/${keyId}/data-limit`, { limit: { bytes: _gb(dataLimitGb) } });
       } catch (err) {
         await client.delete(`/access-keys/${keyId}`).catch(() => {});
-        return { ok: false, key: null, error: `data-limit failed: ${err.message}` };
+        return { ok: false, key: null, error: `data-limit failed: ${redactOutlineError(err)}` };
       }
     }
 
     return { ok: true, key: { ...key, id: keyId }, error: '' };
   } catch (err) {
-    return { ok: false, key: null, error: err.message };
+    return { ok: false, key: null, error: redactOutlineError(err) };
   }
 }
 
@@ -149,7 +160,7 @@ async function deleteKey(apiUrl, keyId, certSha256) {
     // 404 = key already gone on the server; that is the desired end
     // state, not a failure cron should retry forever.
     if (err.response && err.response.status === 404) return { ok: true, error: '' };
-    return { ok: false, error: err.message };
+    return { ok: false, error: redactOutlineError(err) };
   }
 }
 
@@ -162,7 +173,7 @@ async function renameKey(apiUrl, keyId, name, certSha256) {
     await _client(apiUrl, certSha256).put(`/access-keys/${keyId}/name`, { name });
     return { ok: true, error: '' };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: redactOutlineError(err) };
   }
 }
 
@@ -183,7 +194,7 @@ async function setDataLimit(apiUrl, keyId, dataLimitGb, certSha256) {
     }
     return { ok: true, error: '' };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: redactOutlineError(err) };
   }
 }
 
@@ -202,7 +213,7 @@ async function getUsage(apiUrl, certSha256) {
     for (const [k, v] of Object.entries(raw)) usage[String(k)] = v;
     return { ok: true, usage, error: '' };
   } catch (err) {
-    return { ok: false, usage: {}, error: err.message };
+    return { ok: false, usage: {}, error: redactOutlineError(err) };
   }
 }
 
@@ -223,7 +234,7 @@ async function getServerInfo(apiUrl, certSha256) {
     const res = await _client(apiUrl, certSha256).get('/server');
     return { ok: true, info: res.data || {}, error: '' };
   } catch (err) {
-    return { ok: false, info: null, error: err.message };
+    return { ok: false, info: null, error: redactOutlineError(err) };
   }
 }
 
@@ -238,4 +249,5 @@ module.exports = {
   getUsage,
   applyBrand,
   formatBytes,
+  redactOutlineError,
 };

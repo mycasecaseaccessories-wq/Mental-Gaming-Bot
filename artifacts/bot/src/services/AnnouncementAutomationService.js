@@ -451,4 +451,4 @@ async function cleanupDeliveries(telegram) {
   return { considered: due.length, deleted: deleted + alreadyGone, failed };
 }
 
-module.exports = { localParts, nextRunAt, computeOnceRunAt, retryRunAt, resolveTargets, runDueSchedules, runScheduleById, cleanupDeliveries, getRotationCategories };
+module.exports = { localParts, nextRunAt, computeOnceRunAt, retryRunAt, resolveTargets, runDueSchedules, runScheduleById, cleanupDeliveries, getRotationCategories, claimSchedule };

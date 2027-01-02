@@ -22,6 +22,9 @@ const commissionEntrySchema = new mongoose.Schema(
     reversed:        { type: Boolean, default: false },
     reversedAt:      { type: Date, default: null },
     reversalTxId:    { type: String, default: null },
+    // Coins that could not be recovered at reversal time (balance already
+    // spent); persisted on the user as debtCoin and mirrored here.
+    reversalDebtCoins: { type: Number, default: 0 },
   },
   { _id: false }
 );

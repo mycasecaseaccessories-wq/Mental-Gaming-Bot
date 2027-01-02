@@ -12,15 +12,33 @@ const userSchema = new mongoose.Schema(
     totalDeposited: { type: Number, default: 0, min: 0 },
     // Unrecovered chargeback/refund shortfall: balances floor at 0 and the
     // remainder is recorded here as debt (never a negative balance).
+    // REQUIRES OWNER DECISION: whether/how debt is collected from FUTURE
+    // credits (offset next top-up? coin bonuses/commissions? purchases
+    // blocked while in debt? expiry/forgiveness? manual admin clear?) is
+    // not defined anywhere in code, so nothing auto-offsets it today.
+    // Available balance at reversal time IS collected (partial debit);
+    // only the shortfall lands here. Do not invent an offset rule.
     debtKS:         { type: Number, default: 0, min: 0 },
     debtCoin:       { type: Number, default: 0, min: 0 },
     // Idempotency guards applied atomically (same single-document update)
     // with top-up credits / wallet reversals, so a crash + retry/sweeper
     // can never move the same money twice.
+    // RETENTION: do NOT prune. A guard is the only exactly-once record for
+    // the KS top-up credit (its ledger row is the top-up itself) and for
+    // reversal debit/debt splits; a chargeback webhook can be retried
+    // arbitrarily late, and pruning would let it debit again. Growth is
+    // ~3-4 short ids per top-up. Pruning needs an owner-approved retention
+    // window longer than any webhook/sweeper retry horizon, or a move to
+    // a separate guard collection — neither exists yet.
     appliedWalletTxIds: { type: [String], default: [] },
     // Split of the most recent wallet reversal (debit vs debt), written in
     // the same atomic update as the reversal itself for crash-safe retry.
+    // Single slot: an older reversal's retry recovers its split from the
+    // ledger + Transaction reversalDebt* fields instead (WalletService).
     walletReversalAudit: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Per-txId debit/debt split for debitCoinOrDebt (referral reversal),
+    // written atomically with the debit so retries recover the exact split.
+    walletDebitAudit: { type: mongoose.Schema.Types.Mixed, default: null },
 
     membershipTier: { type: String, enum: ['Silver', 'Gold', 'Platinum'], default: 'Silver' },
 

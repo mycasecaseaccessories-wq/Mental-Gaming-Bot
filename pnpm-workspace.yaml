@@ -62,7 +62,7 @@ catalog:
   tailwind-merge: ^3.3.1
   tailwindcss: ^4.1.14
   tsx: ^4.21.0
-  vite: ^7.3.2
+  vite: ^7.3.8
   wouter: ^3.3.5
   zod: ^4.6.6
 
@@ -157,14 +157,37 @@ overrides:
   "@expo/ngrok-bin>@expo/ngrok-bin-win32-x64": "-"
   # drizzle-kit uses esbuild internally on an older version that's vulnerable, this overrides it
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
-  esbuild: "0.27.3"
+  esbuild: "0.28.1"
   path-to-regexp: ">=8.4.0"
-  ip-address: ">=10.3.1"
+  ip-address: ">=10.7.4"
   uuid: ">=11.1.1"
-  qs: ">=6.15.2"
+  qs: ">=6.16.1"
   body-parser: ">=2.4.0"
   proxy-addr: ">=2.0.8"
   "mongoose>mongodb": ">=7.8.0"
+  # Security overrides (2027-01 hardening): patched versions for GHSA advisories
+  "brace-expansion@2": "^2.1.7"
+  "brace-expansion@5": "^5.0.12"
+  "fast-uri@3": "^3.1.9"
+  "js-yaml@4": "^4.3.3"
+  "markdown-it@14": "^14.3.3"
+  "postcss@8": "^8.5.23"
+  "nanoid@3": "^3.3.18"
+  "browserslist@4": "^4.28.7"
+  "linkify-it@5": "^5.0.2"
+  "picomatch@2": "^2.3.2"
+  "picomatch@4": "^4.0.4"
+  "semver@6": "^6.3.2"
+  "semver@7": "^7.8.6"
+  "postcss-selector-parser@6": "^6.1.6"
+  "lodash@4": "^4.18.1"
+  "zod@4": ">=4.6.6"
+  "source-map-js@1": "^1.2.2"
+  "baseline-browser-mapping@2": "^2.11.0"
+  "fast-copy@4": "^4.1.0"
+  "yaml@2": "^2.8.3"
+  "@babel/core@7": "^7.29.6"
+  "cross-spawn@7": "^7.1.1"
 
 allowBuilds:
   esbuild: true

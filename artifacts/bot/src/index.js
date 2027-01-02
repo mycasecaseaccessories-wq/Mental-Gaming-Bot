@@ -9,7 +9,7 @@ const path = require('path');
 const fs   = require('fs');
 
 const { config, validate }      = require('../config/settings');
-const { connectDB }             = require('./database');
+const { connectDB, disconnectDB } = require('./database');
 const { attachUser }            = require('./middlewares/authUser');
 const { antiSpam }              = require('./middlewares/antiSpam');
 const { errorHandler, setupGlobalErrorHandlers } = require('./middlewares/errorHandler');
@@ -17,6 +17,8 @@ const { navigationMiddleware }  = require('./middlewares/navigationMiddleware');
 const { callbackGuard, registerUnknownCallbackFallback } = require('./middlewares/callbackGuard');
 const { maintenanceCheck }      = require('./middlewares/maintenanceCheck');
 const { sessionExpiry }         = require('./middlewares/sessionExpiry');
+const { createSessionStore }    = require('./services/SessionStore');
+const { createShutdown }        = require('./utils/gracefulShutdown');
 
 const rateManagerScene  = require('./scenes/rateManagerScene');
 const orderScene        = require('./scenes/orderScene');
@@ -30,6 +32,28 @@ const rewardScene       = require('./scenes/rewardScene');
 validate();
 
 const bot   = new Telegraf(config.bot.token);
+
+// Graceful shutdown, registered before launch so a signal during startup
+// (DB connect, command load, 409 retry wait) also exits cleanly instead
+// of being SIGKILLed by the host. Steps are lazy-required so shutdown
+// works even if bootstrap never reached the watcher/scheduler setup.
+const sentimentTimers = [];
+const { shutdown } = createShutdown({
+  steps: [
+    { name: 'stop polling', fn: () => { try { bot.stop('shutdown'); } catch { /* not launched yet */ } } },
+    { name: 'stop cron scheduler', fn: () => require('./services/CronService').stopCronJobs() },
+    { name: 'stop flash-sale watcher', fn: () => require('./services/FlashSaleService').stopFlashSaleWatcher() },
+    { name: 'stop feedback watcher', fn: () => require('./services/FeedbackService').stopFeedbackWatcher() },
+    { name: 'stop webhook processor', fn: () => require('./services/WebhookProcessor').stopWebhookProcessor() },
+    { name: 'stop sentiment timers', fn: () => sentimentTimers.forEach((t) => { clearTimeout(t); clearInterval(t); }) },
+    { name: 'disconnect MongoDB', fn: () => disconnectDB() },
+  ],
+});
+process.on('SIGINT', () => { shutdown('SIGINT'); });
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+// Crash handlers from the start (telegram client exists pre-launch);
+// previously a rejection during startup had no handler at all.
+setupGlobalErrorHandlers(bot.telegram);
 const registeredCommandNames = new Set();
 const stage = new Scenes.Stage([
   rateManagerScene,
@@ -53,7 +77,10 @@ bot.use(async (ctx, next) => {
 });
 bot.use(antiSpam());
 bot.use(callbackGuard()); // drop double-tap duplicate callbacks
-bot.use(session());
+// Mongo-backed sessions (TTL + bounded in-memory fallback): wizard/scene
+// state survives restarts and idle sessions are reaped instead of growing
+// an in-memory Map for the life of the process.
+bot.use(session({ store: createSessionStore() }));
 bot.use(sessionExpiry()); // clear idle (>24h) wizard/scene state gracefully
 bot.use(maintenanceCheck());   // ← maintenance/holiday gate (after session, before auth)
 // attachUser before stage: blocked users must not keep using an open scene,
@@ -387,16 +414,14 @@ async function bootstrap() {
   const { runSentimentWatcherCycle } = require('./services/SentimentService');
   const SENTIMENT_INTERVAL_MS = 60 * 60_000;
   // Initial scan 2 min after startup (don't block launch)
-  setTimeout(() => runSentimentWatcherCycle(bot.telegram), 2 * 60_000);
-  setInterval(() => runSentimentWatcherCycle(bot.telegram), SENTIMENT_INTERVAL_MS);
+  sentimentTimers.push(setTimeout(() => runSentimentWatcherCycle(bot.telegram), 2 * 60_000));
+  sentimentTimers.push(setInterval(() => runSentimentWatcherCycle(bot.telegram), SENTIMENT_INTERVAL_MS));
+  sentimentTimers.forEach((t) => { if (t.unref) t.unref(); });
   console.log('[Bot] ✅ Sentiment watcher scheduled');
 
   // Seed default FAQs if collection is empty
   const { seedDefaultFAQs } = require('./services/FAQService');
   await seedDefaultFAQs();
-
-  process.on('SIGINT',  () => { bot.stop('SIGINT');  process.exit(0); });
-  process.on('SIGTERM', () => { bot.stop('SIGTERM'); process.exit(0); });
 
   await bot.launch();
 
@@ -406,9 +431,6 @@ async function bootstrap() {
   const { startCronJobs } = require('./services/CronService');
   startCronJobs(bot.telegram);
   console.log('[CronService] ✅ Scheduler started after bot launch');
-
-  // Global crash handler — must run AFTER launch so telegram client is ready
-  setupGlobalErrorHandlers(bot.telegram);
 
   // These are non-essential post-launch setup tasks. A Telegram API error here
   // must not terminate the process or take down the recurring scheduler.
@@ -440,7 +462,7 @@ async function bootstrapWithRetry(attempt = 1) {
       await new Promise((r) => setTimeout(r, waitSec * 1000));
       return bootstrapWithRetry(attempt + 1);
     }
-    console.error('[Bot] ❌ Fatal startup error:', err);
+    console.error('[Bot] ❌ Fatal startup error:', err?.message || err);
     process.exit(1);
   }
 }

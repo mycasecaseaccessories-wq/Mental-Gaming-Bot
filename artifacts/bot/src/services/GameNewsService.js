@@ -87,7 +87,9 @@ async function getChatInfo(telegram, chatId) {
     console.error(`[GameNews] getChat failed (${cid}):`, e.message);
     if (cached) return cached; // stale is better than nothing
   }
+  chatInfoCache.delete(cid);
   chatInfoCache.set(cid, info);
+  while (chatInfoCache.size > 500) chatInfoCache.delete(chatInfoCache.keys().next().value);
   return info;
 }
 

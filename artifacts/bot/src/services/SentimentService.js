@@ -297,12 +297,17 @@ async function getSentimentStats(days = 30) {
 
 // ── Watcher integration ───────────────────────────────────────────────────────
 
+let sentimentCycleInFlight = false;
 async function runSentimentWatcherCycle(telegram) {
+  if (sentimentCycleInFlight) return;
+  sentimentCycleInFlight = true;
   try {
     await runBatchSentimentScan();
     await checkNegativeReviewAlert(telegram);
   } catch (err) {
     console.error('[SentimentService] Watcher cycle error:', err.message);
+  } finally {
+    sentimentCycleInFlight = false;
   }
 }
 

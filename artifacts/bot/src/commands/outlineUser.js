@@ -15,6 +15,15 @@ const Nav = require('../services/NavigationService');
 const ALLOWED_MONTHS = [1, 3, 6, 12];
 
 const ks = (n) => `${Number(n || 0).toLocaleString()} Ks`;
+
+// Outline cannot enforce a per-key device count, so a plan's device
+// number is a fair-use guideline, not a technical limit. Say so wherever
+// the plan is sold/shown instead of implying enforcement that does not
+// exist (customers sharing a key share its data/speed either way).
+function deviceFairUseNotice(plan) {
+  if (!plan?.deviceLimit) return '';
+  return `📱 Device ${plan.deviceLimit} ခုစာ package ပါ — ဒါက fair-use လမ်းညွှန်ချက်ဖြစ်ပြီး Outline က device အရေအတွက်ကို အလိုအလျောက် မကန့်သတ်နိုင်ပါ။ Key မျှသုံးရင် data/speed မျှသုံးရပါမယ်။`;
+}
 const esc = (s) => String(s || '').replace(/([_*`[\]])/g, '\\$1');
 
 function hubKeyboard(ctx) {
@@ -161,7 +170,10 @@ module.exports = function register(bot) {
     const rows = plans.map((p) => [Markup.button.callback(
       `📦 ${p.name} · ${ks(p.priceKs)}/လ`, `vpn_buy_plan:${p._id}`)]);
     rows.push(Nav.backHomeRow('vpn_buy', t(ctx, 'vpn.back')));
-    return ctx.reply('📦 *Package ရွေးပါ*', { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
+    const deviceNote = plans.some((p) => p.deviceLimit)
+      ? '\n\n📱 Device အရေအတွက်ပါတဲ့ package တွေက fair-use လမ်းညွှန်ချက်ပါ — Outline က device အရေအတွက်ကို အလိုအလျောက် မကန့်သတ်နိုင်ပါ။'
+      : '';
+    return ctx.reply(`📦 *Package ရွေးပါ*${deviceNote}`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
   bot.action(/^vpn_buy_plan:(.+)$/, async (ctx) => {
@@ -179,7 +191,8 @@ module.exports = function register(bot) {
         `📅 ${m} လ — ${ks(total)}${pct ? ` (-${pct}%)` : ''}`, `vpn_buy_months:${m}`)];
     });
     rows.push(Nav.backHomeRow('vpn_buy', t(ctx, 'vpn.back')));
-    return ctx.reply(`📦 *${esc(plan.name)}* — လ အရေအတွက် ရွေးပါ`,
+    const notice = deviceFairUseNotice(plan);
+    return ctx.reply(`📦 *${esc(plan.name)}* — လ အရေအတွက် ရွေးပါ${notice ? `\n\n${notice}` : ''}`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
   });
 
@@ -208,6 +221,7 @@ module.exports = function register(bot) {
       `🌍 Region: ${server.flag || '🌐'} ${esc(server.region || server.name)}\n` +
       `📦 Package: ${esc(plan.name)} × ${months} လ\n` +
       `💰 စုစုပေါင်း: *${ks(total)}*\n` +
+      (deviceFairUseNotice(plan) ? `${deviceFairUseNotice(plan)}\n` : '') +
       `👛 Wallet: ${ks(balance)}${enough ? '' : `\n⚠️ ${ks(total - balance)} လိုနေပါတယ်`}`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) }
     );
@@ -322,6 +336,7 @@ module.exports = function register(bot) {
       `3️⃣ Outline app → Add Server → key paste လုပ်ပါ\n` +
       `4️⃣ Connect နှိပ်ပြီး သုံးပါ\n\n` +
       `⚠️ Key ကို သူများကို မမျှပါနဲ့ — data/speed မျှသုံးရပါမယ်။\n` +
+      `📱 Device အရေအတွက်ပါတဲ့ package က fair-use လမ်းညွှန်ချက်ပါ — Outline က device အရေအတွက်ကို အလိုအလျောက် မကန့်သတ်နိုင်ပါ။\n` +
       `ပြဿနာရှိရင် 💬 Support ကို ဆက်သွယ်ပါ။`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
         [Markup.button.url('📱 Outline App ဒေါင်းရန်', 'https://getoutline.org/get-started/#step-3')],
@@ -330,3 +345,5 @@ module.exports = function register(bot) {
     );
   });
 };
+
+module.exports.deviceFairUseNotice = deviceFairUseNotice;

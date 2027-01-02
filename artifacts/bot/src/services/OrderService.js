@@ -81,9 +81,19 @@ function assertGiveawayCouponQuantity(giveawayClaim, quantity) {
 }
 
 // ── Create order (deducts wallet atomically) ─────────────────────────────────
-async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, expectedUnitPrice = null, checkoutData = [], quantity = 1 } = {}) {
+async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, expectedUnitPrice = null, checkoutData = [], quantity = 1, idempotencyKey = null } = {}) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) throw new Error('User not found');
+
+  // Idempotent retry: same key returns the existing order, no second debit
+  // (unique partial index is the race backstop; see catch below).
+  if (idempotencyKey) {
+    const existing = await Order.findOne({ userId: user._id, idempotencyKey });
+    if (existing) {
+      const existingProduct = await Product.findById(existing.productId);
+      return { order: existing, product: existingProduct, user, duplicate: true };
+    }
+  }
 
   const product = await Product.findById(productId);
   if (!product || !product.isActive || product.status === 'hidden') throw new Error('Product not available');
@@ -161,7 +171,13 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
     const reservationUnits = product.stockCount === -1 || usedGiveawayReservation ? 0 : requestedQuantity;
     if (reservationUnits > 0) {
       const reserved = await Product.findOneAndUpdate(
-        { _id: product._id, isActive: true, stockCount: { $gte: reservationUnits } },
+        {
+          _id: product._id, isActive: true,
+          // Re-check status at reservation time (admin may have hidden /
+          // closed the product after the initial read) — Mini App parity.
+          status: { $nin: ['hidden', 'coming_soon', 'out_of_stock'] },
+          stockCount: { $gte: reservationUnits },
+        },
         { $inc: { stockCount: -reservationUnits } },
         { new: true, session }
       );
@@ -193,6 +209,7 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
       zoneId,
       gameName,
       checkoutData,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       status: 'Pending',
     }], { session });
     order = order[0];
@@ -220,6 +237,13 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
     await session.commitTransaction();
   } catch (err) {
     await session.abortTransaction();
+    // Concurrent duplicate with the same idempotency key: the unique index
+    // rejected our insert and the transaction aborted (no money moved) —
+    // return the winner's order.
+    if (err && err.code === 11000 && idempotencyKey) {
+      const existing = await Order.findOne({ userId: user._id, idempotencyKey });
+      if (existing) return { order: existing, product, user, duplicate: true };
+    }
     throw err;
   } finally {
     session.endSession();

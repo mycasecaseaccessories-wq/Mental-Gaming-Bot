@@ -26,6 +26,8 @@ function createDedupe(windowMs = DEFAULT_WINDOW_MS) {
       for (const [k, ts] of seen) {
         if (now - ts >= windowMs) seen.delete(k);
       }
+      // Hard cap even inside the window (burst of distinct callbacks).
+      while (seen.size > 5000) seen.delete(seen.keys().next().value);
     }
     return false;
   }

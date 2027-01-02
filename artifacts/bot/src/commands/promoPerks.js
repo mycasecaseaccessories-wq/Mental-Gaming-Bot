@@ -27,7 +27,17 @@ function esc(s) {
 }
 
 // per-admin/user pending text prompt state
-const pending = new Map(); // telegramId -> { action }
+const pending = new Map(); // telegramId -> { action, at }
+const PENDING_TTL_MS = 30 * 60_000;
+function setPending(telegramId, action) {
+  const now = Date.now();
+  for (const [id, st] of pending) {
+    if (now - (st.at || 0) > PENDING_TTL_MS) pending.delete(id);
+  }
+  pending.delete(telegramId);
+  pending.set(telegramId, { action, at: now });
+  while (pending.size > 1000) pending.delete(pending.keys().next().value);
+}
 
 // ── Panel builder ────────────────────────────────────────────────────────────
 async function buildPanel() {
@@ -98,7 +108,7 @@ async function leaderboardText(forTelegramId = null) {
 module.exports = function registerPromoPerks(bot) {
   // ── User: /setbirthday ─────────────────────────────────────────────────────
   bot.command('setbirthday', async (ctx) => {
-    pending.set(ctx.from.id, { action: 'user_birthday' });
+    setPending(ctx.from.id, 'user_birthday');
     await ctx.reply(
       `🎂 *မွေးနေ့ သတ်မှတ်မယ်*\n\nမွေးနေ့ကို \`ရက်-လ\` ပုံစံနဲ့ ရိုက်ပါ (ဥပမာ \`25-12\` = ဒီဇင်ဘာ ၂၅)`,
       { parse_mode: 'Markdown' }
@@ -175,7 +185,7 @@ module.exports = function registerPromoPerks(bot) {
   for (const [act, def] of Object.entries(prompts)) {
     bot.action(act, adminOnly(), async (ctx) => {
       await ctx.answerCbQuery();
-      pending.set(ctx.from.id, { action: def.action });
+      setPending(ctx.from.id, def.action);
       await ctx.reply(def.msg, { parse_mode: 'Markdown' });
     });
   }
@@ -184,6 +194,7 @@ module.exports = function registerPromoPerks(bot) {
   bot.on('text', async (ctx, next) => {
     const st = pending.get(ctx.from.id);
     if (!st) return next();
+    if (Date.now() - (st.at || 0) > PENDING_TTL_MS) { pending.delete(ctx.from.id); return next(); }
     const raw = ctx.message.text.trim();
     if (raw.startsWith('/')) { pending.delete(ctx.from.id); return next(); }
 
