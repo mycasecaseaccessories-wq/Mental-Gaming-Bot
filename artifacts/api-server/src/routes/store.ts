@@ -8,6 +8,7 @@ import { deleteMessage, sendMessage, sendPhoto } from "../lib/telegramApi";
 import { logger } from "../lib/logger";
 import { validatePromo, calcPromoDiscount, type PromoDoc } from "../lib/promo";
 import { safePublicImageUrl } from "../lib/publicImageUrl";
+import * as core from "../../../../lib/product-core/index.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -35,7 +36,7 @@ let idempotencyIndexEnsured: Promise<void> | null = null;
 // Store browsing is public; only account, wallet, order, and notification
 // operations need Telegram identity. Keeping this split here prevents a
 // missing bot token from turning the whole storefront into a 500 page.
-const PUBLIC_STORE_PATH = /^\/(?:catalogs(?:\/[^/]+)?|products(?:\/[^/]+)?|media\/[^/]+|flashsale|payment-methods|banners|popular|feature-gates|mc\/config)$/;
+const PUBLIC_STORE_PATH = /^\/(?:catalogs(?:\/[^/]+)?|products(?:\/[^/]+)?|media\/[^/]+|flashsale|sections|payment-methods|banners|popular|feature-gates|mc\/config)$/;
 router.use((req, res, next) => {
   if (PUBLIC_STORE_PATH.test(req.path)) return next();
   return telegramAuth(req, res, next);
@@ -56,6 +57,10 @@ interface CheckoutFieldDef {
 interface CatalogDoc {
   _id: ObjectId;
   name: string;
+  description?: string;
+  emoji?: string;
+  icon?: string;
+  productClass?: "GAME" | "DIGITAL" | null;
   imageUrl: string | null;
   sortOrder: number;
   isActive: boolean;
@@ -88,6 +93,23 @@ interface ProductDoc {
   warrantyNote?: string;
   waitingTime?: string;
   checkoutFieldsOverride?: CheckoutFieldDef[] | null;
+  // Phase 3/4 customer-facing fields. Internal fields that also live on the
+  // document are deliberately not declared here: public shaping allow-lists.
+  productClass?: "GAME" | "DIGITAL" | null;
+  brand?: string;
+  emoji?: string;
+  sku?: string | null;
+  tags?: string[];
+  galleryImages?: string[];
+  originalPrice?: number | null;
+  isFeatured?: boolean;
+  isPopular?: boolean;
+  isBestSeller?: boolean;
+  isNewArrival?: boolean;
+  isSpecialOffer?: boolean;
+  variants?: Array<Record<string, unknown>>;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 interface BannerDoc {
@@ -235,39 +257,12 @@ function tierDiscountPct(tier: StoreUser["membershipTier"]): number {
 }
 
 function publicProduct(p: ProductDoc) {
-  const effective = effectivePrice(p);
-  const onSale = effective < p.finalPrice;
-  const status = p.status ?? (p.isActive ? "active" : "hidden");
-  return {
-    id: p._id.toString(),
-    name: p.name,
-    category: p.category,
-    region: p.region,
-    productType: p.productType,
-    price: p.finalPrice,
-    effectivePrice: effective,
-    onSale,
-    flashSaleEnd: onSale ? p.flashSaleEnd : null,
-    maxQuantity: p.maxQuantity ?? null,
-    inStock:
-      status !== "out_of_stock" &&
-      status !== "coming_soon" &&
-      status !== "hidden" &&
-      (p.stockCount === -1 || p.stockCount > 0),
-    stockCount: p.stockCount,
-    imageUrl: safePublicImageUrl(p.imageUrl),
-    description: p.description,
-    accountSource: p.accountSource ?? "",
-    planDuration: p.planDuration ?? "",
-    accountType: p.accountType ?? "",
-    warrantyDays: p.warrantyDays ?? 0,
-    warrantyNote: p.warrantyNote ?? "",
-    waitingTime: p.waitingTime ?? "",
-    catalogId: p.catalogId?.toString() ?? null,
-    sortOrder: p.sortOrder ?? 0,
-    checkoutFields: p.checkoutFieldsOverride ?? null,
-    status,
-  };
+  // Allow-list shaping lives in lib/product-core/public.js (unit-tested for
+  // leak prevention). Only customer-facing fields are copied out of the
+  // document; internal fields on the same record never reach this response.
+  // Image URLs go through safePublicImageUrl so Telegram file URLs that
+  // embed the bot token are dropped from every public payload.
+  return core.publicProductView(p, { sanitizeImageUrl: safePublicImageUrl });
 }
 
 function safeId(s: string): ObjectId | null {
@@ -384,6 +379,14 @@ router.patch("/me", async (req: Request, res: Response) => {
 // ── GET /catalogs ──────────────────────────────────────────────────────────
 
 router.get("/catalogs", async (req: Request, res: Response) => {
+  // Optional ?productClass=GAME|DIGITAL: root catalogs classified as that
+  // class (their sub-catalogs ride along). Unclassified catalogs only appear
+  // in the unfiltered list until an admin classifies them.
+  const classQ = req.query["productClass"] ?? req.query["class"];
+  if (classQ !== undefined && classQ !== "GAME" && classQ !== "DIGITAL") {
+    res.status(400).json({ error: "Invalid productClass filter" });
+    return;
+  }
   const catalogs = await getCollection<CatalogDoc>("catalogs");
   const docs = await catalogs
     .find({ isActive: true })
@@ -415,21 +418,27 @@ router.get("/catalogs", async (req: Request, res: Response) => {
     }
   }
 
-  const toItem = (c: (typeof docs)[0]) => ({
-    id: c._id.toString(),
-    name: c.name,
-    imageUrl: safePublicImageUrl(c.imageUrl),
-    sortOrder: c.sortOrder,
-    parentCategoryId: c.parentCategory?.toString() ?? null,
-    checkoutFields: Array.isArray(c.checkoutFields) ? c.checkoutFields : [],
-    productCount: countMap.get(c._id.toString()) ?? 0,
-  });
+  const toItem = (c: (typeof docs)[0]) =>
+    core.publicCatalogView(c, {
+      sanitizeImageUrl: safePublicImageUrl,
+      productCount: countMap.get(c._id.toString()) ?? 0,
+    });
+  // Own count plus every descendant's, so a root tile can show a real total.
+  const totalCount = (c: (typeof docs)[0]): number =>
+    (countMap.get(c._id.toString()) ?? 0) +
+    (subMap.get(c._id.toString()) ?? []).reduce((sum, sub) => sum + totalCount(sub), 0);
 
   // Only root catalogs (no parent) at top level; include sub-catalog counts
-  const rootDocs = docs.filter((c) => !c.parentCategory);
+  const rootDocs = docs.filter(
+    (c) => !c.parentCategory && (classQ === undefined || c.productClass === classQ)
+  );
   res.json({
     catalogs: rootDocs.map((c) => ({
-      ...toItem(c),
+      ...core.publicCatalogView(c, {
+        sanitizeImageUrl: safePublicImageUrl,
+        productCount: countMap.get(c._id.toString()) ?? 0,
+        totalProductCount: totalCount(c),
+      }),
       subCatalogs: (subMap.get(c._id.toString()) ?? []).map(toItem),
     })),
   });
@@ -452,18 +461,28 @@ router.get("/catalogs/:id", async (req: Request, res: Response) => {
     .toArray();
 
   const products = await getCollection<ProductDoc>("products");
-  // Match by catalogId OR by category name (for legacy products without catalogId)
+  // Match by catalogId OR by category name (for legacy products without catalogId).
+  // Backend pagination/sorting via the shared public query builder; defaults
+  // keep the old behaviour (first 200 in admin order).
+  const { sort, page, limit } = core.buildPublicProductQuery({
+    sort: typeof req.query["sort"] === "string" ? req.query["sort"] : "sortOrder",
+    page: req.query["page"],
+    limit: req.query["limit"],
+  });
+  const productFilter = {
+    isActive: true,
+    status: { $nin: ["hidden"] },
+    $or: [
+      { catalogId: id },
+      { catalogId: { $in: [null, undefined] }, category: cat.name },
+    ],
+  } as Filter<ProductDoc>;
+  const total = await products.countDocuments(productFilter);
   const productDocs = await products
-    .find({
-      isActive: true,
-      status: { $nin: ["hidden"] },
-      $or: [
-        { catalogId: id },
-        { catalogId: { $in: [null, undefined] }, category: cat.name },
-      ],
-    })
-    .sort({ sortOrder: 1, name: 1 })
-    .limit(200)
+    .find(productFilter)
+    .sort(sort)
+    .skip((page - 1) * limit)
+    .limit(limit)
     .toArray();
 
   // Real sub-catalog product counts, counted the same way as GET /catalogs.
@@ -493,80 +512,94 @@ router.get("/catalogs/:id", async (req: Request, res: Response) => {
   }
 
   res.json({
-    id: cat._id.toString(),
-    name: cat.name,
-    imageUrl: safePublicImageUrl(cat.imageUrl),
-    parentCategoryId: cat.parentCategory?.toString() ?? null,
-    checkoutFields: effectiveFields,
-    subCatalogs: subDocs.map((s, i) => ({
-      id: s._id.toString(),
-      name: s.name,
-      imageUrl: safePublicImageUrl(s.imageUrl),
-      sortOrder: s.sortOrder,
-      parentCategoryId: id.toString(),
-      checkoutFields: Array.isArray(s.checkoutFields) ? s.checkoutFields : [],
-      productCount: subCounts[i] ?? 0,
-    })),
+    ...core.publicCatalogView(cat, {
+      sanitizeImageUrl: safePublicImageUrl,
+      productCount: total,
+    }),
+    // Effective fields (own, else inherited from parent) — this is the
+    // checkout config the Mini App renders for products in this catalog.
+    checkoutFields: core.publicCheckoutFields(effectiveFields) ?? [],
+    subCatalogs: subDocs.map((s, i) =>
+      core.publicCatalogView(s, {
+        sanitizeImageUrl: safePublicImageUrl,
+        productCount: subCounts[i] ?? 0,
+      })
+    ),
     products: productDocs.map(publicProduct),
+    total,
+    page,
+    limit,
+    hasMore: page * limit < total,
   });
 });
 
 // ── GET /products ──────────────────────────────────────────────────────────
+// Public catalog browsing. Legacy params keep their meaning (category,
+// catalogId, search, inStock, sort=price_asc|price_desc|name, page, limit);
+// Phase 4 adds productClass, subcategoryId, includeChildren, brand, region,
+// productType, minPrice/maxPrice, availability, section and the sortOrder /
+// newest sorts. Query construction lives in lib/product-core/public.js.
 
 router.get("/products", async (req: Request, res: Response) => {
   const products = await getCollection<ProductDoc>("products");
-  const filter: Filter<ProductDoc> = {
-    isActive: true,
-    status: { $nin: ["hidden"] } as Filter<ProductDoc>["status"],
-  };
-  const and: Filter<ProductDoc>[] = [];
+  const catalogs = await getCollection<CatalogDoc>("catalogs");
 
-  const cat = req.query["category"];
-  if (typeof cat === "string" && cat) filter.category = cat;
-
-  const catalogIdQ = req.query["catalogId"];
+  // Resolve a catalog/subcategory scope: the catalog itself, optionally its
+  // descendant sub-catalogs, plus legacy category-string matches.
+  let catalogMatch: { ids: ObjectId[]; names: string[] } | null = null;
+  const catalogIdQ = req.query["catalogId"] ?? req.query["subcategoryId"];
   if (catalogIdQ !== undefined && catalogIdQ !== "") {
     const catalogId = typeof catalogIdQ === "string" ? safeId(catalogIdQ) : null;
     if (!catalogId) return res.status(400).json({ error: "Bad catalog id" });
-    filter.catalogId = catalogId;
+    const cat = await catalogs.findOne({ _id: catalogId, isActive: true });
+    if (!cat) {
+      catalogMatch = { ids: [catalogId], names: [] };
+    } else {
+      const ids = [cat._id];
+      const names = [cat.name];
+      if (req.query["includeChildren"] === "1" || req.query["includeChildren"] === "true") {
+        const all = await catalogs
+          .find({ isActive: true }, { projection: { name: 1, parentCategory: 1 } })
+          .toArray();
+        const descendants = new Set(core.descendantIds(all, cat._id.toString()));
+        for (const c of all) {
+          if (descendants.has(c._id.toString())) {
+            ids.push(c._id);
+            names.push(c.name);
+          }
+        }
+      }
+      catalogMatch = { ids, names };
+    }
   }
 
-  const search = req.query["search"];
-  if (typeof search === "string" && search.trim()) {
-    const pattern = escapeRegExp(search.trim().slice(0, 80));
-    and.push({
-      $or: [
-        { name: { $regex: pattern, $options: "i" } },
-        { category: { $regex: pattern, $options: "i" } },
-      ],
-    } as Filter<ProductDoc>);
+  // Searching a category/subcategory name finds its products too.
+  let searchCatalogIds: ObjectId[] = [];
+  const searchQ = req.query["search"];
+  if (typeof searchQ === "string" && searchQ.trim()) {
+    const pattern = escapeRegExp(searchQ.trim().slice(0, 80));
+    const matched = await catalogs
+      .find(
+        { isActive: true, name: { $regex: pattern, $options: "i" } },
+        { projection: { _id: 1 } }
+      )
+      .limit(50)
+      .toArray();
+    searchCatalogIds = matched.map((c) => c._id);
   }
 
-  if (req.query["inStock"] === "1" || req.query["inStock"] === "true") {
-    filter.status = {
-      $nin: ["hidden", "out_of_stock", "coming_soon"],
-    } as Filter<ProductDoc>["status"];
-    and.push({
-      $or: [{ stockCount: -1 }, { stockCount: { $gt: 0 } }],
-    } as Filter<ProductDoc>);
+  let built;
+  try {
+    built = core.buildPublicProductQuery(req.query as Record<string, unknown>, {
+      toId: (v: string) => new ObjectId(v),
+      catalogMatch,
+      searchCatalogIds,
+    });
+  } catch (err) {
+    const e = err as { status?: number; message?: string };
+    return res.status(e.status ?? 400).json({ error: e.message ?? "Bad query" });
   }
-  if (and.length) filter.$and = and;
-
-  const pageRaw = Number(req.query["page"]);
-  const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
-  const limitRaw = Number(req.query["limit"]);
-  const limit =
-    Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(200, limitRaw) : 200;
-
-  const sortParam = req.query["sort"];
-  const sort: Record<string, 1 | -1> =
-    sortParam === "price_asc"
-      ? { finalPrice: 1, _id: 1 }
-      : sortParam === "price_desc"
-        ? { finalPrice: -1, _id: 1 }
-        : sortParam === "name"
-          ? { name: 1, _id: 1 }
-          : { category: 1, name: 1, _id: 1 };
+  const { filter, sort, page, limit } = built;
 
   const total = await products.countDocuments(filter);
   const docs = await products
@@ -576,22 +609,40 @@ router.get("/products", async (req: Request, res: Response) => {
     .limit(limit)
     .toArray();
 
-  // Categories (distinct + counts), excluding hidden products.
+  // Facets over all visible products (unfiltered, like `categories` always
+  // was), so the Mini App can render real filter options with counts.
   const allActive = await products
     .find(
       { isActive: true, status: { $nin: ["hidden"] } },
-      { projection: { category: 1 } }
+      { projection: { category: 1, brand: 1, region: 1, productClass: 1, finalPrice: 1 } }
     )
     .toArray();
-  const catMap = new Map<string, number>();
-  for (const p of allActive) catMap.set(p.category, (catMap.get(p.category) || 0) + 1);
-  const categories = [...catMap.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, count]) => ({ name, count }));
+  const facet = (pick: (p: (typeof allActive)[0]) => string | null | undefined) => {
+    const map = new Map<string, number>();
+    for (const p of allActive) {
+      const v = pick(p)?.trim();
+      if (v) map.set(v, (map.get(v) || 0) + 1);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  };
+  const categories = facet((p) => p.category);
+  const prices = allActive
+    .map((p) => p.finalPrice)
+    .filter((v) => typeof v === "number" && Number.isFinite(v));
 
   return res.json({
     products: docs.map(publicProduct),
     categories,
+    facets: {
+      brands: facet((p) => p.brand),
+      regions: facet((p) => p.region),
+      productClasses: facet((p) => p.productClass),
+      priceRange: prices.length
+        ? { min: Math.min(...prices), max: Math.max(...prices) }
+        : null,
+    },
     total,
     page,
     limit,
@@ -600,6 +651,8 @@ router.get("/products", async (req: Request, res: Response) => {
 });
 
 // ── GET /products/:id ──────────────────────────────────────────────────────
+// Detail = public product + resolved checkout config + display variants +
+// related products + its catalog breadcrumb. ?relatedLimit=0..20 (default 8).
 
 router.get("/products/:id", async (req: Request, res: Response) => {
   const id = safeId(String(req.params["id"] ?? ""));
@@ -609,41 +662,114 @@ router.get("/products/:id", async (req: Request, res: Response) => {
   const p = await products.findOne({ _id: id, isActive: true, status: { $nin: ["hidden"] } });
   if (!p) return res.status(404).json({ error: "Product not found" });
 
-  // Resolve checkout fields: product override → catalog → parent catalog → null
+  const catalogs = await getCollection<CatalogDoc>("catalogs");
+  const cat = p.catalogId ? await catalogs.findOne({ _id: p.catalogId }) : null;
+  const parent = cat?.parentCategory
+    ? await catalogs.findOne({ _id: cat.parentCategory })
+    : null;
+
+  // Resolve checkout fields: product override → catalog → parent catalog → null.
+  // This resolved config is what the Mini App renders at checkout.
   let resolvedFields: CheckoutFieldDef[] | null = null;
   if (p.checkoutFieldsOverride != null && Array.isArray(p.checkoutFieldsOverride)) {
     resolvedFields = p.checkoutFieldsOverride;
-  } else if (p.catalogId) {
-    const catalogs = await getCollection<CatalogDoc>("catalogs");
-    const cat = await catalogs.findOne({ _id: p.catalogId });
-    if (cat?.checkoutFields?.length) {
-      resolvedFields = cat.checkoutFields;
-    } else if (cat?.parentCategory) {
-      const parent = await catalogs.findOne({ _id: cat.parentCategory });
-      if (parent?.checkoutFields?.length) resolvedFields = parent.checkoutFields;
-    }
+  } else if (cat?.checkoutFields?.length) {
+    resolvedFields = cat.checkoutFields;
+  } else if (parent?.checkoutFields?.length) {
+    resolvedFields = parent.checkoutFields;
   }
 
-  return res.json({ ...publicProduct(p), checkoutFields: resolvedFields });
+  const relatedRaw = Number(req.query["relatedLimit"]);
+  const relatedLimit =
+    Number.isInteger(relatedRaw) && relatedRaw >= 0 ? Math.min(20, relatedRaw) : 8;
+  const relatedDocs = relatedLimit
+    ? await products
+        .find({
+          _id: { $ne: id },
+          isActive: true,
+          status: { $nin: ["hidden"] },
+          $or: [
+            ...(p.catalogId ? [{ catalogId: p.catalogId }] : []),
+            { category: p.category },
+          ],
+        } as Filter<ProductDoc>)
+        .sort({ sortOrder: 1, name: 1, _id: 1 })
+        .limit(relatedLimit)
+        .toArray()
+    : [];
+
+  return res.json({
+    ...publicProduct(p),
+    checkoutFields: core.publicCheckoutFields(resolvedFields),
+    // Display-only for now: orders do not take a variant selection yet.
+    variants: core.publicVariantViews(p, { sanitizeImageUrl: safePublicImageUrl }),
+    related: relatedDocs.map(publicProduct),
+    catalog: cat
+      ? core.publicCatalogView(cat, { sanitizeImageUrl: safePublicImageUrl })
+      : null,
+    parentCatalog: parent
+      ? core.publicCatalogView(parent, { sanitizeImageUrl: safePublicImageUrl })
+      : null,
+  });
 });
 
 // ── GET /flashsale ─────────────────────────────────────────────────────────
+// Live flash-sale window only. ?limit=1..50 (default 20), soonest-ending first.
 
-router.get("/flashsale", async (_req: Request, res: Response) => {
+router.get("/flashsale", async (req: Request, res: Response) => {
   const products = await getCollection<ProductDoc>("products");
+  const limitRaw = Number(req.query["limit"]);
+  const limit =
+    Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(50, limitRaw) : 20;
+  const filter = {
+    isActive: true,
+    status: { $nin: ["hidden"] },
+    ...core.flashSaleClause(new Date()),
+  } as Filter<ProductDoc>;
+  const [total, docs] = await Promise.all([
+    products.countDocuments(filter),
+    products
+      .find(filter)
+      .sort({ flashSaleEnd: 1, sortOrder: 1, name: 1, _id: 1 })
+      .limit(limit)
+      .toArray(),
+  ]);
+  res.json({ products: docs.map(publicProduct), total });
+});
+
+// ── GET /sections ──────────────────────────────────────────────────────────
+// Home sections backed only by real merchandising flags / the live flash
+// window: flashSale, featured, popular, bestSeller, newArrival,
+// specialOffer. Unflagged sections return [] — never invented picks.
+// ?limit=1..50 per section (default 10). Order-derived trending is /popular.
+
+router.get("/sections", async (req: Request, res: Response) => {
+  const products = await getCollection<ProductDoc>("products");
+  const limitRaw = Number(req.query["limit"]);
+  const limit =
+    Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(50, limitRaw) : 10;
   const now = new Date();
-  const docs = await products
-    .find({
-      isActive: true,
-      status: { $nin: ["hidden"] },
-      flashSalePrice: { $gt: 0 },
-      flashSaleStart: { $lte: now },
-      flashSaleEnd: { $gte: now },
-      $expr: { $lt: ["$flashSalePrice", "$finalPrice"] },
-    } as Filter<ProductDoc>)
-    .limit(20)
-    .toArray();
-  res.json({ products: docs.map(publicProduct) });
+  const sections: Record<string, ReturnType<typeof publicProduct>[]> = {};
+  await Promise.all(
+    core.PUBLIC_SECTIONS.map(async (section) => {
+      const filter = {
+        isActive: true,
+        status: { $nin: ["hidden"] },
+        ...core.sectionClause(section.key, now),
+      } as Filter<ProductDoc>;
+      const docs = await products
+        .find(filter)
+        .sort(
+          section.key === "flashSale"
+            ? { flashSaleEnd: 1, sortOrder: 1, name: 1, _id: 1 }
+            : { sortOrder: 1, name: 1, _id: 1 }
+        )
+        .limit(limit)
+        .toArray();
+      sections[section.key] = docs.map(publicProduct);
+    })
+  );
+  res.json({ sections });
 });
 
 // ── POST /orders ───────────────────────────────────────────────────────────
@@ -1669,21 +1795,23 @@ router.get("/payment-methods", async (_req: Request, res: Response) => {
 router.get("/banners", async (_req: Request, res: Response) => {
   const banners = await getCollection<BannerDoc>("banners");
   const now = new Date();
+  // Admin-managed banners only, inside their start/end window. The end
+  // window is part of the query so expired banners cannot crowd out live
+  // ones from the limit.
   const docs = await banners
     .find({
       isActive: true,
-      $or: [{ startAt: null }, { startAt: { $lte: now } }],
+      $and: [
+        { $or: [{ startAt: null }, { startAt: { $lte: now } }] },
+        { $or: [{ endAt: null }, { endAt: { $gte: now } }] },
+      ],
     })
     .sort({ priority: -1, createdAt: -1 })
     .limit(10)
     .toArray();
 
-  const activeDocs = docs.filter(
-    (b) => !b.endAt || new Date(b.endAt) >= now
-  );
-
   res.json({
-    banners: activeDocs.map((b) => ({
+    banners: docs.map((b) => ({
       id: b._id.toString(),
       title: b.title,
       subtitle: b.subtitle,
@@ -1691,6 +1819,7 @@ router.get("/banners", async (_req: Request, res: Response) => {
       targetType: b.targetType,
       targetId: b.targetId,
       buttonText: b.buttonText,
+      startAt: b.startAt,
       endAt: b.endAt,
       priority: b.priority,
     })),

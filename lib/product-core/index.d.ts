@@ -32,3 +32,16 @@ export function adminProductView(p: any, opts?: { includeCost?: boolean }): Reco
 export function variantView(v: any, opts?: { includeCost?: boolean }): Record<string, any>;
 export function categoryView(c: any, productCount?: number | null): Record<string, any>;
 export function sanitizeAuditDetails(details: unknown): unknown;
+export const PUBLIC_SECTIONS: Array<{ key: string; field: string | null }>;
+export const PUBLIC_SORTS: Record<string, Record<string, 1 | -1>>;
+export function defaultSanitizeImageUrl(value: unknown): string | null;
+export function effectivePrice(p: any, now?: number): number;
+export function publicAvailability(p: any): string;
+export function publicCheckoutFields(fields: unknown): Array<Record<string, any>> | null;
+export function publicVariantView(v: any, opts?: { sanitizeImageUrl?: (v: any) => string | null }): Record<string, any>;
+export function publicVariantViews(p: any, opts?: { sanitizeImageUrl?: (v: any) => string | null }): Array<Record<string, any>>;
+export function publicProductView(p: any, opts?: { sanitizeImageUrl?: (v: any) => string | null; now?: number }): Record<string, any>;
+export function publicCatalogView(c: any, opts?: { sanitizeImageUrl?: (v: any) => string | null; productCount?: number; totalProductCount?: number }): Record<string, any>;
+export function flashSaleClause(now?: Date): Record<string, any>;
+export function sectionClause(name: string, now?: Date): Record<string, any>;
+export function buildPublicProductQuery(query?: Record<string, unknown>, opts?: { toId?: (v: string) => unknown; catalogMatch?: { ids: unknown[]; names?: string[] } | null; searchCatalogIds?: unknown[]; now?: Date }): { filter: any; sort: Record<string, 1 | -1>; page: number; limit: number };

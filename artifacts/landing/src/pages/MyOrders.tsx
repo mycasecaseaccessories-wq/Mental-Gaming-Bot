@@ -6,6 +6,7 @@ import { Layout } from "@/components/Layout";
 import { Glass } from "@/components/Glass";
 import { EmptyState, Skeleton } from "@/components/EmptyState";
 import { OrderStatusBadge } from "@/components/OrderStatusBadge";
+import { ErrorRetry, ProductImage } from "@/components/shop";
 import { api, type OrderSummary, type OrderDetail, type OrderStatus } from "@/lib/api";
 import { ks, timeAgo, cn } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
@@ -37,8 +38,8 @@ function OrdersListView() {
               key={f}
               onClick={() => { haptic("selection"); setFilter(f); }}
               className={cn(
-                "pressable shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border",
-                filter === f ? "bg-primary text-white border-primary" : "glass border-white/10 text-muted-foreground"
+                "pressable min-h-11 shrink-0 px-4 py-1.5 rounded-full text-xs font-medium border",
+                filter === f ? "bg-primary text-primary-foreground border-primary" : "glass border-white/10 text-muted-foreground"
               )}
               data-testid={`filter-${f}`}
             >
@@ -51,13 +52,19 @@ function OrdersListView() {
           <div className="space-y-2">
             {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)}
           </div>
+        ) : oQ.isError && !oQ.data ? (
+          <ErrorRetry
+            title="Couldn't load your orders"
+            onRetry={() => oQ.refetch()}
+            retrying={oQ.isFetching}
+          />
         ) : !oQ.data || oQ.data.orders.length === 0 ? (
           <EmptyState
             icon={<ShoppingBag className="h-8 w-8" />}
             title="No orders yet"
             hint="Your purchases will appear here."
             action={
-              <Link href="/shop" className="pressable bg-primary text-white px-5 py-2.5 rounded-xl text-sm font-semibold">
+              <Link href="/shop" className="pressable inline-flex min-h-11 items-center bg-primary text-primary-foreground px-5 py-2.5 rounded-xl text-sm font-semibold">
                 Browse shop
               </Link>
             }
@@ -67,11 +74,7 @@ function OrdersListView() {
             {oQ.data.orders.map((o) => (
               <Link key={o.id} href={`/orders/${o.id}`} data-testid={`order-${o.id}`}>
                 <Glass className="pressable p-3 flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-white/5 flex items-center justify-center overflow-hidden text-xl">
-                    {o.productImage
-                      ? <img src={o.productImage} alt="" className="w-full h-full object-cover" />
-                      : <span>🎮</span>}
-                  </div>
+                  <ProductImage src={o.productImage} alt="" className="h-12 w-12 shrink-0 rounded-xl text-xl" />
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium truncate">{o.productName}</div>
                     <div className="text-xs text-muted-foreground">
@@ -105,6 +108,12 @@ function OrderDetailView({ id }: { id: string }) {
     <Layout title="Order" showBack showNav={false}>
       {oQ.isLoading ? (
         <Skeleton className="h-64" />
+      ) : oQ.isError && !oQ.data ? (
+        <ErrorRetry
+          title="Couldn't load this order"
+          onRetry={() => oQ.refetch()}
+          retrying={oQ.isFetching}
+        />
       ) : !oQ.data ? (
         <EmptyState title="Order not found" />
       ) : (
@@ -186,7 +195,7 @@ function OrderDetailView({ id }: { id: string }) {
           {oQ.data.product && !["Pending", "Processing"].includes(oQ.data.status) && (
             <Link
               href={`/order/${oQ.data.product.id}?reorderFrom=${oQ.data.id}`}
-              className="pressable w-full bg-primary text-white rounded-xl px-4 py-3 flex items-center justify-center gap-2 text-sm font-semibold"
+              className="pressable flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground"
             >
               <RotateCcw className="h-4 w-4" /> Reorder this product
             </Link>

@@ -1,9 +1,10 @@
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Wallet as WalletIcon, ShoppingBag, LogOut, HelpCircle, Crown, Gamepad2, ShieldCheck, Bell, TrendingUp, BookUser, Star, Settings as SettingsIcon } from "lucide-react";
+import { ChevronRight, Wallet as WalletIcon, ShoppingBag, LogOut, HelpCircle, Crown, Gamepad2, ShieldCheck, Bell, TrendingUp, BookUser, Star, Settings as SettingsIcon, Globe, Plus, Search, Sparkles } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { Glass } from "@/components/Glass";
 import { Skeleton } from "@/components/EmptyState";
+import { ErrorRetry } from "@/components/shop";
 import { api, type Me } from "@/lib/api";
 import { ks, coin } from "@/lib/format";
 import { getTg, haptic } from "@/lib/telegram";
@@ -40,17 +41,23 @@ export default function ProfilePage() {
   const isAdmin = adminQ.data?.isAdmin === true;
 
   return (
-    <Layout title="Profile" showNav>
+    <Layout title="Account" showNav>
       <div className="space-y-4 pt-1">
         {meQ.isLoading ? (
           <Skeleton className="h-32" />
+        ) : meQ.isError && !meQ.data ? (
+          <ErrorRetry
+            title="Couldn't load your account"
+            onRetry={() => meQ.refetch()}
+            retrying={meQ.isFetching}
+          />
         ) : meQ.data ? (
           <>
             {/* Avatar / name card */}
             <Glass variant="strong" className="p-5 flex items-center gap-4">
               <div className="h-16 w-16 rounded-full bg-primary/20 border border-primary/30 flex items-center justify-center text-2xl overflow-hidden">
                 {meQ.data.photoUrl ? (
-                  <img src={meQ.data.photoUrl} alt="" className="w-full h-full object-cover" />
+                  <img src={meQ.data.photoUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 ) : (
                   <span>{(meQ.data.firstName || "?").slice(0, 1).toUpperCase()}</span>
                 )}
@@ -140,8 +147,13 @@ export default function ProfilePage() {
 
             {/* Nav menu */}
             <Glass className="divide-y divide-white/5">
+              <NavRow href="/game"          icon={<Gamepad2 className="h-4 w-4" />}      label="Game shop" />
+              <NavRow href="/digital"       icon={<Sparkles className="h-4 w-4" />}      label="Digital shop" />
+              <NavRow href="/search"        icon={<Search className="h-4 w-4" />}        label="Search products" />
               <NavRow href="/wallet"        icon={<WalletIcon className="h-4 w-4" />}   label="Wallet & transactions" />
+              <NavRow href="/topup"         icon={<Plus className="h-4 w-4" />}          label="Top up wallet" />
               <NavRow href="/orders"        icon={<ShoppingBag className="h-4 w-4" />}   label="My orders" />
+              <NavRow href="/vpn"           icon={<Globe className="h-4 w-4" />}         label="Outline VPN" />
               <NavRow href="/addresses"     icon={<BookUser className="h-4 w-4" />}      label="Saved game IDs" />
               <NavRow href="/notifications" icon={<Bell className="h-4 w-4" />}          label="Notifications" />
               <NavRow href="/play"          icon={<Gamepad2 className="h-4 w-4" />}      label="Spin, check-in & referral" />
@@ -200,7 +212,7 @@ function NavRow({
     <Link href={href}>
       <a
         onClick={onClick}
-        className="pressable flex items-center gap-3 px-4 py-3.5"
+        className="pressable flex min-h-12 items-center gap-3 px-4 py-3.5"
         data-testid={`nav-${label}`}
       >
         <div className="h-8 w-8 rounded-full bg-white/5 flex items-center justify-center">{icon}</div>

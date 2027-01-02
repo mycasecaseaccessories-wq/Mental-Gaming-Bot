@@ -5,13 +5,16 @@ import { Wallet as WalletIcon, Check, Plus, Minus, Tag, X } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { Glass } from "@/components/Glass";
 import { Skeleton } from "@/components/EmptyState";
-import { api, ApiError, type Product, type Me, type CheckoutField, type PromoPreview, type SavedAddress } from "@/lib/api";
+import { ErrorRetry, ProductImage, productAvailability } from "@/components/shop";
+import { api, ApiError, type Product, type ProductDetail, type Me, type CheckoutField, type PromoPreview, type SavedAddress } from "@/lib/api";
 import { ks, cn } from "@/lib/format";
 import { haptic } from "@/lib/telegram";
 
 function resolveFields(product: Product): CheckoutField[] {
   if (product.checkoutFields !== null) {
-    return product.checkoutFields;
+    return [...product.checkoutFields].sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    );
   }
   if (product.productType === "DirectTopup") {
     return [
@@ -31,7 +34,7 @@ export default function OrderPage() {
 
   const pQ = useQuery({
     queryKey: ["product", id],
-    queryFn: () => api.get<Product>(`/products/${id}`),
+    queryFn: () => api.get<ProductDetail>(`/products/${encodeURIComponent(id)}`),
     enabled: !!id,
   });
   const meQ = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me") });
@@ -51,6 +54,7 @@ export default function OrderPage() {
   // One idempotency key per checkout attempt; reused on retry so a timed-out
   // purchase cannot double-charge.
   const idempotencyKey = useRef(crypto.randomUUID());
+  const submittingRef = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<PromoPreview | null>(null);
@@ -58,7 +62,7 @@ export default function OrderPage() {
   const [promoLoading, setPromoLoading] = useState(false);
 
   // Respect product maxQuantity
-  const maxQty = (pQ.data as Product & { maxQuantity?: number | null })?.maxQuantity ?? 10;
+  const maxQty = pQ.data?.maxQuantity ?? 10;
   const effectiveMax = maxQty === 1 ? 1 : maxQty === 0 || maxQty == null ? 10 : Math.min(10, maxQty);
 
   useEffect(() => {
@@ -133,16 +137,36 @@ export default function OrderPage() {
       navigate(`/orders/${data.orderId}?placed=1`);
     },
     onError: (e: unknown) => {
+      submittingRef.current = false;
       haptic("error");
       setErr(e instanceof ApiError ? e.message : "Order failed");
     },
   });
 
   if (pQ.isLoading || meQ.isLoading) {
-    return <Layout title="Checkout" showBack showNav={false}><Skeleton className="h-64" /></Layout>;
+    return (
+      <Layout title="Checkout" showBack showNav={false}>
+        <div className="mx-auto max-w-2xl space-y-3 pt-3">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-40" />
+          <Skeleton className="h-24" />
+        </div>
+      </Layout>
+    );
   }
   if (!pQ.data || !meQ.data) {
-    return <Layout title="Checkout" showBack showNav={false}>Product unavailable</Layout>;
+    return (
+      <Layout title="Checkout" showBack showNav={false}>
+        <div className="mx-auto max-w-2xl pt-3">
+          <ErrorRetry
+            title="Checkout unavailable"
+            hint="Couldn't load this product or your wallet. Check your connection and try again."
+            onRetry={() => { pQ.refetch(); meQ.refetch(); }}
+            retrying={pQ.isFetching || meQ.isFetching}
+          />
+        </div>
+      </Layout>
+    );
   }
 
   const fields = resolveFields(pQ.data);
@@ -183,26 +207,54 @@ export default function OrderPage() {
     }
   };
 
-  const fieldsOk = fields.every((f) =>
-    !f.required || (fieldValues[f.key] ?? "").trim().length > 0
-  );
+  const availability = productAvailability(pQ.data);
+  const canBuy = availability === "in_stock";
+  const fieldsOk = fields.every((f) => {
+    const value = (fieldValues[f.key] ?? "").trim();
+    if (f.required && value.length === 0) return false;
+    if (value && f.fieldType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return false;
+    return true;
+  });
 
   return (
     <Layout title="Checkout" showBack showNav={false}>
       <div className="space-y-4 pb-32">
         {/* Product summary */}
         <Glass className="p-4 flex items-center gap-3">
-          <div className="w-16 h-16 rounded-xl bg-white/5 flex items-center justify-center text-2xl overflow-hidden flex-shrink-0">
-            {pQ.data.imageUrl
-              ? <img src={pQ.data.imageUrl} alt={pQ.data.name} className="w-full h-full object-cover" />
-              : <span>🎮</span>}
-          </div>
+          <ProductImage
+            src={pQ.data.imageUrl}
+            alt={pQ.data.name}
+            emoji={pQ.data.emoji}
+            className="h-16 w-16 shrink-0 rounded-xl text-2xl"
+          />
           <div className="flex-1 min-w-0">
             <div className="text-xs text-muted-foreground">{pQ.data.category}</div>
             <div className="font-semibold truncate">{pQ.data.name}</div>
-            <div className="text-sm font-bold mt-0.5">{ks(pQ.data.effectivePrice)}</div>
+            <div className="text-sm font-bold mt-0.5">
+              {ks(pQ.data.effectivePrice)}
+              {pQ.data.originalPrice && pQ.data.originalPrice > pQ.data.effectivePrice && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground line-through">
+                  {ks(pQ.data.originalPrice)}
+                </span>
+              )}
+            </div>
           </div>
         </Glass>
+
+        {!canBuy && (
+          <Glass className="p-4 text-sm text-rose-300">
+            {availability === "coming_soon"
+              ? "This product is coming soon and can't be ordered yet."
+              : "This product is out of stock and can't be ordered right now."}
+          </Glass>
+        )}
+        {pQ.data.variants && pQ.data.variants.length > 0 && (
+          <Glass className="p-4 text-xs leading-5 text-amber-200/90">
+            This product has variants, but variant selection at checkout isn't
+            available yet — this order is for the main product shown above.
+            Need a specific variant? Message Support before ordering.
+          </Glass>
+        )}
 
         {/* Quantity picker */}
         {effectiveMax !== 1 && (
@@ -426,9 +478,14 @@ export default function OrderPage() {
         {/* Confirm button */}
         <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 bg-gradient-to-t from-background to-transparent">
           <button
-            disabled={!fieldsOk || !enough || mutation.isPending}
-            onClick={() => { setErr(null); mutation.mutate(); }}
-            className="pressable w-full bg-primary text-white rounded-2xl py-4 font-semibold disabled:opacity-40 flex items-center justify-center gap-2"
+            disabled={!fieldsOk || !enough || !canBuy || mutation.isPending}
+            onClick={() => {
+              if (submittingRef.current || mutation.isPending) return;
+              submittingRef.current = true;
+              setErr(null);
+              mutation.mutate();
+            }}
+            className="pressable min-h-14 w-full bg-primary text-primary-foreground rounded-2xl py-4 font-semibold disabled:opacity-40 flex items-center justify-center gap-2"
             data-testid="button-confirm"
           >
             {mutation.isPending

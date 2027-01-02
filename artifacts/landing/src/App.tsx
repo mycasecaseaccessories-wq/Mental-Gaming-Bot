@@ -5,7 +5,7 @@ import { bootTelegram, getTg } from "@/lib/telegram";
 import WakeUpScreen from "@/components/WakeUpScreen";
 import WebsiteLogin from "@/components/WebsiteLogin";
 import Home from "@/pages/Home";
-import Shop from "@/pages/Shop";
+import Shop, { DigitalPage, GamePage, SearchPage } from "@/pages/Shop";
 import ProductDetail from "@/pages/ProductDetail";
 import OrderPage from "@/pages/Order";
 import MyOrders from "@/pages/MyOrders";
@@ -45,14 +45,22 @@ function Routes() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      {/* Phase 4 shop: Game / Digital / Search share the catalog page.
+          /shop stays as the all-products catalog so old deep links
+          (?category=, ?categoryId=) keep working. */}
+      <Route path="/game" component={GamePage} />
+      <Route path="/digital" component={DigitalPage} />
+      <Route path="/search" component={SearchPage} />
       <Route path="/shop" component={Shop} />
       <Route path="/product/:id" component={ProductDetail} />
+      <Route path="/products/:id" component={ProductDetail} />
       <Route path="/order/:id" component={OrderPage} />
       <Route path="/orders" component={MyOrders} />
       <Route path="/orders/:id" component={MyOrders} />
       <Route path="/wallet" component={Wallet} />
       <Route path="/topup" component={TopUp} />
       <Route path="/profile" component={Profile} />
+      <Route path="/account" component={Profile} />
       <Route path="/settings" component={Settings} />
       <Route path="/addresses" component={AddressBook} />
       <Route path="/faq" component={FAQ} />

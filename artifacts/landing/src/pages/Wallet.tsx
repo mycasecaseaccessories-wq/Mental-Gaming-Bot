@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Plus } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { Glass } from "@/components/Glass";
 import { EmptyState, Skeleton } from "@/components/EmptyState";
+import { ErrorRetry } from "@/components/shop";
 import { api, type WalletResponse } from "@/lib/api";
 import { ks, coin, timeAgo, cn } from "@/lib/format";
 
@@ -15,6 +16,12 @@ export default function WalletPage() {
       <div className="space-y-4 pt-1">
         {wQ.isLoading ? (
           <Skeleton className="h-40" />
+        ) : wQ.isError && !wQ.data ? (
+          <ErrorRetry
+            title="Couldn't load your wallet"
+            onRetry={() => wQ.refetch()}
+            retrying={wQ.isFetching}
+          />
         ) : wQ.data ? (
           <>
             <Glass variant="blue" className="p-5">
@@ -24,14 +31,14 @@ export default function WalletPage() {
               <div className="mt-4 flex gap-2">
                 <Link
                   href="/topup"
-                  className="pressable flex-1 bg-white text-black rounded-xl py-3 text-center text-sm font-semibold flex items-center justify-center gap-1.5"
+                  className="pressable flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary py-3 text-center text-sm font-bold text-primary-foreground"
                   data-testid="button-topup"
                 >
                   <Plus className="h-4 w-4" /> Top Up
                 </Link>
                 <Link
                   href="/shop"
-                  className="pressable flex-1 glass-strong rounded-xl py-3 text-center text-sm font-medium"
+                  className="pressable glass-strong flex min-h-12 flex-1 items-center justify-center rounded-xl py-3 text-center text-sm font-medium"
                 >
                   Spend
                 </Link>
