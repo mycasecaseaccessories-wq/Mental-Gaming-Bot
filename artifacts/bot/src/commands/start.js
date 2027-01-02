@@ -59,20 +59,9 @@ function buildInviteNotice(referrerName, welcomeCoins) {
 
 // ── Build webAppConfig from SystemStatus + env ────────────────────────────────
 
-const DEFAULT_MINI_APP_URL = 'https://mental-gaming-store.vercel.app/';
-
-function resolveWebAppUrl(status) {
-  // DB override takes highest priority
-  if (status?.miniAppButtonUrl) return status.miniAppButtonUrl;
-  // Explicit production URL must override any Replit workflow domain.
-  const explicit = process.env.MINI_APP_URL;
-  if (explicit) return explicit;
-  // Only use env-based URL if it's a production .replit.app domain
-  const domains = process.env.REPLIT_DOMAINS || '';
-  const prodDomain = domains.split(',').map(d => d.trim()).find(d => d.endsWith('.replit.app'));
-  if (prodDomain) return `https://${prodDomain}/`;
-  return DEFAULT_MINI_APP_URL;
-}
+// Shared resolver (DB override → MINI_APP_URL → prod .replit.app → default);
+// Phase 5 deep links append /game, /digital, /products/:id to this base.
+const { resolveMiniAppBaseUrl: resolveWebAppUrl, availability, visibleVariants } = require('../utils/botShop');
 
 function buildWebAppConfig(status) {
   const url = resolveWebAppUrl(status);
@@ -80,7 +69,7 @@ function buildWebAppConfig(status) {
   return {
     enabled: status?.miniAppButtonEnabled !== false,
     url,
-    text: status?.miniAppButtonText || '🛍️ Mental Gaming Store',
+    text: status?.miniAppButtonText || '🛍 Open Mini App',
   };
 }
 
@@ -210,9 +199,14 @@ module.exports = function registerStart(bot) {
     try { hasActiveRefCampaign = (await RefCampaign.countDocuments({ isActive: true })) > 0; } catch (_) {}
 
     // ── Build single welcome panel with PERSISTENT REPLY KEYBOARD ────────────
-    if (!isAdmin && directProduct) {
+    if (!isAdmin && directProduct && directProduct.status !== 'hidden') {
       const { price: finalPrice } = directProduct.getEffectivePrice();
-      const inStock = directProduct.stockCount === -1 || Number(directProduct.stockCount) > 0;
+      // Phase 5: status-aware availability (coming_soon / out_of_stock are
+      // never purchasable) and variant products go to the detail card for
+      // variant selection instead of straight into checkout.
+      const state = availability(directProduct);
+      const inStock = state === 'in_stock';
+      const hasVariants = visibleVariants(directProduct).length > 0;
       const stockText = directProduct.stockCount === -1
         ? 'Unlimited'
         : `${directProduct.stockCount} available`;
@@ -227,7 +221,10 @@ module.exports = function registerStart(bot) {
       return ctx.reply(productText, {
         parse_mode: 'Markdown',
         ...Markup.inlineKeyboard([
-          [Markup.button.callback(inStock ? '🛒 Buy Now' : '📦 Out of Stock', inStock ? `order_start:${directProduct._id}` : 'shop_out_of_stock')],
+          [Markup.button.callback(
+            state === 'coming_soon' ? '🔜 Coming Soon' : inStock ? (hasVariants ? '👇 Select Variant' : '🛒 Buy Now') : '📦 Out of Stock',
+            state === 'coming_soon' ? 'shop_coming_soon' : inStock ? (hasVariants ? `product:${directProduct._id}` : `order_start:${directProduct._id}`) : 'shop_out_of_stock',
+          )],
           [Markup.button.callback('🛍 Browse Store', 'nav:go:shop')],
         ]),
       });

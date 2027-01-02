@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
@@ -40,7 +40,32 @@ export default function ProductDetailPage() {
 
   const product = pQ.data;
   const availability = product ? productAvailability(product) : "out_of_stock";
-  const canBuy = !!product && availability === "in_stock";
+
+  // Phase 5 variant selection: when variants exist the customer must pick
+  // one explicitly (nothing preselected) — Buy stays disabled until an
+  // in-stock variant is chosen, and there is no main-product purchase.
+  // Product-level status (coming_soon/out_of_stock/hidden) still blocks
+  // everything, but main-product stockCount 0 does not block a variant
+  // that has stock (mirrors POST /orders).
+  const variants = product?.variants ?? [];
+  const hasVariants = variants.length > 0;
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  useEffect(() => { setSelectedVariantId(null); }, [id]);
+  const selectedVariant =
+    variants.find((v) => v.variantId === selectedVariantId && v.inStock) ?? null;
+  const productBlocked =
+    !product ||
+    product.status === "coming_soon" ||
+    product.status === "out_of_stock" ||
+    product.status === "hidden";
+  const anyVariantInStock = variants.some((v) => v.inStock);
+  const canBuy = hasVariants
+    ? !productBlocked && !!selectedVariant
+    : !!product && availability === "in_stock";
+  // For display only: a variant product whose main stock is 0 is not
+  // "out of stock" while a variant can be bought.
+  const displayAvailability =
+    hasVariants && !productBlocked && anyVariantInStock ? "in_stock" : availability;
   const isNotFound = pQ.error instanceof ApiError && pQ.error.status === 404;
 
   const gallery = useMemo(() => {
@@ -121,7 +146,7 @@ export default function ProductDetailPage() {
               images={gallery}
               name={product.name}
               emoji={product.emoji}
-              dimmed={availability !== "in_stock"}
+              dimmed={displayAvailability !== "in_stock"}
             />
 
             <Glass className="p-5">
@@ -170,9 +195,20 @@ export default function ProductDetailPage() {
                 </div>
               )}
               <div className="mt-2.5">
-                <AvailabilityPill product={product} />
-                {availability === "in_stock" && product.stockCount === -1 && (
-                  <span className="ml-2 text-[11px] text-muted-foreground">Unlimited stock</span>
+                {hasVariants && !productBlocked ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
+                    {anyVariantInStock
+                      ? "Choose a variant below"
+                      : "All variants out of stock"}
+                  </span>
+                ) : (
+                  <>
+                    <AvailabilityPill product={product} />
+                    {availability === "in_stock" && product.stockCount === -1 && (
+                      <span className="ml-2 text-[11px] text-muted-foreground">Unlimited stock</span>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -218,12 +254,12 @@ export default function ProductDetailPage() {
                 </p>
               )}
 
-              {availability === "coming_soon" && (
+              {product.status === "coming_soon" && (
                 <p className="mt-4 flex items-center gap-1.5 text-sm text-primary">
                   <Sparkles className="h-4 w-4" /> Coming soon — check back soon or ask Support.
                 </p>
               )}
-              {availability === "out_of_stock" && (
+              {displayAvailability === "out_of_stock" && product.status !== "coming_soon" && (
                 <p className="mt-4 text-sm text-rose-300">
                   Currently out of stock — check back soon or ask Support.
                 </p>
@@ -240,8 +276,16 @@ export default function ProductDetailPage() {
               )}
             </Glass>
 
-            {product.variants && product.variants.length > 0 && (
-              <VariantsSection variants={product.variants} mainPrice={product.effectivePrice} />
+            {hasVariants && (
+              <VariantsSection
+                variants={variants}
+                selectedVariantId={selectedVariant?.variantId ?? null}
+                productBlocked={productBlocked}
+                onSelect={(variantId) => {
+                  haptic("selection");
+                  setSelectedVariantId(variantId);
+                }}
+              />
             )}
 
             {product.related && product.related.length > 0 && (
@@ -258,18 +302,26 @@ export default function ProductDetailPage() {
                   disabled={!canBuy}
                   onClick={() => {
                     haptic("medium");
-                    navigate(`/order/${product.id}`);
+                    navigate(
+                      selectedVariant
+                        ? `/order/${product.id}?variantId=${encodeURIComponent(selectedVariant.variantId)}`
+                        : `/order/${product.id}`
+                    );
                   }}
                   className="pressable min-h-14 w-full rounded-2xl bg-primary text-base font-bold text-primary-foreground disabled:opacity-50"
                   data-testid="button-buy"
                 >
-                  {availability === "coming_soon"
+                  {product.status === "coming_soon"
                     ? "Coming Soon"
-                    : availability === "out_of_stock"
-                      ? "Out of stock"
-                      : `Buy for ${ks(product.effectivePrice)}`}
+                    : hasVariants && !productBlocked && !selectedVariant
+                      ? anyVariantInStock
+                        ? "Select a variant"
+                        : "Out of stock"
+                      : displayAvailability === "out_of_stock"
+                        ? "Out of stock"
+                        : `Buy for ${ks(selectedVariant ? selectedVariant.price : product.effectivePrice)}`}
                 </button>
-                {compareAtPrice(product) && canBuy && (
+                {!selectedVariant && compareAtPrice(product) && canBuy && (
                   <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
                     <span className="line-through">{ks(compareAtPrice(product)!)}</span>
                     {discountPct(product) ? ` · save ${discountPct(product)}%` : ""}
@@ -369,67 +421,96 @@ function Gallery({
 }
 
 /**
- * Variants are display-only: the order API takes no variant selection yet.
- * Say so plainly instead of faking a variant checkout — Buy always orders
- * the main product at the price shown above.
+ * Selectable variants (Phase 5): radio-like rows. Out-of-stock and
+ * coming-soon variants are shown but disabled. Nothing is preselected —
+ * the sticky Buy button stays disabled until an in-stock variant is
+ * chosen, and checkout then orders that variant at its own price.
  */
 function VariantsSection({
-  variants, mainPrice,
+  variants, selectedVariantId, onSelect, productBlocked,
 }: {
   variants: ProductVariant[];
-  mainPrice: number;
+  selectedVariantId: string | null;
+  onSelect: (variantId: string) => void;
+  productBlocked: boolean;
 }) {
   return (
     <Glass className="p-5">
-      <h2 className="text-base font-bold">Variants</h2>
-      <p className="mt-1.5 flex gap-1.5 text-xs leading-5 text-amber-200/90">
+      <h2 className="text-base font-bold">Select a variant</h2>
+      <p className="mt-1.5 flex gap-1.5 text-xs leading-5 text-muted-foreground">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          Variants are shown for reference only — variant selection at checkout
-          isn't available yet, so Buy orders the main product above for{" "}
-          {ks(mainPrice)}. Need a specific variant? Message Support before
-          ordering. · Variant ရွေးပြီး ဝယ်လို့ မရသေးပါ
+          Choose one variant to buy — its price applies at checkout.
+          · Variant တစ်ခု ရွေးပါ
         </span>
       </p>
-      <ul className="mt-3 divide-y divide-white/5">
-        {variants.map((v) => (
-          <li key={v.variantId || v.name} className="flex items-center gap-3 py-3">
-            <ProductImage
-              src={v.imageUrl}
-              alt={v.name}
-              dimmed={!v.inStock}
-              className="h-12 w-12 shrink-0 rounded-xl text-xl"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-semibold">{v.name}</div>
-              {Object.keys(v.attributes).length > 0 && (
-                <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                  {Object.entries(v.attributes)
-                    .map(([k, val]) => `${k}: ${val}`)
-                    .join(" · ")}
-                </div>
+      <div className="mt-3 space-y-2" role="radiogroup" aria-label="Variants">
+        {variants.map((v) => {
+          const selected = v.variantId === selectedVariantId;
+          const disabled = productBlocked || !v.inStock;
+          return (
+            <button
+              key={v.variantId || v.name}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={disabled}
+              onClick={() => onSelect(v.variantId)}
+              data-testid={`variant-${v.variantId}`}
+              className={cn(
+                "pressable flex w-full items-center gap-3 rounded-2xl border p-3 text-left",
+                selected
+                  ? "border-primary bg-primary/10"
+                  : "border-white/10 bg-white/[.03]",
+                disabled && "opacity-50"
               )}
-              <div className={cn("mt-0.5 text-[11px] font-medium", v.inStock ? "text-emerald-300" : "text-rose-300")}>
-                {v.status === "coming_soon"
-                  ? "Coming soon"
-                  : v.inStock
-                    ? v.stockCount > 0
-                      ? `In stock · ${v.stockCount} left`
-                      : "In stock"
-                    : "Out of stock"}
-              </div>
-            </div>
-            <div className="shrink-0 text-right">
-              <div className="text-sm font-bold text-primary">{ks(v.price)}</div>
-              {v.originalPrice && v.originalPrice > v.price && (
-                <div className="text-[11px] text-muted-foreground line-through">
-                  {ks(v.originalPrice)}
-                </div>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
+                  selected ? "border-primary" : "border-white/25"
+                )}
+              >
+                {selected && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
+              </span>
+              <ProductImage
+                src={v.imageUrl}
+                alt={v.name}
+                dimmed={!v.inStock}
+                className="h-12 w-12 shrink-0 rounded-xl text-xl"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{v.name}</span>
+                {Object.keys(v.attributes).length > 0 && (
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                    {Object.entries(v.attributes)
+                      .map(([k, val]) => `${k}: ${val}`)
+                      .join(" · ")}
+                  </span>
+                )}
+                <span className={cn("mt-0.5 block text-[11px] font-medium", v.inStock ? "text-emerald-300" : "text-rose-300")}>
+                  {v.status === "coming_soon"
+                    ? "Coming soon"
+                    : v.inStock
+                      ? v.stockCount > 0
+                        ? `In stock · ${v.stockCount} left`
+                        : "In stock"
+                      : "Out of stock"}
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block text-sm font-bold text-primary">{ks(v.price)}</span>
+                {v.originalPrice && v.originalPrice > v.price && (
+                  <span className="block text-[11px] text-muted-foreground line-through">
+                    {ks(v.originalPrice)}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </Glass>
   );
 }

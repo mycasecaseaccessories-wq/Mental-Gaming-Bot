@@ -177,7 +177,8 @@ module.exports = function registerProfile(bot) {
     await Nav.navigate(ctx, 'profile_view');
   });
 
-  bot.hears(['👤 Profile', '👤 My Profile', '👤 ပရိုဖိုင်'], async (ctx) => {
+  // '👤 My Account' is the Phase 5 main-menu label; old labels keep working.
+  bot.hears(['👤 My Account', '👤 ကျွန်ုပ်၏အကောင့်', '👤 Profile', '👤 My Profile', '👤 ပရိုဖိုင်'], async (ctx) => {
     await Nav.navigate(ctx, 'profile_view');
   });
 

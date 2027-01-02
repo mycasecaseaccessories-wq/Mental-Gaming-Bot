@@ -172,6 +172,8 @@ interface OrderDoc {
   promoDiscount?: number;
   quantity?: number;
   unitPrice?: number | null;
+  variantId?: string | null;
+  variantName?: string | null;
   reservationUnits?: number;
   reservationReleasedAt?: Date | null;
   deliveredData?: string | null;
@@ -701,7 +703,7 @@ router.get("/products/:id", async (req: Request, res: Response) => {
   return res.json({
     ...publicProduct(p),
     checkoutFields: core.publicCheckoutFields(resolvedFields),
-    // Display-only for now: orders do not take a variant selection yet.
+    // Selectable at checkout: POST /orders accepts variantId (Phase 5).
     variants: core.publicVariantViews(p, { sanitizeImageUrl: safePublicImageUrl }),
     related: relatedDocs.map(publicProduct),
     catalog: cat
@@ -773,7 +775,7 @@ router.get("/sections", async (req: Request, res: Response) => {
 });
 
 // ── POST /orders ───────────────────────────────────────────────────────────
-// body: { productId, checkoutData?, gameId?, zoneId?, quantity?, paymentMethod: "wallet" | "coin" }
+// body: { productId, variantId?, checkoutData?, gameId?, zoneId?, quantity?, paymentMethod: "wallet" | "coin" }
 // checkoutData: [{key, label, value}] — dynamic checkout fields from catalog
 // gameId/zoneId kept for backward-compat with older Mini App clients
 
@@ -784,6 +786,7 @@ router.post("/orders", async (req: Request, res: Response) => {
   }
   const body = req.body as {
     productId?: unknown;
+    variantId?: unknown;
     checkoutData?: unknown;
     gameId?: unknown;
     zoneId?: unknown;
@@ -819,6 +822,9 @@ router.post("/orders", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Mental Coins cannot be used for purchases" });
   }
 
+  if (body.variantId !== undefined && typeof body.variantId !== "string") {
+    return res.status(400).json({ error: "variantId must be a string" });
+  }
   if (body.gameId !== undefined && typeof body.gameId !== "string") {
     return res.status(400).json({ error: "gameId must be a string" });
   }
@@ -900,6 +906,8 @@ router.post("/orders", async (req: Request, res: Response) => {
         status: existing.status,
         quantity: existing.quantity ?? 1,
         unitPrice: existing.unitPrice ?? null,
+        variantId: existing.variantId ?? null,
+        variantName: existing.variantName ?? null,
         balanceAfter: existing.balanceAfter ?? null,
         idempotent: true,
       });
@@ -930,11 +938,33 @@ router.post("/orders", async (req: Request, res: Response) => {
       .status(400)
       .json({ error: `Maximum quantity for this product is ${product.maxQuantity}` });
   }
-  if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
-    return res.status(409).json({ error: "Product price unavailable" });
+  // Phase 5 variant checkout: a selected variant carries its own price and
+  // stock. Product-level status (hidden/coming_soon/out_of_stock, checked
+  // above) still blocks, but product stockCount/finalPrice do not gate a
+  // variant order — and a variant's stock never rescues a main-product
+  // order. resolveOrderVariant throws {status, code} for an invalid id
+  // (400) or a missing/unavailable/out-of-stock/insufficient-stock variant
+  // or invalid variant price (409). No variantId -> null, legacy path.
+  let variant: ReturnType<typeof core.resolveOrderVariant> = null;
+  try {
+    variant = core.resolveOrderVariant(
+      product,
+      typeof body.variantId === "string" ? body.variantId : undefined,
+      quantity
+    );
+  } catch (err) {
+    const e = err as { status?: number; message?: string };
+    return res
+      .status(typeof e.status === "number" ? e.status : 409)
+      .json({ error: e.message ?? "Variant is not available" });
   }
-  if (!(product.stockCount === -1 || product.stockCount > 0)) {
-    return res.status(409).json({ error: "Out of stock" });
+  if (!variant) {
+    if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
+      return res.status(409).json({ error: "Product price unavailable" });
+    }
+    if (!(product.stockCount === -1 || product.stockCount > 0)) {
+      return res.status(409).json({ error: "Out of stock" });
+    }
   }
 
   // ── Resolve checkout fields and validate required fields ──────────────────
@@ -1015,7 +1045,7 @@ router.post("/orders", async (req: Request, res: Response) => {
     catalogName = cat?.name ?? null;
   }
 
-  const baseAmount = effectivePrice(product);
+  const baseAmount = variant ? variant.price : effectivePrice(product);
   const tierPct = tierDiscountPct(u.membershipTier);
   const tierDiscount = Math.round((baseAmount * tierPct) / 100);
   const unitFinalAmount = Math.max(0, baseAmount - tierDiscount);
@@ -1208,19 +1238,36 @@ router.post("/orders", async (req: Request, res: Response) => {
       // Units of finite stock this order holds. Persisted on the order so
       // cancel/refund paths restore the FULL quantity (previously Mini App
       // orders carried no reservationUnits and bot cancel restored only 1).
-      const reservationUnits =
-        product.stockCount === -1 || usedGiveawayReservation ? 0 : quantity;
+      const reservationUnits = variant
+        ? core.variantReservationUnits(variant, quantity, usedGiveawayReservation)
+        : product.stockCount === -1 || usedGiveawayReservation
+          ? 0
+          : quantity;
       if (reservationUnits > 0) {
-        const reserved = await products.updateOne(
-          {
-            _id: product._id,
-            isActive: true,
-            status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
-            stockCount: { $gte: quantity },
-          },
-          { $inc: { stockCount: -quantity } },
-          { session }
-        );
+        // Variant stock is decremented atomically on the embedded variant
+        // (finite stock only; unlimited/giveaway reserve 0 above). The
+        // decrement matches only an active variant with enough stock on an
+        // active, purchasable product, so a race or a status flip between
+        // validation and here fails the whole transaction with 409.
+        const reserved = variant
+          ? await (() => {
+              const { filter, update } = core.buildVariantStockDecrement(
+                product._id,
+                variant.variantId,
+                reservationUnits
+              );
+              return products.updateOne(filter as never, update as never, { session });
+            })()
+          : await products.updateOne(
+              {
+                _id: product._id,
+                isActive: true,
+                status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
+                stockCount: { $gte: quantity },
+              },
+              { $inc: { stockCount: -quantity } },
+              { session }
+            );
         if (reserved.modifiedCount !== 1) {
           throw fail(409, { error: "Not enough stock for the requested quantity" });
         }
@@ -1276,6 +1323,8 @@ router.post("/orders", async (req: Request, res: Response) => {
         catalogName,
         quantity,
         unitPrice,
+        variantId: variant?.variantId ?? null,
+        variantName: variant?.name ?? null,
         reservationUnits,
         reservationReleasedAt: null,
         ...(idempotencyKey ? { idempotencyKey } : {}),
@@ -1324,6 +1373,8 @@ router.post("/orders", async (req: Request, res: Response) => {
           status: existing.status,
           quantity: existing.quantity ?? 1,
           unitPrice: existing.unitPrice ?? null,
+          variantId: existing.variantId ?? null,
+          variantName: existing.variantName ?? null,
           balanceAfter: existing.balanceAfter ?? null,
           idempotent: true,
         });
@@ -1353,6 +1404,7 @@ router.post("/orders", async (req: Request, res: Response) => {
       `🆔 Order: <code>${id.slice(-8).toUpperCase()}</code>`,
       `👤 Customer ID: <code>${esc(u.telegramId)}</code>`,
       `📦 Product: <b>${esc(product.name)}</b> × ${quantity}`,
+      ...(variant ? [`🧩 Variant: <b>${esc(variant.name)}</b>`] : []),
       ...checkoutData.map((d) => `📋 ${esc(d.label)}: <code>${esc(d.value)}</code>`),
       `✨ Charged: ${Number(payableAmount).toLocaleString("en-US")} KS`,
     ].join("\n");
@@ -1384,6 +1436,8 @@ router.post("/orders", async (req: Request, res: Response) => {
     status: "Pending",
     quantity,
     unitPrice,
+    variantId: variant?.variantId ?? null,
+    variantName: variant?.name ?? null,
     balanceAfter,
   });
 });
@@ -1424,6 +1478,8 @@ router.get("/orders", async (req: Request, res: Response) => {
       productImage: safePublicImageUrl(pMap.get(o.productId.toString())?.imageUrl),
       amount: o.amount,
       status: o.status,
+      variantId: o.variantId ?? null,
+      variantName: o.variantName ?? null,
       gameId: o.gameId,
       zoneId: o.zoneId,
       timestamp: o.timestamp,
@@ -1458,6 +1514,8 @@ router.get("/orders/:id", async (req: Request, res: Response) => {
     checkoutData: o.checkoutData ?? [],
     quantity: o.quantity ?? 1,
     unitPrice: o.unitPrice ?? null,
+    variantId: o.variantId ?? null,
+    variantName: o.variantName ?? null,
     // Digital codes / delivery payload, only once the order is delivered.
     deliveredData: o.status === "Success" ? (o.deliveredData ?? null) : null,
     statusHistory: (o.statusHistory ?? []).map((entry) => ({

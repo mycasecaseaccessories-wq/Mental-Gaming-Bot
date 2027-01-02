@@ -107,15 +107,21 @@ test('backHomeRow gives every submenu Back + Home', () => {
   assert.deepEqual(row.map((b) => b.callback_data), ['rw_hub', 'nav:home']);
 });
 
-test('main menu has direct Top Up and renamed labels, same row count', () => {
+test('main menu has direct Top Up and Phase 5 shop labels', () => {
   const { mainMenuKeyboard } = require('../src/utils/keyboard');
   const en = mainMenuKeyboard('en').reply_markup.keyboard.flat();
-  for (const label of ['💵 Top Up', '💰 My Wallet', '👤 My Profile', '🎁 Giveaway', '🛍 Store', '🌐 Outline VPN']) {
+  for (const label of [
+    '💵 Top Up', '🎁 Giveaway', '🛍 Store', '🌐 Outline VPN',
+    // Phase 5 shop entries (old '💰 My Wallet' / '👤 My Profile' labels
+    // remain wired in hears handlers; see botShop.test.js)
+    '🎮 Game Products', '💻 Digital Products', '🔍 Search Products',
+    '📦 My Orders', '💰 Wallet', '👤 My Account',
+  ]) {
     assert.ok(en.includes(label), `missing ${label}`);
   }
   const mm = mainMenuKeyboard('mm').reply_markup.keyboard.flat();
   assert.ok(mm.includes('💵 ငွေဖြည့်ရန်'));
-  assert.equal(mainMenuKeyboard('en').reply_markup.keyboard.length, 7);
+  assert.equal(mainMenuKeyboard('en').reply_markup.keyboard.length, 9);
 });
 
 test('session expiry clears stale wizard state, keeps fresh sessions', () => {

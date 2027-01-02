@@ -303,9 +303,10 @@ export interface Product {
 }
 
 /**
- * Display-only variant. The order API takes no variantId yet, so the UI
- * shows these for reference and must never present one as separately
- * orderable — checkout always orders the main product.
+ * Selectable product variant (Phase 5). When a product has variants the
+ * customer must pick one: checkout sends its variantId to POST /orders and
+ * the variant's own price/stock apply. Only `inStock` variants (active with
+ * stock, -1 = unlimited) can be selected.
  */
 export interface ProductVariant {
   variantId: string;
@@ -419,6 +420,8 @@ export interface OrderSummary {
   zoneId: string | null;
   checkoutData?: CheckoutDataEntry[];
   quantity?: number;
+  variantId?: string | null;
+  variantName?: string | null;
   timestamp: string;
 }
 
@@ -441,6 +444,8 @@ export interface OrderDetail {
   checkoutData?: CheckoutDataEntry[];
   quantity?: number;
   unitPrice?: number | null;
+  variantId?: string | null;
+  variantName?: string | null;
   catalogName?: string | null;
   statusHistory?: OrderStatusEntry[];
   timestamp: string;
