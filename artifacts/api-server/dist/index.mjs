@@ -34882,7 +34882,7 @@ var require_pino = __commonJS({
     function pinoBundlerAbsolutePath(p) {
       try {
         const path = __require("path");
-        const outputDir = "/home/hatch/workspace/.github-work/phase3-admin/artifacts/api-server/dist";
+        const outputDir = "/home/hatch/workspace/.github-work/phase4-shop/artifacts/api-server/dist";
         return path.resolve(outputDir, p.replace(/^\.\//, ""));
       } catch (e) {
         const f = new Function("p", "return new URL(p, import.meta.url).pathname");
@@ -81805,7 +81805,7 @@ var require_admin2 = __commonJS({
       }
       return false;
     }
-    function descendantIds(categories, categoryId) {
+    function descendantIds2(categories, categoryId) {
       const children = /* @__PURE__ */ new Map();
       for (const c of categories) {
         const p = c.parentCategory ? String(c.parentCategory) : null;
@@ -82171,7 +82171,7 @@ var require_admin2 = __commonJS({
       applyVariantChange: applyVariantChange2,
       parseCategoryFields: parseCategoryFields2,
       wouldCreateCycle: wouldCreateCycle2,
-      descendantIds,
+      descendantIds: descendantIds2,
       buildProductListQuery: buildProductListQuery2,
       parseBulkOrdering: parseBulkOrdering2,
       parseStockUpdate: parseStockUpdate2,
@@ -82182,6 +82182,320 @@ var require_admin2 = __commonJS({
       variantView: variantView2,
       categoryView: categoryView2,
       sanitizeAuditDetails: sanitizeAuditDetails3
+    };
+  }
+});
+
+// ../../lib/product-core/public.js
+var require_public = __commonJS({
+  "../../lib/product-core/public.js"(exports, module) {
+    "use strict";
+    var PRODUCT_CLASSES2 = ["GAME", "DIGITAL"];
+    var PRODUCT_TYPES2 = ["DirectTopup", "DigitalCode"];
+    var HEX242 = /^[a-f0-9]{24}$/i;
+    var fail = (message, status = 400) => {
+      throw Object.assign(new Error(message), { status });
+    };
+    var escapeRegExp2 = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var isPlainObject2 = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+    var text = (v) => typeof v === "string" ? v : "";
+    var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+    function defaultSanitizeImageUrl(value) {
+      if (typeof value !== "string" || !value.trim()) return null;
+      try {
+        const u = new URL(value);
+        if (u.protocol !== "https:" || u.username || u.password) return null;
+        if (u.hostname.toLowerCase() === "api.telegram.org" && u.pathname.startsWith("/file/bot")) return null;
+        if (/(?:^|[/?#&=])bot\d{5,}:[A-Za-z0-9_-]{20,}(?=$|[/?#&=])/i.test(u.href)) return null;
+        return u.href;
+      } catch {
+        return null;
+      }
+    }
+    function effectivePrice2(p, now = Date.now()) {
+      const flash = num(p && p.flashSalePrice);
+      const final = num(p && p.finalPrice);
+      if (flash !== null && flash > 0 && final !== null && flash < final && p.flashSaleStart && p.flashSaleEnd && new Date(p.flashSaleStart).getTime() <= now && new Date(p.flashSaleEnd).getTime() >= now) return flash;
+      return p.finalPrice;
+    }
+    function productStatus(p) {
+      return p.status ?? (p.isActive ? "active" : "hidden");
+    }
+    function publicAvailability(p) {
+      const status = productStatus(p);
+      if (status === "coming_soon") return "coming_soon";
+      if (status === "out_of_stock" || status === "hidden" || !(p.stockCount === -1 || p.stockCount > 0)) {
+        return "out_of_stock";
+      }
+      return "in_stock";
+    }
+    function publicCheckoutFields2(fields) {
+      if (!Array.isArray(fields)) return null;
+      return fields.filter(isPlainObject2).map((f) => ({
+        key: text(f.key),
+        label: text(f.label),
+        fieldType: ["text", "number", "email", "textarea"].includes(f.fieldType) ? f.fieldType : "text",
+        required: f.required !== false,
+        placeholder: text(f.placeholder),
+        helpText: text(f.helpText),
+        sortOrder: num(f.sortOrder) ?? 0
+      }));
+    }
+    function publicGallery(p, sanitize) {
+      const raw = Array.isArray(p.galleryImages) ? p.galleryImages.slice(0, 20) : [];
+      const out = [];
+      for (const u of raw) {
+        const safe = sanitize(u);
+        if (safe && !out.includes(safe)) out.push(safe);
+      }
+      return out;
+    }
+    var visibleVariants = (p) => (Array.isArray(p.variants) ? p.variants : []).filter((v) => isPlainObject2(v) && v.status !== "hidden");
+    function publicVariantView(v, { sanitizeImageUrl = defaultSanitizeImageUrl } = {}) {
+      const attributes = {};
+      if (isPlainObject2(v.attributes)) {
+        for (const [k, val] of Object.entries(v.attributes).slice(0, 20)) {
+          if (typeof val === "string") attributes[String(k).slice(0, 40)] = val.slice(0, 120);
+        }
+      }
+      const original = num(v.originalPrice);
+      return {
+        variantId: text(v.variantId),
+        name: text(v.name),
+        sku: typeof v.sku === "string" && v.sku ? v.sku : null,
+        price: v.price,
+        originalPrice: original !== null && original > v.price ? original : null,
+        stockCount: num(v.stockCount) ?? -1,
+        inStock: (v.status ?? "active") === "active" && (v.stockCount === -1 || v.stockCount > 0),
+        status: v.status ?? "active",
+        sortOrder: num(v.sortOrder) ?? 0,
+        imageUrl: sanitizeImageUrl(v.imageUrl ?? null),
+        attributes
+      };
+    }
+    function publicVariantViews2(p, opts = {}) {
+      return visibleVariants(p).map((v) => publicVariantView(v, opts)).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    }
+    function publicProductView2(p, { sanitizeImageUrl = defaultSanitizeImageUrl, now = Date.now() } = {}) {
+      const effective = effectivePrice2(p, now);
+      const onSale = effective < p.finalPrice;
+      const status = productStatus(p);
+      const availability = publicAvailability(p);
+      const original = num(p.originalPrice);
+      const compareAt = Math.max(original ?? 0, num(p.finalPrice) ?? 0);
+      const variants = visibleVariants(p);
+      const variantPrices = variants.map((v) => num(v.price)).filter((v) => v !== null);
+      return {
+        id: String(p._id),
+        name: p.name,
+        category: p.category,
+        region: p.region,
+        productType: p.productType,
+        price: p.finalPrice,
+        effectivePrice: effective,
+        onSale,
+        flashSaleEnd: onSale ? p.flashSaleEnd : null,
+        maxQuantity: p.maxQuantity ?? null,
+        inStock: availability === "in_stock",
+        stockCount: p.stockCount,
+        imageUrl: sanitizeImageUrl(p.imageUrl ?? null),
+        description: p.description,
+        accountSource: p.accountSource ?? "",
+        planDuration: p.planDuration ?? "",
+        accountType: p.accountType ?? "",
+        warrantyDays: p.warrantyDays ?? 0,
+        warrantyNote: p.warrantyNote ?? "",
+        waitingTime: p.waitingTime ?? "",
+        catalogId: p.catalogId ? String(p.catalogId) : null,
+        sortOrder: p.sortOrder ?? 0,
+        // List responses carry the product's own override (null = inherit);
+        // the detail endpoint replaces this with the fully resolved config.
+        checkoutFields: publicCheckoutFields2(p.checkoutFieldsOverride ?? null),
+        status,
+        // ── Phase 4 additive fields ──
+        productClass: PRODUCT_CLASSES2.includes(p.productClass) ? p.productClass : null,
+        brand: text(p.brand),
+        emoji: text(p.emoji),
+        sku: typeof p.sku === "string" && p.sku ? p.sku : null,
+        tags: (Array.isArray(p.tags) ? p.tags : []).filter((t) => typeof t === "string").slice(0, 30),
+        galleryImages: publicGallery(p, sanitizeImageUrl),
+        originalPrice: original !== null && original > p.finalPrice ? original : null,
+        discountPct: compareAt > effective && compareAt > 0 ? Math.round((1 - effective / compareAt) * 100) : null,
+        availability,
+        isFeatured: Boolean(p.isFeatured),
+        isPopular: Boolean(p.isPopular),
+        isBestSeller: Boolean(p.isBestSeller),
+        isNewArrival: Boolean(p.isNewArrival),
+        isSpecialOffer: Boolean(p.isSpecialOffer),
+        hasVariants: variants.length > 0,
+        variantCount: variants.length,
+        priceFrom: variantPrices.length ? Math.min(...variantPrices) : null,
+        createdAt: p.createdAt ?? null,
+        updatedAt: p.updatedAt ?? null
+      };
+    }
+    function publicCatalogView2(c, { sanitizeImageUrl = defaultSanitizeImageUrl, productCount = 0, totalProductCount } = {}) {
+      const out = {
+        id: String(c._id),
+        name: c.name,
+        description: text(c.description),
+        emoji: text(c.emoji),
+        icon: text(c.icon),
+        imageUrl: sanitizeImageUrl(c.imageUrl ?? null),
+        sortOrder: c.sortOrder ?? 0,
+        parentCategoryId: c.parentCategory ? String(c.parentCategory) : null,
+        productClass: PRODUCT_CLASSES2.includes(c.productClass) ? c.productClass : null,
+        checkoutFields: publicCheckoutFields2(c.checkoutFields) ?? [],
+        productCount
+      };
+      if (totalProductCount !== void 0) out.totalProductCount = totalProductCount;
+      return out;
+    }
+    var PUBLIC_SECTIONS2 = [
+      { key: "flashSale", field: null },
+      { key: "featured", field: "isFeatured" },
+      { key: "popular", field: "isPopular" },
+      { key: "bestSeller", field: "isBestSeller" },
+      { key: "newArrival", field: "isNewArrival" },
+      { key: "specialOffer", field: "isSpecialOffer" }
+    ];
+    var SECTION_BY_NAME = /* @__PURE__ */ new Map();
+    for (const s of PUBLIC_SECTIONS2) {
+      SECTION_BY_NAME.set(s.key, s);
+      if (s.field) SECTION_BY_NAME.set(s.field, s);
+    }
+    function flashSaleClause2(now = /* @__PURE__ */ new Date()) {
+      return {
+        flashSalePrice: { $gt: 0 },
+        flashSaleStart: { $lte: now },
+        flashSaleEnd: { $gte: now },
+        $expr: { $lt: ["$flashSalePrice", "$finalPrice"] }
+      };
+    }
+    function sectionClause2(name, now = /* @__PURE__ */ new Date()) {
+      const section = SECTION_BY_NAME.get(name);
+      if (!section) fail(`Invalid section filter: ${String(name).slice(0, 40)}`);
+      return section.field ? { [section.field]: true } : flashSaleClause2(now);
+    }
+    var PUBLIC_SORTS = {
+      // Legacy default, unchanged: category, then name.
+      default: { category: 1, name: 1, _id: 1 },
+      sortOrder: { sortOrder: 1, name: 1, _id: 1 },
+      // admin order
+      admin: { sortOrder: 1, name: 1, _id: 1 },
+      newest: { createdAt: -1, _id: -1 },
+      oldest: { createdAt: 1, _id: 1 },
+      price_asc: { finalPrice: 1, _id: 1 },
+      priceAsc: { finalPrice: 1, _id: 1 },
+      price: { finalPrice: 1, _id: 1 },
+      price_desc: { finalPrice: -1, _id: 1 },
+      priceDesc: { finalPrice: -1, _id: 1 },
+      "-price": { finalPrice: -1, _id: 1 },
+      name: { name: 1, _id: 1 },
+      name_desc: { name: -1, _id: 1 },
+      "-name": { name: -1, _id: 1 }
+    };
+    function buildPublicProductQuery2(query = {}, { toId: toId3 = (v) => v, catalogMatch = null, searchCatalogIds = [], now = /* @__PURE__ */ new Date() } = {}) {
+      const clauses = [{ isActive: true, status: { $nin: ["hidden"] } }];
+      const q = (k) => typeof query[k] === "string" && query[k] !== "" ? query[k] : void 0;
+      const search = q("search")?.trim().slice(0, 80);
+      if (search) {
+        const rx = { $regex: escapeRegExp2(search), $options: "i" };
+        const or = [{ name: rx }, { category: rx }, { brand: rx }, { tags: rx }, { region: rx }];
+        if (searchCatalogIds.length) or.push({ catalogId: { $in: searchCatalogIds } });
+        clauses.push({ $or: or });
+      }
+      const productClass = q("productClass") ?? q("class");
+      if (productClass !== void 0) {
+        if (!PRODUCT_CLASSES2.includes(productClass)) fail("Invalid productClass filter");
+        clauses.push({ productClass });
+      }
+      if (catalogMatch) {
+        const or = [{ catalogId: { $in: catalogMatch.ids } }];
+        if (catalogMatch.names?.length) {
+          or.push({ catalogId: { $in: [null, void 0] }, category: { $in: catalogMatch.names } });
+        }
+        clauses.push({ $or: or });
+      } else {
+        const catalogId = q("catalogId") ?? q("subcategoryId");
+        if (catalogId !== void 0) {
+          if (!HEX242.test(catalogId)) fail("Bad catalog id");
+          clauses.push({ catalogId: toId3(catalogId.toLowerCase()) });
+        }
+      }
+      const category = q("category");
+      if (category !== void 0) clauses.push({ category: category.slice(0, 100) });
+      for (const key of ["brand", "region"]) {
+        const v = q(key)?.trim().slice(0, 100);
+        if (v) clauses.push({ [key]: { $regex: `^${escapeRegExp2(v)}$`, $options: "i" } });
+      }
+      const productType = q("productType");
+      if (productType !== void 0) {
+        if (!PRODUCT_TYPES2.includes(productType)) fail("Invalid productType filter");
+        clauses.push({ productType });
+      }
+      const priceBound = (key) => {
+        const v = q(key);
+        if (v === void 0) return void 0;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0) fail(`Invalid ${key} filter`);
+        return n;
+      };
+      const minPrice = priceBound("minPrice");
+      const maxPrice = priceBound("maxPrice");
+      if (minPrice !== void 0 && maxPrice !== void 0 && minPrice > maxPrice) {
+        fail("minPrice must not exceed maxPrice");
+      }
+      if (minPrice !== void 0 || maxPrice !== void 0) {
+        const range = {};
+        if (minPrice !== void 0) range.$gte = minPrice;
+        if (maxPrice !== void 0) range.$lte = maxPrice;
+        clauses.push({ finalPrice: range });
+      }
+      const inStockClause = () => [
+        { status: { $nin: ["hidden", "out_of_stock", "coming_soon"] } },
+        { $or: [{ stockCount: -1 }, { stockCount: { $gt: 0 } }] }
+      ];
+      const availability = q("availability");
+      if (availability !== void 0 && availability !== "all") {
+        if (availability === "in_stock") clauses.push(...inStockClause());
+        else if (availability === "coming_soon") clauses.push({ status: "coming_soon" });
+        else if (availability === "out_of_stock") {
+          clauses.push(
+            { status: { $nin: ["hidden", "coming_soon"] } },
+            { $or: [{ status: "out_of_stock" }, { stockCount: 0 }] }
+          );
+        } else fail("Invalid availability filter");
+      }
+      if (query.inStock === "1" || query.inStock === "true") clauses.push(...inStockClause());
+      const section = q("section") ?? q("flag");
+      if (section !== void 0) clauses.push(sectionClause2(section, now));
+      const sort = PUBLIC_SORTS[q("sort")] ?? PUBLIC_SORTS.default;
+      const pageRaw = Number(query.page);
+      const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
+      const limitRaw = Number(query.limit);
+      const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(200, limitRaw) : 200;
+      return {
+        filter: clauses.length > 1 ? { $and: clauses } : clauses[0],
+        sort: { ...sort },
+        page,
+        limit
+      };
+    }
+    module.exports = {
+      PUBLIC_SECTIONS: PUBLIC_SECTIONS2,
+      PUBLIC_SORTS,
+      defaultSanitizeImageUrl,
+      effectivePrice: effectivePrice2,
+      publicAvailability,
+      publicCheckoutFields: publicCheckoutFields2,
+      publicVariantView,
+      publicVariantViews: publicVariantViews2,
+      publicProductView: publicProductView2,
+      publicCatalogView: publicCatalogView2,
+      flashSaleClause: flashSaleClause2,
+      sectionClause: sectionClause2,
+      buildPublicProductQuery: buildPublicProductQuery2
     };
   }
 });
@@ -82442,7 +82756,9 @@ var require_product_core = __commonJS({
       mappingView: mappingView3,
       assertNoSecrets,
       // Phase 3 admin product management (pure logic in ./admin.js)
-      ...require_admin2()
+      ...require_admin2(),
+      // Phase 4 public shop shaping/query logic (pure logic in ./public.js)
+      ...require_public()
     };
   }
 });
@@ -90004,6 +90320,7 @@ function safePublicImageUrl(value) {
 }
 
 // src/routes/store.ts
+var core = __toESM(require_product_core(), 1);
 var upload = (0, import_multer.default)({
   storage: import_multer.default.memoryStorage(),
   limits: { fileSize: 6 * 1024 * 1024 },
@@ -90024,7 +90341,7 @@ function adminChatId() {
 }
 var router3 = (0, import_express3.Router)();
 var idempotencyIndexEnsured = null;
-var PUBLIC_STORE_PATH = /^\/(?:catalogs(?:\/[^/]+)?|products(?:\/[^/]+)?|media\/[^/]+|flashsale|payment-methods|banners|popular|feature-gates|mc\/config)$/;
+var PUBLIC_STORE_PATH = /^\/(?:catalogs(?:\/[^/]+)?|products(?:\/[^/]+)?|media\/[^/]+|flashsale|sections|payment-methods|banners|popular|feature-gates|mc\/config)$/;
 router3.use((req, res, next) => {
   if (PUBLIC_STORE_PATH.test(req.path)) return next();
   return telegramAuth(req, res, next);
@@ -90062,35 +90379,7 @@ function tierDiscountPct(tier) {
   return 0;
 }
 function publicProduct(p) {
-  const effective = effectivePrice(p);
-  const onSale = effective < p.finalPrice;
-  const status = p.status ?? (p.isActive ? "active" : "hidden");
-  return {
-    id: p._id.toString(),
-    name: p.name,
-    category: p.category,
-    region: p.region,
-    productType: p.productType,
-    price: p.finalPrice,
-    effectivePrice: effective,
-    onSale,
-    flashSaleEnd: onSale ? p.flashSaleEnd : null,
-    maxQuantity: p.maxQuantity ?? null,
-    inStock: status !== "out_of_stock" && status !== "coming_soon" && status !== "hidden" && (p.stockCount === -1 || p.stockCount > 0),
-    stockCount: p.stockCount,
-    imageUrl: safePublicImageUrl(p.imageUrl),
-    description: p.description,
-    accountSource: p.accountSource ?? "",
-    planDuration: p.planDuration ?? "",
-    accountType: p.accountType ?? "",
-    warrantyDays: p.warrantyDays ?? 0,
-    warrantyNote: p.warrantyNote ?? "",
-    waitingTime: p.waitingTime ?? "",
-    catalogId: p.catalogId?.toString() ?? null,
-    sortOrder: p.sortOrder ?? 0,
-    checkoutFields: p.checkoutFieldsOverride ?? null,
-    status
-  };
+  return core.publicProductView(p, { sanitizeImageUrl: safePublicImageUrl });
 }
 function safeId(s) {
   return import_mongodb6.ObjectId.isValid(s) ? new import_mongodb6.ObjectId(s) : null;
@@ -90184,6 +90473,11 @@ router3.patch("/me", async (req, res) => {
   });
 });
 router3.get("/catalogs", async (req, res) => {
+  const classQ = req.query["productClass"] ?? req.query["class"];
+  if (classQ !== void 0 && classQ !== "GAME" && classQ !== "DIGITAL") {
+    res.status(400).json({ error: "Invalid productClass filter" });
+    return;
+  }
   const catalogs = await getCollection("catalogs");
   const docs = await catalogs.find({ isActive: true }).sort({ sortOrder: 1, name: 1 }).toArray();
   const products = await getCollection("products");
@@ -90207,19 +90501,21 @@ router3.get("/catalogs", async (req, res) => {
       subMap.get(pid).push(c);
     }
   }
-  const toItem = (c) => ({
-    id: c._id.toString(),
-    name: c.name,
-    imageUrl: safePublicImageUrl(c.imageUrl),
-    sortOrder: c.sortOrder,
-    parentCategoryId: c.parentCategory?.toString() ?? null,
-    checkoutFields: Array.isArray(c.checkoutFields) ? c.checkoutFields : [],
+  const toItem = (c) => core.publicCatalogView(c, {
+    sanitizeImageUrl: safePublicImageUrl,
     productCount: countMap.get(c._id.toString()) ?? 0
   });
-  const rootDocs = docs.filter((c) => !c.parentCategory);
+  const totalCount = (c) => (countMap.get(c._id.toString()) ?? 0) + (subMap.get(c._id.toString()) ?? []).reduce((sum, sub) => sum + totalCount(sub), 0);
+  const rootDocs = docs.filter(
+    (c) => !c.parentCategory && (classQ === void 0 || c.productClass === classQ)
+  );
   res.json({
     catalogs: rootDocs.map((c) => ({
-      ...toItem(c),
+      ...core.publicCatalogView(c, {
+        sanitizeImageUrl: safePublicImageUrl,
+        productCount: countMap.get(c._id.toString()) ?? 0,
+        totalProductCount: totalCount(c)
+      }),
       subCatalogs: (subMap.get(c._id.toString()) ?? []).map(toItem)
     }))
   });
@@ -90238,14 +90534,21 @@ router3.get("/catalogs/:id", async (req, res) => {
   }
   const subDocs = await catalogs.find({ parentCategory: id, isActive: true }).sort({ sortOrder: 1, name: 1 }).toArray();
   const products = await getCollection("products");
-  const productDocs = await products.find({
+  const { sort, page, limit } = core.buildPublicProductQuery({
+    sort: typeof req.query["sort"] === "string" ? req.query["sort"] : "sortOrder",
+    page: req.query["page"],
+    limit: req.query["limit"]
+  });
+  const productFilter = {
     isActive: true,
     status: { $nin: ["hidden"] },
     $or: [
       { catalogId: id },
       { catalogId: { $in: [null, void 0] }, category: cat.name }
     ]
-  }).sort({ sortOrder: 1, name: 1 }).limit(200).toArray();
+  };
+  const total = await products.countDocuments(productFilter);
+  const productDocs = await products.find(productFilter).sort(sort).skip((page - 1) * limit).limit(limit).toArray();
   const subCounts = await Promise.all(
     subDocs.map(
       (sub) => products.countDocuments({
@@ -90266,75 +90569,100 @@ router3.get("/catalogs/:id", async (req, res) => {
     }
   }
   res.json({
-    id: cat._id.toString(),
-    name: cat.name,
-    imageUrl: safePublicImageUrl(cat.imageUrl),
-    parentCategoryId: cat.parentCategory?.toString() ?? null,
-    checkoutFields: effectiveFields,
-    subCatalogs: subDocs.map((s, i) => ({
-      id: s._id.toString(),
-      name: s.name,
-      imageUrl: safePublicImageUrl(s.imageUrl),
-      sortOrder: s.sortOrder,
-      parentCategoryId: id.toString(),
-      checkoutFields: Array.isArray(s.checkoutFields) ? s.checkoutFields : [],
-      productCount: subCounts[i] ?? 0
-    })),
-    products: productDocs.map(publicProduct)
+    ...core.publicCatalogView(cat, {
+      sanitizeImageUrl: safePublicImageUrl,
+      productCount: total
+    }),
+    // Effective fields (own, else inherited from parent) — this is the
+    // checkout config the Mini App renders for products in this catalog.
+    checkoutFields: core.publicCheckoutFields(effectiveFields) ?? [],
+    subCatalogs: subDocs.map(
+      (s, i) => core.publicCatalogView(s, {
+        sanitizeImageUrl: safePublicImageUrl,
+        productCount: subCounts[i] ?? 0
+      })
+    ),
+    products: productDocs.map(publicProduct),
+    total,
+    page,
+    limit,
+    hasMore: page * limit < total
   });
 });
 router3.get("/products", async (req, res) => {
   const products = await getCollection("products");
-  const filter = {
-    isActive: true,
-    status: { $nin: ["hidden"] }
-  };
-  const and = [];
-  const cat = req.query["category"];
-  if (typeof cat === "string" && cat) filter.category = cat;
-  const catalogIdQ = req.query["catalogId"];
+  const catalogs = await getCollection("catalogs");
+  let catalogMatch = null;
+  const catalogIdQ = req.query["catalogId"] ?? req.query["subcategoryId"];
   if (catalogIdQ !== void 0 && catalogIdQ !== "") {
     const catalogId = typeof catalogIdQ === "string" ? safeId(catalogIdQ) : null;
     if (!catalogId) return res.status(400).json({ error: "Bad catalog id" });
-    filter.catalogId = catalogId;
+    const cat = await catalogs.findOne({ _id: catalogId, isActive: true });
+    if (!cat) {
+      catalogMatch = { ids: [catalogId], names: [] };
+    } else {
+      const ids = [cat._id];
+      const names = [cat.name];
+      if (req.query["includeChildren"] === "1" || req.query["includeChildren"] === "true") {
+        const all = await catalogs.find({ isActive: true }, { projection: { name: 1, parentCategory: 1 } }).toArray();
+        const descendants = new Set(core.descendantIds(all, cat._id.toString()));
+        for (const c of all) {
+          if (descendants.has(c._id.toString())) {
+            ids.push(c._id);
+            names.push(c.name);
+          }
+        }
+      }
+      catalogMatch = { ids, names };
+    }
   }
-  const search = req.query["search"];
-  if (typeof search === "string" && search.trim()) {
-    const pattern = escapeRegExp(search.trim().slice(0, 80));
-    and.push({
-      $or: [
-        { name: { $regex: pattern, $options: "i" } },
-        { category: { $regex: pattern, $options: "i" } }
-      ]
+  let searchCatalogIds = [];
+  const searchQ = req.query["search"];
+  if (typeof searchQ === "string" && searchQ.trim()) {
+    const pattern = escapeRegExp(searchQ.trim().slice(0, 80));
+    const matched = await catalogs.find(
+      { isActive: true, name: { $regex: pattern, $options: "i" } },
+      { projection: { _id: 1 } }
+    ).limit(50).toArray();
+    searchCatalogIds = matched.map((c) => c._id);
+  }
+  let built;
+  try {
+    built = core.buildPublicProductQuery(req.query, {
+      toId: (v) => new import_mongodb6.ObjectId(v),
+      catalogMatch,
+      searchCatalogIds
     });
+  } catch (err) {
+    const e = err;
+    return res.status(e.status ?? 400).json({ error: e.message ?? "Bad query" });
   }
-  if (req.query["inStock"] === "1" || req.query["inStock"] === "true") {
-    filter.status = {
-      $nin: ["hidden", "out_of_stock", "coming_soon"]
-    };
-    and.push({
-      $or: [{ stockCount: -1 }, { stockCount: { $gt: 0 } }]
-    });
-  }
-  if (and.length) filter.$and = and;
-  const pageRaw = Number(req.query["page"]);
-  const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
-  const limitRaw = Number(req.query["limit"]);
-  const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(200, limitRaw) : 200;
-  const sortParam = req.query["sort"];
-  const sort = sortParam === "price_asc" ? { finalPrice: 1, _id: 1 } : sortParam === "price_desc" ? { finalPrice: -1, _id: 1 } : sortParam === "name" ? { name: 1, _id: 1 } : { category: 1, name: 1, _id: 1 };
+  const { filter, sort, page, limit } = built;
   const total = await products.countDocuments(filter);
   const docs = await products.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).toArray();
   const allActive = await products.find(
     { isActive: true, status: { $nin: ["hidden"] } },
-    { projection: { category: 1 } }
+    { projection: { category: 1, brand: 1, region: 1, productClass: 1, finalPrice: 1 } }
   ).toArray();
-  const catMap = /* @__PURE__ */ new Map();
-  for (const p of allActive) catMap.set(p.category, (catMap.get(p.category) || 0) + 1);
-  const categories = [...catMap.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+  const facet = (pick2) => {
+    const map = /* @__PURE__ */ new Map();
+    for (const p of allActive) {
+      const v = pick2(p)?.trim();
+      if (v) map.set(v, (map.get(v) || 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
+  };
+  const categories = facet((p) => p.category);
+  const prices = allActive.map((p) => p.finalPrice).filter((v) => typeof v === "number" && Number.isFinite(v));
   return res.json({
     products: docs.map(publicProduct),
     categories,
+    facets: {
+      brands: facet((p) => p.brand),
+      regions: facet((p) => p.region),
+      productClasses: facet((p) => p.productClass),
+      priceRange: prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null
+    },
     total,
     page,
     limit,
@@ -90347,33 +90675,73 @@ router3.get("/products/:id", async (req, res) => {
   const products = await getCollection("products");
   const p = await products.findOne({ _id: id, isActive: true, status: { $nin: ["hidden"] } });
   if (!p) return res.status(404).json({ error: "Product not found" });
+  const catalogs = await getCollection("catalogs");
+  const cat = p.catalogId ? await catalogs.findOne({ _id: p.catalogId }) : null;
+  const parent = cat?.parentCategory ? await catalogs.findOne({ _id: cat.parentCategory }) : null;
   let resolvedFields = null;
   if (p.checkoutFieldsOverride != null && Array.isArray(p.checkoutFieldsOverride)) {
     resolvedFields = p.checkoutFieldsOverride;
-  } else if (p.catalogId) {
-    const catalogs = await getCollection("catalogs");
-    const cat = await catalogs.findOne({ _id: p.catalogId });
-    if (cat?.checkoutFields?.length) {
-      resolvedFields = cat.checkoutFields;
-    } else if (cat?.parentCategory) {
-      const parent = await catalogs.findOne({ _id: cat.parentCategory });
-      if (parent?.checkoutFields?.length) resolvedFields = parent.checkoutFields;
-    }
+  } else if (cat?.checkoutFields?.length) {
+    resolvedFields = cat.checkoutFields;
+  } else if (parent?.checkoutFields?.length) {
+    resolvedFields = parent.checkoutFields;
   }
-  return res.json({ ...publicProduct(p), checkoutFields: resolvedFields });
-});
-router3.get("/flashsale", async (_req, res) => {
-  const products = await getCollection("products");
-  const now = /* @__PURE__ */ new Date();
-  const docs = await products.find({
+  const relatedRaw = Number(req.query["relatedLimit"]);
+  const relatedLimit = Number.isInteger(relatedRaw) && relatedRaw >= 0 ? Math.min(20, relatedRaw) : 8;
+  const relatedDocs = relatedLimit ? await products.find({
+    _id: { $ne: id },
     isActive: true,
     status: { $nin: ["hidden"] },
-    flashSalePrice: { $gt: 0 },
-    flashSaleStart: { $lte: now },
-    flashSaleEnd: { $gte: now },
-    $expr: { $lt: ["$flashSalePrice", "$finalPrice"] }
-  }).limit(20).toArray();
-  res.json({ products: docs.map(publicProduct) });
+    $or: [
+      ...p.catalogId ? [{ catalogId: p.catalogId }] : [],
+      { category: p.category }
+    ]
+  }).sort({ sortOrder: 1, name: 1, _id: 1 }).limit(relatedLimit).toArray() : [];
+  return res.json({
+    ...publicProduct(p),
+    checkoutFields: core.publicCheckoutFields(resolvedFields),
+    // Display-only for now: orders do not take a variant selection yet.
+    variants: core.publicVariantViews(p, { sanitizeImageUrl: safePublicImageUrl }),
+    related: relatedDocs.map(publicProduct),
+    catalog: cat ? core.publicCatalogView(cat, { sanitizeImageUrl: safePublicImageUrl }) : null,
+    parentCatalog: parent ? core.publicCatalogView(parent, { sanitizeImageUrl: safePublicImageUrl }) : null
+  });
+});
+router3.get("/flashsale", async (req, res) => {
+  const products = await getCollection("products");
+  const limitRaw = Number(req.query["limit"]);
+  const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(50, limitRaw) : 20;
+  const filter = {
+    isActive: true,
+    status: { $nin: ["hidden"] },
+    ...core.flashSaleClause(/* @__PURE__ */ new Date())
+  };
+  const [total, docs] = await Promise.all([
+    products.countDocuments(filter),
+    products.find(filter).sort({ flashSaleEnd: 1, sortOrder: 1, name: 1, _id: 1 }).limit(limit).toArray()
+  ]);
+  res.json({ products: docs.map(publicProduct), total });
+});
+router3.get("/sections", async (req, res) => {
+  const products = await getCollection("products");
+  const limitRaw = Number(req.query["limit"]);
+  const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(50, limitRaw) : 10;
+  const now = /* @__PURE__ */ new Date();
+  const sections = {};
+  await Promise.all(
+    core.PUBLIC_SECTIONS.map(async (section) => {
+      const filter = {
+        isActive: true,
+        status: { $nin: ["hidden"] },
+        ...core.sectionClause(section.key, now)
+      };
+      const docs = await products.find(filter).sort(
+        section.key === "flashSale" ? { flashSaleEnd: 1, sortOrder: 1, name: 1, _id: 1 } : { sortOrder: 1, name: 1, _id: 1 }
+      ).limit(limit).toArray();
+      sections[section.key] = docs.map(publicProduct);
+    })
+  );
+  res.json({ sections });
 });
 router3.post("/orders", async (req, res) => {
   const u = asUser(req);
@@ -91124,13 +91492,13 @@ router3.get("/banners", async (_req, res) => {
   const now = /* @__PURE__ */ new Date();
   const docs = await banners.find({
     isActive: true,
-    $or: [{ startAt: null }, { startAt: { $lte: now } }]
+    $and: [
+      { $or: [{ startAt: null }, { startAt: { $lte: now } }] },
+      { $or: [{ endAt: null }, { endAt: { $gte: now } }] }
+    ]
   }).sort({ priority: -1, createdAt: -1 }).limit(10).toArray();
-  const activeDocs = docs.filter(
-    (b) => !b.endAt || new Date(b.endAt) >= now
-  );
   res.json({
-    banners: activeDocs.map((b) => ({
+    banners: docs.map((b) => ({
       id: b._id.toString(),
       title: b.title,
       subtitle: b.subtitle,
@@ -91138,6 +91506,7 @@ router3.get("/banners", async (_req, res) => {
       targetType: b.targetType,
       targetId: b.targetId,
       buttonText: b.buttonText,
+      startAt: b.startAt,
       endAt: b.endAt,
       priority: b.priority
     }))
@@ -92093,7 +92462,7 @@ var import_express9 = __toESM(require_express2(), 1);
 // src/routes/suppliers.ts
 var import_express6 = __toESM(require_express2(), 1);
 var import_mongodb13 = __toESM(require_lib7(), 1);
-var core = __toESM(require_product_core(), 1);
+var core2 = __toESM(require_product_core(), 1);
 
 // src/lib/audit.ts
 var import_product_core = __toESM(require_product_core(), 1);
@@ -92164,7 +92533,7 @@ async function supplierWithCount(supplier) {
     mappings.countDocuments({ supplierId: supplier._id }),
     mappings.countDocuments({ supplierId: supplier._id, status: "ACTIVE" })
   ]);
-  return { ...core.supplierView(supplier), mappedCount, activeMappingCount };
+  return { ...core2.supplierView(supplier), mappedCount, activeMappingCount };
 }
 router6.get("/suppliers", handle(async () => {
   const { suppliers } = await repos();
@@ -92178,27 +92547,27 @@ router6.get("/suppliers/:id", handle(async (req) => {
   return supplierWithCount(supplier);
 }));
 router6.post("/suppliers", handle(async (req) => {
-  const created = await core.createSupplier((await repos()).suppliers, req.body ?? {});
+  const created = await core2.createSupplier((await repos()).suppliers, req.body ?? {});
   await writeAdminAudit(req.tgUser.id, "CREATE_SUPPLIER", created.supplierId, "Supplier", { code: created.code, supplierType: created.supplierType });
   return created;
 }));
 router6.patch("/suppliers/:id", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core.updateSupplier((await repos()).suppliers, id, req.body ?? {});
+  const updated = await core2.updateSupplier((await repos()).suppliers, id, req.body ?? {});
   await writeAdminAudit(req.tgUser.id, "UPDATE_SUPPLIER", String(id), "Supplier", { fields: Object.keys(req.body ?? {}) });
   return updated;
 }));
 for (const [path, status, action] of [["activate", "ACTIVE", "ACTIVATE_SUPPLIER"], ["disable", "DISABLED", "DISABLE_SUPPLIER"]]) {
   router6.post(`/suppliers/:id/${path}`, handle(async (req) => {
     const id = paramId(req);
-    const updated = await core.updateSupplier((await repos()).suppliers, id, { status });
+    const updated = await core2.updateSupplier((await repos()).suppliers, id, { status });
     await writeAdminAudit(req.tgUser.id, action, String(id), "Supplier", { status });
     return updated;
   }));
 }
 router6.get("/products/:id/mappings", handle(async (req) => {
   const { mappings } = await repos();
-  return { items: (await mappings.find({ productId: paramId(req) }).limit(100).toArray()).map(core.mappingView) };
+  return { items: (await mappings.find({ productId: paramId(req) }).limit(100).toArray()).map(core2.mappingView) };
 }));
 router6.get("/supplier-mappings", handle(async (req) => {
   const { mappings } = await repos();
@@ -92225,7 +92594,7 @@ router6.get("/supplier-mappings", handle(async (req) => {
     mappings.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
     mappings.countDocuments(filter)
   ]);
-  return { items: docs.map(core.mappingView), total, page, pages: Math.max(1, Math.ceil(total / limit)) };
+  return { items: docs.map(core2.mappingView), total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }));
 router6.get("/supplier-mappings/check-duplicate", handle(async (req) => {
   const supplierId = String(req.query["supplierId"] ?? "");
@@ -92236,16 +92605,16 @@ router6.get("/supplier-mappings/check-duplicate", handle(async (req) => {
   }
   const { mappings } = await repos();
   const existing = await mappings.findOne({ supplierId: toId(supplierId), externalProductId, externalSku });
-  return { duplicate: Boolean(existing), mapping: existing ? core.mappingView(existing) : null };
+  return { duplicate: Boolean(existing), mapping: existing ? core2.mappingView(existing) : null };
 }));
 router6.get("/supplier-mappings/:id", handle(async (req) => {
   const { mappings } = await repos();
   const mapping = await mappings.findOne({ _id: paramId(req) });
   if (!mapping) throw notFound("Mapping");
-  return core.mappingView(mapping);
+  return core2.mappingView(mapping);
 }));
 router6.post("/supplier-mappings", handle(async (req) => {
-  const created = await core.createMapping(await repos(), req.body ?? {}, toId);
+  const created = await core2.createMapping(await repos(), req.body ?? {}, toId);
   await writeAdminAudit(
     req.tgUser.id,
     "CREATE_SUPPLIER_MAPPING",
@@ -92257,13 +92626,13 @@ router6.post("/supplier-mappings", handle(async (req) => {
 }));
 router6.patch("/supplier-mappings/:id", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core.updateMapping(await repos(), id, req.body ?? {});
+  const updated = await core2.updateMapping(await repos(), id, req.body ?? {});
   await writeAdminAudit(req.tgUser.id, "UPDATE_SUPPLIER_MAPPING", String(id), "SupplierMapping", { fields: Object.keys(req.body ?? {}) });
   return updated;
 }));
 router6.post("/supplier-mappings/:id/disable", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core.updateMapping(await repos(), id, { status: "INACTIVE" });
+  const updated = await core2.updateMapping(await repos(), id, { status: "INACTIVE" });
   await writeAdminAudit(req.tgUser.id, "DISABLE_SUPPLIER_MAPPING", String(id), "SupplierMapping", {});
   return updated;
 }));
@@ -92273,13 +92642,13 @@ router6.get("/products/:id/availability", handle(async (req) => {
   if (!product) throw notFound("Product");
   const maps = await r.mappings.find({ productId: product._id }).toArray();
   const sup = await r.suppliers.find({ _id: { $in: maps.map((m) => m.supplierId) } }).toArray();
-  return core.resolveAvailability(product, maps, new Map(sup.map((s) => [String(s._id), s])));
+  return core2.resolveAvailability(product, maps, new Map(sup.map((s) => [String(s._id), s])));
 }));
 router6.put("/products/:id/pricing-rule", handle(async (req) => {
   const productId = paramId(req);
   const { products } = await repos();
   if (!await products.findOne({ _id: productId })) throw notFound("Product");
-  const rule = core.parsePricingRule(req.body);
+  const rule = core2.parsePricingRule(req.body);
   await (await getCollection("pricingrules")).replaceOne(
     { productId },
     { productId, ...rule, updatedBy: req.tgUser.id, updatedAt: /* @__PURE__ */ new Date() },
@@ -92292,21 +92661,21 @@ router6.get("/products/:id/price-preview", handle(async (req) => {
   const productId = paramId(req);
   const rule = await (await getCollection("pricingrules")).findOne({ productId });
   if (!rule) throw notFound("Pricing rule");
-  if (rule.mode === "FIXED") return { price: core.calculatePrice(rule) };
+  if (rule.mode === "FIXED") return { price: core2.calculatePrice(rule) };
   const mappingId = String(req.query["mappingId"] ?? "");
   if (!/^[a-f0-9]{24}$/i.test(mappingId)) throw Object.assign(new Error("mappingId is required"), { status: 400 });
   const { mappings } = await repos();
   const m = await mappings.findOne({ _id: toId(mappingId), productId });
   if (!m) throw notFound("Mapping");
   const rate = m.supplierCurrency === "MMK" ? null : await (await getCollection("currencies")).findOne({ currencyCode: m.supplierCurrency });
-  return { price: core.calculatePrice(rule, { cost: m.supplierCost, currency: m.supplierCurrency, rateToMMK: rate?.rateToMMK }) };
+  return { price: core2.calculatePrice(rule, { cost: m.supplierCost, currency: m.supplierCurrency, rateToMMK: rate?.rateToMMK }) };
 }));
 var suppliers_default = router6;
 
 // src/routes/adminProducts.ts
 var import_express7 = __toESM(require_express2(), 1);
 var import_mongodb15 = __toESM(require_lib7(), 1);
-var core2 = __toESM(require_product_core(), 1);
+var core3 = __toESM(require_product_core(), 1);
 import { randomUUID } from "node:crypto";
 var router7 = (0, import_express7.Router)();
 var toId2 = (v) => new import_mongodb15.ObjectId(v);
@@ -92371,7 +92740,7 @@ async function validateProductRefs(merged, productId) {
   if (merged.supplierId && !supplier) throw bad("Supplier not found");
   const mapping = merged.supplierMappingId ? await mappings.findOne({ _id: toId2(merged.supplierMappingId) }) : null;
   if (merged.supplierMappingId && !mapping) throw bad("Supplier mapping not found");
-  core2.validateSourceRequirements({
+  core3.validateSourceRequirements({
     productSource: merged.productSource ?? "OWN",
     supplier,
     mapping,
@@ -92436,7 +92805,7 @@ router7.get("/dashboard", handle2(async () => {
     suppliers.countDocuments({ status: "ACTIVE" }),
     mappings.countDocuments({ status: "ACTIVE" })
   ]);
-  for (const f of core2.MERCHANDISING_FLAGS) flagCounts[f] = await products.countDocuments({ [f]: true });
+  for (const f of core3.MERCHANDISING_FLAGS) flagCounts[f] = await products.countDocuments({ [f]: true });
   return {
     products: {
       total,
@@ -92474,13 +92843,13 @@ router7.get("/products", handle2(async (req) => {
     }
     extraIds = [...ids].filter((i) => HEX24.test(i)).map(toId2);
   }
-  const { filter, sort, page, limit } = core2.buildProductListQuery(query, { extraIds, toId: toId2 });
+  const { filter, sort, page, limit } = core3.buildProductListQuery(query, { extraIds, toId: toId2 });
   const [docs, total] = await Promise.all([
     products.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).toArray(),
     products.countDocuments(filter)
   ]);
   return {
-    items: docs.map((p) => core2.adminProductView(p, { includeCost: true })),
+    items: docs.map((p) => core3.adminProductView(p, { includeCost: true })),
     total,
     page,
     limit,
@@ -92492,13 +92861,13 @@ router7.get("/products/:id", handle2(async (req) => {
   const product = await products.findOne({ _id: paramId2(req) });
   if (!product) throw notFound2("Product");
   const maps = await mappings.find({ productId: product._id }).limit(100).toArray();
-  return { ...core2.adminProductView(product, { includeCost: true }), mappings: maps.map(core2.mappingView) };
+  return { ...core3.adminProductView(product, { includeCost: true }), mappings: maps.map(core3.mappingView) };
 }));
 router7.post("/products", handle2(async (req) => {
   const raw = body(req);
   const inlineMapping = raw["supplierMapping"];
   delete raw["supplierMapping"];
-  const fields = core2.parseProductAdminFields(raw, { partial: false });
+  const fields = core3.parseProductAdminFields(raw, { partial: false });
   if (!fields.name) throw bad("name is required");
   if (fields.finalPrice === void 0 || fields.finalPrice === null) throw bad("finalPrice is required");
   if (!fields.category && !fields.catalogId) throw bad("category or catalogId is required");
@@ -92510,12 +92879,12 @@ router7.post("/products", handle2(async (req) => {
     if (!inlineMapping || typeof inlineMapping !== "object") throw bad("API product requires a supplierMapping");
     const supplier = await suppliers.findOne({ _id: toId2(fields.supplierId) });
     if (!supplier) throw bad("Supplier not found");
-    core2.validateSourceRequirements({ productSource: "API", supplier, mapping: { status: "ACTIVE", supplierId: supplier._id, productId: "pending" } });
+    core3.validateSourceRequirements({ productSource: "API", supplier, mapping: { status: "ACTIVE", supplierId: supplier._id, productId: "pending" } });
     await validateProductRefs({ ...fields, productSource: "OWN" }, null);
     const doc = toProductDoc(fields);
     const inserted2 = await products.insertOne(doc);
     try {
-      const mapping = await core2.createMapping(await cols(), { ...inlineMapping, productId: String(inserted2.insertedId), supplierId: fields.supplierId }, toId2);
+      const mapping = await core3.createMapping(await cols(), { ...inlineMapping, productId: String(inserted2.insertedId), supplierId: fields.supplierId }, toId2);
       await products.updateOne({ _id: inserted2.insertedId }, { $set: { supplierMappingId: toId2(mapping.id) } });
       await writeAdminAudit(
         actor(req),
@@ -92565,7 +92934,7 @@ function toProductDoc(fields) {
 }
 router7.patch("/products/:id", handle2(async (req) => {
   const id = paramId2(req);
-  const patch = core2.parseProductAdminFields(body(req), { partial: true });
+  const patch = core3.parseProductAdminFields(body(req), { partial: true });
   if (!Object.keys(patch).length) throw bad("No fields to update");
   const { products } = await cols();
   const before = await products.findOne({ _id: id });
@@ -92576,7 +92945,7 @@ router7.patch("/products/:id", handle2(async (req) => {
     supplierId: patch.supplierId !== void 0 ? patch.supplierId : before.supplierId ? String(before.supplierId) : null,
     supplierMappingId: patch.supplierMappingId !== void 0 ? patch.supplierMappingId : before.supplierMappingId ? String(before.supplierMappingId) : null,
     catalogId: patch.catalogId !== void 0 ? patch.catalogId : before.catalogId ? String(before.catalogId) : null,
-    productSource: patch.productSource ?? core2.resolveProductSource(before)
+    productSource: patch.productSource ?? core3.resolveProductSource(before)
   };
   await validateProductRefs(merged, id);
   if (patch.sku !== void 0) await assertSkuFree(patch.sku, id);
@@ -92592,11 +92961,11 @@ router7.patch("/products/:id", handle2(async (req) => {
   await recordPriceHistory(id, "flashSalePrice", before.flashSalePrice ?? null, set.flashSalePrice !== void 0 ? set.flashSalePrice : before.flashSalePrice ?? null, req);
   await writeAdminAudit(actor(req), "UPDATE_PRODUCT", String(id), "Product", { fields: Object.keys(patch) });
   const after = await products.findOne({ _id: id });
-  return core2.adminProductView(after, { includeCost: true });
+  return core3.adminProductView(after, { includeCost: true });
 }));
 router7.post("/products/:id/stock", handle2(async (req) => {
   const id = paramId2(req);
-  const { set, warnings } = core2.parseStockUpdate(body(req));
+  const { set, warnings } = core3.parseStockUpdate(body(req));
   const { products } = await cols();
   const before = await products.findOne({ _id: id });
   if (!before) throw notFound2("Product");
@@ -92622,7 +92991,7 @@ router7.put("/products/:id/pricing-rule", handle2(async (req) => {
   const id = paramId2(req);
   const { products, pricingRules } = await cols();
   if (!await products.findOne({ _id: id })) throw notFound2("Product");
-  const rule = core2.parsePricingRule(body(req));
+  const rule = core3.parsePricingRule(body(req));
   await pricingRules.replaceOne({ productId: id }, { productId: id, ...rule, updatedBy: actor(req), updatedAt: /* @__PURE__ */ new Date() }, { upsert: true });
   await writeAdminAudit(actor(req), "UPDATE_PRICING_RULE", String(id), "PricingRule", { mode: rule.mode });
   return { rule };
@@ -92639,14 +93008,14 @@ router7.post("/products/:id/apply-price", handle2(async (req) => {
   let price;
   let mappingId = null;
   if (rule.mode === "FIXED") {
-    price = core2.calculatePrice(rule);
+    price = core3.calculatePrice(rule);
   } else {
     mappingId = String(raw["mappingId"] ?? (product.supplierMappingId ? String(product.supplierMappingId) : ""));
     if (!HEX24.test(mappingId)) throw bad("mappingId is required for cost-based pricing");
     const mapping = await mappings.findOne({ _id: toId2(mappingId), productId: id });
     if (!mapping) throw notFound2("Mapping");
     const rate = mapping.supplierCurrency === "MMK" ? null : await (await getCollection("currencies")).findOne({ currencyCode: mapping.supplierCurrency });
-    price = core2.calculatePrice(rule, { cost: mapping.supplierCost, currency: mapping.supplierCurrency, rateToMMK: rate?.rateToMMK });
+    price = core3.calculatePrice(rule, { cost: mapping.supplierCost, currency: mapping.supplierCurrency, rateToMMK: rate?.rateToMMK });
   }
   await products.updateOne({ _id: id }, { $set: { finalPrice: price, updatedAt: /* @__PURE__ */ new Date() } });
   await recordPriceHistory(id, "finalPrice", product.finalPrice, price, req, "pricing_rule_apply");
@@ -92674,30 +93043,30 @@ async function mutateVariants(req, change, action, details) {
   const stored = variants.map((v) => ({ ...v, supplierMappingId: v.supplierMappingId ? toId2(String(v.supplierMappingId)) : null }));
   await products.updateOne({ _id: id }, { $set: { variants: stored, updatedAt: /* @__PURE__ */ new Date() } });
   await writeAdminAudit(actor(req), action, String(id), "Product", details);
-  return { items: variants.map((v) => core2.variantView(v, { includeCost: true })) };
+  return { items: variants.map((v) => core3.variantView(v, { includeCost: true })) };
 }
 router7.get("/products/:id/variants", handle2(async (req) => {
   const { products } = await cols();
   const product = await products.findOne({ _id: paramId2(req) });
   if (!product) throw notFound2("Product");
-  return { items: (product.variants ?? []).map((v) => core2.variantView(v, { includeCost: true })) };
+  return { items: (product.variants ?? []).map((v) => core3.variantView(v, { includeCost: true })) };
 }));
 router7.post("/products/:id/variants", handle2(async (req) => {
-  const variant = core2.parseVariant(body(req), { partial: false });
+  const variant = core3.parseVariant(body(req), { partial: false });
   variant.variantId = variant.variantId ?? `var_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   return mutateVariants(
     req,
-    (p) => core2.applyVariantChange(p.variants ?? [], { type: "add", variant }),
+    (p) => core3.applyVariantChange(p.variants ?? [], { type: "add", variant }),
     "CREATE_PRODUCT_VARIANT",
     { variantId: variant.variantId, name: variant.name }
   );
 }));
 router7.patch("/products/:id/variants/:variantId", handle2(async (req) => {
   const variantId = String(req.params["variantId"] ?? "");
-  const patch = core2.parseVariant(body(req), { partial: true });
+  const patch = core3.parseVariant(body(req), { partial: true });
   return mutateVariants(
     req,
-    (p) => core2.applyVariantChange(p.variants ?? [], { type: "update", variantId, patch }),
+    (p) => core3.applyVariantChange(p.variants ?? [], { type: "update", variantId, patch }),
     "UPDATE_PRODUCT_VARIANT",
     { variantId, fields: Object.keys(patch) }
   );
@@ -92706,7 +93075,7 @@ router7.delete("/products/:id/variants/:variantId", handle2(async (req) => {
   const variantId = String(req.params["variantId"] ?? "");
   return mutateVariants(
     req,
-    (p) => core2.applyVariantChange(p.variants ?? [], { type: "remove", variantId }),
+    (p) => core3.applyVariantChange(p.variants ?? [], { type: "remove", variantId }),
     "DELETE_PRODUCT_VARIANT",
     { variantId }
   );
@@ -92724,7 +93093,7 @@ router7.get("/categories", handle2(async () => {
   const { catalogs, products } = await cols();
   const docs = await catalogs.find({}).sort({ sortOrder: 1, name: 1 }).limit(500).toArray();
   const counts = await categoryCounts(catalogs, products, docs);
-  return { items: docs.map((c) => core2.categoryView(c, counts.get(String(c._id)) ?? 0)) };
+  return { items: docs.map((c) => core3.categoryView(c, counts.get(String(c._id)) ?? 0)) };
 }));
 async function assertCategoryNameFree(name, exceptId) {
   const { catalogs } = await cols();
@@ -92736,10 +93105,10 @@ async function assertParentValid(categoryId, parentId) {
   const { catalogs } = await cols();
   const all = await catalogs.find({}).limit(1e3).toArray();
   if (!all.some((c) => String(c._id) === parentId)) throw bad("Parent category not found");
-  if (categoryId && core2.wouldCreateCycle(all, categoryId, parentId)) throw conflict("Parent category would create a cycle");
+  if (categoryId && core3.wouldCreateCycle(all, categoryId, parentId)) throw conflict("Parent category would create a cycle");
 }
 router7.post("/categories", handle2(async (req) => {
-  const fields = core2.parseCategoryFields(body(req), { partial: false });
+  const fields = core3.parseCategoryFields(body(req), { partial: false });
   await assertCategoryNameFree(fields.name, null);
   await assertParentValid(null, fields.parentCategory);
   const { catalogs } = await cols();
@@ -92757,7 +93126,7 @@ router7.post("/categories", handle2(async (req) => {
 }));
 router7.patch("/categories/:id", handle2(async (req) => {
   const id = paramId2(req);
-  const patch = core2.parseCategoryFields(body(req), { partial: true });
+  const patch = core3.parseCategoryFields(body(req), { partial: true });
   if (!Object.keys(patch).length) throw bad("No fields to update");
   const { catalogs, products } = await cols();
   const before = await catalogs.findOne({ _id: id });
@@ -92772,7 +93141,7 @@ router7.patch("/categories/:id", handle2(async (req) => {
   }
   await writeAdminAudit(actor(req), "UPDATE_CATEGORY", String(id), "Catalog", { fields: Object.keys(patch) });
   const after = await catalogs.findOne({ _id: id });
-  return core2.categoryView(after);
+  return core3.categoryView(after);
 }));
 for (const [path, isActive, action] of [["hide", false, "HIDE_CATEGORY"], ["activate", true, "ACTIVATE_CATEGORY"]]) {
   router7.post(`/categories/:id/${path}`, handle2(async (req) => {
@@ -92787,7 +93156,7 @@ for (const [path, isActive, action] of [["hide", false, "HIDE_CATEGORY"], ["acti
 router7.post("/categories/:id/move-products", handle2(async (req) => {
   const id = paramId2(req);
   const raw = body(req);
-  core2.assertNoSecretFields(raw);
+  core3.assertNoSecretFields(raw);
   if (!Array.isArray(raw["productIds"]) || !raw["productIds"].length || raw["productIds"].length > 200) {
     throw bad("productIds must be an array of 1-200 ids");
   }
@@ -92817,7 +93186,7 @@ router7.delete("/categories/:id", handle2(async (req) => {
   return { ok: true };
 }));
 router7.post("/ordering/bulk", handle2(async (req) => {
-  const items = core2.parseBulkOrdering(body(req));
+  const items = core3.parseBulkOrdering(body(req));
   const { products } = await cols();
   let updated = 0;
   const missing = [];
@@ -92836,32 +93205,32 @@ router7.get("/export/:kind", handle2(async (req, res) => {
   if (kind === "products.csv") {
     const docs = await products.find({}).sort({ sortOrder: 1, name: 1 }).limit(5e3).toArray();
     const columns = [
-      ...core2.IMPORT_COLUMNS,
+      ...core3.IMPORT_COLUMNS,
       "supplierId",
       "supplierMappingId",
       "catalogId",
-      ...core2.MERCHANDISING_FLAGS,
+      ...core3.MERCHANDISING_FLAGS,
       "variantCount"
     ];
-    csv = core2.toCsv(docs.map((p) => ({
-      ...core2.adminProductView(p, { includeCost: true }),
-      productSource: core2.resolveProductSource(p),
+    csv = core3.toCsv(docs.map((p) => ({
+      ...core3.adminProductView(p, { includeCost: true }),
+      productSource: core3.resolveProductSource(p),
       variantCount: (p.variants ?? []).length
     })), columns);
   } else if (kind === "categories.csv") {
     const docs = await catalogs.find({}).sort({ sortOrder: 1, name: 1 }).limit(1e3).toArray();
     const counts = await categoryCounts(catalogs, products, docs);
-    csv = core2.toCsv(
-      docs.map((c) => core2.categoryView(c, counts.get(String(c._id)) ?? 0)),
+    csv = core3.toCsv(
+      docs.map((c) => core3.categoryView(c, counts.get(String(c._id)) ?? 0)),
       ["id", "name", "parentCategoryId", "productClass", "icon", "emoji", "description", "imageUrl", "sortOrder", "isActive", "productCount"]
     );
   } else if (kind === "variants.csv") {
     const docs = await products.find({ "variants.0": { $exists: true } }).limit(5e3).toArray();
     const rows = [];
     for (const p of docs) for (const v of p.variants ?? []) {
-      rows.push({ productId: String(p._id), productName: p.name, productSku: p.sku ?? "", ...core2.variantView(v, { includeCost: true }) });
+      rows.push({ productId: String(p._id), productName: p.name, productSku: p.sku ?? "", ...core3.variantView(v, { includeCost: true }) });
     }
-    csv = core2.toCsv(rows, [
+    csv = core3.toCsv(rows, [
       "productId",
       "productName",
       "productSku",
@@ -92885,11 +93254,11 @@ router7.get("/export/:kind", handle2(async (req, res) => {
 }));
 async function importPlan(req) {
   const raw = body(req);
-  core2.assertNoSecretFields(raw);
-  const parsed = core2.parseCsv(raw["csv"]);
+  core3.assertNoSecretFields(raw);
+  const parsed = core3.parseCsv(raw["csv"]);
   const { products } = await cols();
   const existing = await products.find({}, { projection: { _id: 1, sku: 1 } }).limit(1e4).toArray();
-  return core2.planProductImport(parsed, existing, { mode: raw["mode"] ?? "create-only" });
+  return core3.planProductImport(parsed, existing, { mode: raw["mode"] ?? "create-only" });
 }
 router7.post("/import/products/preview", handle2(async (req) => {
   const plan = await importPlan(req);
@@ -92961,7 +93330,7 @@ router7.get("/activity", handle2(async (req) => {
       action: d.action,
       targetId: d.targetId ?? null,
       targetType: d.targetType ?? null,
-      details: core2.sanitizeAuditDetails(d.details ?? {}),
+      details: core3.sanitizeAuditDetails(d.details ?? {}),
       timestamp: d.timestamp ?? null
     })),
     total,
