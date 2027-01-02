@@ -71,3 +71,38 @@ API keys are not stored in the database. `credentialRef` names an environment va
 
 ## 17. Next phase
 Order source snapshot, fulfillment router and manual supplier queue. No real supplier API until those are tested.
+
+## 18. Phase 3: Admin Product Management (backend)
+
+Additive product fields: `sku` (partial-unique), `tags`, `galleryImages`,
+`brand`, `supplierId`, `supplierMappingId`, merchandising flags
+(`isFeatured/isPopular/isBestSeller/isNewArrival/isSpecialOffer`),
+`originalPrice`, admin-only `costPrice`, and availability separation
+(`supplierStockCount`, `availabilitySource`; checkout unchanged). Variants
+are an embedded array with stable `variantId` and independent
+price/stock/status/supplier-mapping; variant writes never touch parent
+price/stock. Catalogs gain `productClass` (GAME/DIGITAL/null) and `icon`.
+
+API (all MANAGER+ behind Telegram auth, in `admin.ts`):
+`/api/store/admin/product-management` — dashboard metrics, library
+list (search incl. supplier/external ids, filters, sorting, pagination),
+create/edit with source validation (API = ACTIVE API supplier + ACTIVE
+mapping, inline mapping on create with rollback; MANUAL_SUPPLIER = MANUAL
+supplier; OWN legacy preserved), stock update, pricing-rule read/save,
+explicit `apply-price` (confirm required; supplier-cost changes never
+change `finalPrice`), price history, variant CRUD, category CRUD
+(cycle prevention, hide/activate, move-products, guarded delete), bulk
+ordering/flags, CSV export (products/categories/variants; cost included
+only because the route is MANAGER+, credentials never) and CSV import
+preview/apply (create-only by default, upsert only by matching id,
+duplicate/error report, OWN only). `/api/store/admin/supply` gains
+supplier get/activate/disable with mapped counts and mapping
+list/get/check-duplicate/disable. Every mutation writes a sanitized
+`auditlogs` entry; activity is readable at `.../product-management/activity`.
+
+Pure logic lives in `lib/product-core/admin.js` (validation, hierarchy,
+CSV, import planning, views); routes stay thin. Public product responses
+are unchanged and never include cost/supplier/variant data. Mongoose
+models for `suppliers`, `supplierproducts`, `pricingrules` and
+`pricehistories` were added so bot backups cover them. No landing UI in
+this phase; bundles/dist are rebuilt at consolidation.
