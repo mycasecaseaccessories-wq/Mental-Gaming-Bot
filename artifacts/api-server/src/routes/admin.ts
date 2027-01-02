@@ -1,4 +1,6 @@
 import { Router } from "express";
+import suppliersRouter from "./suppliers";
+import { PRODUCT_SOURCES, PRODUCT_CLASSES, resolveProductSource } from "../../../../lib/product-core/index.js";
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
 import { getCollection } from "../lib/mongodb";
@@ -80,6 +82,8 @@ interface OrderDoc {
 
 interface ProductAdminDoc {
   _id: ObjectId;
+  productSource?: string;
+  productClass?: string | null;
   name: string;
   category: string;
   region: string;
@@ -658,6 +662,7 @@ async function listAdminProducts(req: Request, res: Response): Promise<void> {
     res.json({
       items: docs.map((p) => ({
         id: p._id.toString(), name: p.name, category: p.category, region: p.region,
+        productSource: resolveProductSource(p), productClass: p.productClass ?? null,
         productType: p.productType, finalPrice: p.finalPrice, flashSalePrice: p.flashSalePrice ?? null,
         stockCount: p.stockCount, isActive: p.isActive, status: p.status ?? (p.isActive ? "active" : "hidden"),
         imageUrl: p.imageUrl ?? null, description: p.description ?? "", sortOrder: p.sortOrder ?? 0,
@@ -735,7 +740,14 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Name, category and valid price are required" });
       return;
     }
+    const productSource = body["productSource"] ?? "OWN";
+    const productClass = body["productClass"] ?? null;
+    if (!PRODUCT_SOURCES.includes(productSource as string) || (productClass !== null && !PRODUCT_CLASSES.includes(productClass as string))) {
+      res.status(400).json({ error: "Invalid product source or class" });
+      return;
+    }
     const doc = {
+      productSource: productSource as string, productClass: productClass as string | null,
       name, category, region,
       productType: productType as ProductAdminDoc["productType"],
       finalPrice, flashSalePrice,
@@ -764,6 +776,26 @@ async function createAdminProduct(req: Request, res: Response): Promise<void> {
   }
 }
 
+// Best effort: the price change is already saved, so a history write failure
+// is logged and does not fail the request.
+async function recordPriceChanges(before: ProductAdminDoc | null, update: Record<string, unknown>, req: Request, res: Response): Promise<void> {
+  if (!before) return;
+  const rows = (["finalPrice", "flashSalePrice"] as const)
+    .filter((f) => update[f] !== undefined && update[f] !== (before[f] ?? null))
+    .map((field) => ({
+      productId: before._id, field, oldPrice: before[field] ?? null, newPrice: update[field],
+      source: req.tgUser ? "admin_api" : "admin_portal",
+      actor: String(req.tgUser?.id ?? res.locals["productServiceAdminEmail"] ?? "unknown"),
+      createdAt: new Date(),
+    }));
+  if (!rows.length) return;
+  try {
+    await (await getCollection("pricehistories")).insertMany(rows);
+  } catch (err) {
+    logger.error({ err }, "price history write failed");
+  }
+}
+
 async function updateAdminProduct(req: Request, res: Response): Promise<void> {
   try {
     const id = String(req.params["id"]);
@@ -782,6 +814,14 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
       if (key === "imageUrl" && !isValidProductImageUrl(value)) { res.status(400).json({ error: "Invalid image URL" }); return; }
       if (key === "description" && value.length > 5000) { res.status(400).json({ error: "Invalid description" }); return; }
       update[key] = key === "imageUrl" && !value ? null : value;
+    }
+    if (body["productSource"] !== undefined) {
+      if (!PRODUCT_SOURCES.includes(body["productSource"] as string)) { res.status(400).json({ error: "Invalid product source" }); return; }
+      update.productSource = body["productSource"];
+    }
+    if (body["productClass"] !== undefined) {
+      if (body["productClass"] !== null && !PRODUCT_CLASSES.includes(body["productClass"] as string)) { res.status(400).json({ error: "Invalid product class" }); return; }
+      update.productClass = body["productClass"];
     }
     if (body["catalogId"] !== undefined) {
       const requestedCatalogId = body["catalogId"];
@@ -838,8 +878,10 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     if (update.status === "hidden") update.isActive = false;
     if (update.status === "active") update.isActive = true;
     const products = await getCollection<ProductAdminDoc>("products");
+    const before = await products.findOne({ _id: new ObjectId(id) });
     const result = await products.updateOne({ _id: new ObjectId(id) }, { $set: update });
     if (!result.matchedCount) { res.status(404).json({ error: "Product not found" }); return; }
+    await recordPriceChanges(before, update, req, res);
     await writeAudit(req.tgUser?.id ?? 0, "UPDATE_PRODUCT", id,
       { fields: Object.keys(update), finalPrice: update.finalPrice ?? null, via: req.tgUser ? "telegram-admin" : "portal", portalEmail: res.locals.productServiceAdminEmail ?? null }, "Product");
     res.json({ ok: true });
@@ -848,6 +890,12 @@ async function updateAdminProduct(req: Request, res: Response): Promise<void> {
     res.status(500).json({ error: "Internal error" });
   }
 }
+
+// Supplier data and costs: MANAGER or OWNER only; not exposed to the web portal.
+router.use("/admin/supply", telegramAuth, adminAuth, (req, res, next) => {
+  if (!isManagerRole(adminRoleOf(req))) { res.status(403).json({ error: "Forbidden: manager role required" }); return; }
+  next();
+}, suppliersRouter);
 
 // Existing Telegram admin access remains unchanged.
 router.get("/admin/products", telegramAuth, adminAuth, listAdminProducts);

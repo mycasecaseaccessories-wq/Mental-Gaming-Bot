@@ -14,6 +14,12 @@ const productSchema = new mongoose.Schema(
       comment: 'DirectTopup = admin delivers manually | DigitalCode = code pulled from DB',
     },
 
+    // Who supplies the product (independent of productType and deliveryMode).
+    // Missing on legacy documents = 'OWN'.
+    productSource: { type: String, enum: ['OWN', 'API', 'MANUAL_SUPPLIER'], default: 'OWN' },
+    // Customer-facing GAME / DIGITAL class. null = not classified yet.
+    productClass:  { type: String, enum: ['GAME', 'DIGITAL', null], default: null },
+
     baseCurrency: { type: String, enum: ['BRL', 'PHP', 'USD', 'MMK'], required: true },
     baseCost:     { type: Number, required: true, min: 0 },
     quantity:     { type: Number, default: 1 },
