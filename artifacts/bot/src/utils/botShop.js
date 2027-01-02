@@ -58,6 +58,17 @@ function availability(item = {}) {
   if (!item || item.isActive === false || item.status === 'hidden') return 'hidden';
   if (item.status === 'coming_soon') return 'coming_soon';
   if (item.status === 'out_of_stock') return 'out_of_stock';
+  // Phase 6: mirror publicAvailability — variant stock authoritative when
+  // variants exist (parent stock 0 must not block a stocked variant).
+  const variants = (Array.isArray(item.variants) ? item.variants : [])
+    .filter((v) => v && v.variantId && v.status !== 'hidden');
+  if (variants.length) {
+    const anyIn = variants.some((v) => (v.status ?? 'active') === 'active'
+      && (v.stockCount === -1 || Number(v.stockCount) > 0 || v.stockCount == null));
+    if (anyIn) return 'in_stock';
+    if (variants.every((v) => v.status === 'coming_soon')) return 'coming_soon';
+    return 'out_of_stock';
+  }
   const stock = item.stockCount;
   if (stock === -1 || Number(stock) > 0) return 'in_stock';
   return 'out_of_stock';
@@ -175,7 +186,11 @@ function validateVariantSelection(product, hash) {
   if (!variant) return { ok: false, reason: 'not_found' };
   const state = availability(variant);
   if (state !== 'in_stock') return { ok: false, reason: state };
-  if (!isPurchasable(product)) return { ok: false, reason: availability(product) };
+  // Parent status gates variant sales; parent stockCount does not (variant
+  // stock is authoritative, matching checkout resolveOrderVariant).
+  if (product.status === 'coming_soon' || product.status === 'out_of_stock') {
+    return { ok: false, reason: product.status };
+  }
   return { ok: true, variant };
 }
 
