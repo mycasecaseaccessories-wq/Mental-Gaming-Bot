@@ -155,6 +155,8 @@ module.exports = function registerOrders(bot) {
     await ctx.answerCbQuery();
     ctx.session.orderProductId = productId;
     ctx.session.orderProduct = null;
+    ctx.session.orderVariantId = null;
+    ctx.session.orderVariantProductId = null;
     await ctx.scene.enter('order_scene');
   });
 
@@ -258,6 +260,7 @@ module.exports = function registerOrders(bot) {
       const lines = [
         `🆔 Order: ${theme.format.code(shortId)}`,
         `📦 *${product?.name || 'Unknown Product'}*`,
+        order.variantName ? `🧩 Variant: *${order.variantName}*` : null,
         gameIdLine,
         `📊 Status: ${statusBadge(order.status)}`,
         `🗂 Type: ${product?.productType === 'DigitalCode' ? '🎁 Digital Code' : '🎮 Direct Top-up'}`,
@@ -330,6 +333,9 @@ module.exports = function registerOrders(bot) {
 
       ctx.session.orderProductId = order.productId._id.toString();
       ctx.session.orderProduct   = null;
+      // Reorder the same variant when the original order had one.
+      ctx.session.orderVariantId = order.variantId || null;
+      ctx.session.orderVariantProductId = order.variantId ? order.productId._id.toString() : null;
 
       await ctx.reply(
         `🔄 *Reordering:* ${order.productId.name}`,

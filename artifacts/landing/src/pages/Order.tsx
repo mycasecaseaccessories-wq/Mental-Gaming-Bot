@@ -29,7 +29,9 @@ export default function OrderPage() {
   const [, navigate] = useLocation();
   const search = useSearch();
   const id = params?.id || "";
-  const reorderFrom = new URLSearchParams(search).get("reorderFrom");
+  const searchParams = new URLSearchParams(search);
+  const reorderFrom = searchParams.get("reorderFrom");
+  const variantIdParam = searchParams.get("variantId");
   const qc = useQueryClient();
 
   const pQ = useQuery({
@@ -61,9 +63,41 @@ export default function OrderPage() {
   const [promoErr, setPromoErr] = useState<string | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
 
-  // Respect product maxQuantity
+  // Phase 5 variant checkout: the selected variant comes from ?variantId=
+  // (product detail), or is preselected from the source order on reorder.
+  // A product with variants cannot be ordered as the main product — a
+  // missing/invalid/unavailable variant blocks confirmation below.
+  const productVariants = pQ.data?.variants ?? [];
+  const hasVariants = productVariants.length > 0;
+  const reorderVariantPending = !!reorderFrom && !variantIdParam && previousOrderQ.isLoading;
+  const selectedVariantId = variantIdParam ?? previousOrderQ.data?.variantId ?? null;
+  const selectedVariant = selectedVariantId
+    ? productVariants.find((v) => v.variantId === selectedVariantId) ?? null
+    : null;
+  const variantError: string | null = !pQ.data || reorderVariantPending
+    ? null
+    : selectedVariantId && !selectedVariant
+      ? "The selected variant is no longer available. Go back and choose another variant."
+      : selectedVariant && !selectedVariant.inStock
+        ? selectedVariant.status === "coming_soon"
+          ? `Variant "${selectedVariant.name}" is coming soon and can't be ordered yet.`
+          : `Variant "${selectedVariant.name}" is out of stock. Go back and choose another variant.`
+        : hasVariants && !selectedVariantId
+          ? "Please choose a variant on the product page before ordering."
+          : null;
+
+  // Respect product maxQuantity, and a finite variant stock when selected.
   const maxQty = pQ.data?.maxQuantity ?? 10;
-  const effectiveMax = maxQty === 1 ? 1 : maxQty === 0 || maxQty == null ? 10 : Math.min(10, maxQty);
+  const baseMax = maxQty === 1 ? 1 : maxQty === 0 || maxQty == null ? 10 : Math.min(10, maxQty);
+  const effectiveMax =
+    selectedVariant && selectedVariant.stockCount > 0
+      ? Math.max(1, Math.min(baseMax, selectedVariant.stockCount))
+      : baseMax;
+
+  // Clamp quantity if the variant stock cap shrinks it (e.g. reorder).
+  useEffect(() => {
+    setQuantity((q) => Math.min(q, effectiveMax));
+  }, [effectiveMax]);
 
   useEffect(() => {
     if (pQ.data) {
@@ -103,13 +137,14 @@ export default function OrderPage() {
         value: (fieldValues[f.key] ?? "").trim(),
       }));
       // Recompute total so we only send a promo that still meets its min order.
-      const uPrice = pQ.data?.effectivePrice ?? 0;
+      const uPrice = selectedVariant ? selectedVariant.price : pQ.data?.effectivePrice ?? 0;
       const tOff = Math.round((uPrice * (meQ.data?.tierDiscountPct ?? 0)) / 100);
       const tot = Math.max(0, uPrice - tOff) * quantity;
       const sendPromo =
         appliedPromo && tot >= appliedPromo.minOrderAmount ? appliedPromo.code : undefined;
       return api.post<{ orderId: string; amount: number; status: string }>("/orders", {
         productId: id,
+        ...(selectedVariant ? { variantId: selectedVariant.variantId } : {}),
         checkoutData,
         quantity,
         paymentMethod: "wallet",
@@ -173,7 +208,7 @@ export default function OrderPage() {
   const hasGameIdField = fields.some((f) => f.key === "game_id");
   const savedAddrs = addrQ.data?.addresses ?? [];
   const tierPct = meQ.data.tierDiscountPct;
-  const unitPrice = pQ.data.effectivePrice;
+  const unitPrice = selectedVariant ? selectedVariant.price : pQ.data.effectivePrice;
   const tierOff = Math.round((unitPrice * tierPct) / 100);
   const unitTotal = Math.max(0, unitPrice - tierOff);
   const total = unitTotal * quantity;
@@ -208,7 +243,15 @@ export default function OrderPage() {
   };
 
   const availability = productAvailability(pQ.data);
-  const canBuy = availability === "in_stock";
+  // Product-level status blocks everything; main-product stockCount 0 does
+  // not block a selected in-stock variant (mirrors POST /orders).
+  const productBlocked =
+    pQ.data.status === "coming_soon" ||
+    pQ.data.status === "out_of_stock" ||
+    pQ.data.status === "hidden";
+  const canBuy = selectedVariant
+    ? !productBlocked && selectedVariant.inStock
+    : availability === "in_stock";
   const fieldsOk = fields.every((f) => {
     const value = (fieldValues[f.key] ?? "").trim();
     if (f.required && value.length === 0) return false;
@@ -222,7 +265,7 @@ export default function OrderPage() {
         {/* Product summary */}
         <Glass className="p-4 flex items-center gap-3">
           <ProductImage
-            src={pQ.data.imageUrl}
+            src={selectedVariant?.imageUrl ?? pQ.data.imageUrl}
             alt={pQ.data.name}
             emoji={pQ.data.emoji}
             className="h-16 w-16 shrink-0 rounded-xl text-2xl"
@@ -230,29 +273,52 @@ export default function OrderPage() {
           <div className="flex-1 min-w-0">
             <div className="text-xs text-muted-foreground">{pQ.data.category}</div>
             <div className="font-semibold truncate">{pQ.data.name}</div>
+            {selectedVariant && (
+              <div className="text-xs font-medium text-primary truncate">
+                Variant: {selectedVariant.name}
+              </div>
+            )}
             <div className="text-sm font-bold mt-0.5">
-              {ks(pQ.data.effectivePrice)}
-              {pQ.data.originalPrice && pQ.data.originalPrice > pQ.data.effectivePrice && (
-                <span className="ml-2 text-xs font-normal text-muted-foreground line-through">
-                  {ks(pQ.data.originalPrice)}
-                </span>
-              )}
+              {ks(unitPrice)}
+              {selectedVariant
+                ? selectedVariant.originalPrice &&
+                  selectedVariant.originalPrice > selectedVariant.price && (
+                    <span className="ml-2 text-xs font-normal text-muted-foreground line-through">
+                      {ks(selectedVariant.originalPrice)}
+                    </span>
+                  )
+                : pQ.data.originalPrice && pQ.data.originalPrice > pQ.data.effectivePrice && (
+                    <span className="ml-2 text-xs font-normal text-muted-foreground line-through">
+                      {ks(pQ.data.originalPrice)}
+                    </span>
+                  )}
             </div>
           </div>
         </Glass>
 
-        {!canBuy && (
+        {productBlocked && (
           <Glass className="p-4 text-sm text-rose-300">
-            {availability === "coming_soon"
+            {pQ.data.status === "coming_soon"
               ? "This product is coming soon and can't be ordered yet."
               : "This product is out of stock and can't be ordered right now."}
           </Glass>
         )}
-        {pQ.data.variants && pQ.data.variants.length > 0 && (
-          <Glass className="p-4 text-xs leading-5 text-amber-200/90">
-            This product has variants, but variant selection at checkout isn't
-            available yet — this order is for the main product shown above.
-            Need a specific variant? Message Support before ordering.
+        {!productBlocked && !selectedVariant && !hasVariants && !canBuy && (
+          <Glass className="p-4 text-sm text-rose-300">
+            This product is out of stock and can't be ordered right now.
+          </Glass>
+        )}
+        {reorderVariantPending && (
+          <Glass className="p-4 text-sm text-muted-foreground">
+            Loading your previous order…
+          </Glass>
+        )}
+        {variantError && (
+          <Glass className="p-4 text-sm text-rose-300">
+            {variantError}{" "}
+            <Link href={`/product/${pQ.data.id}`} className="font-semibold text-primary">
+              Choose a variant →
+            </Link>
           </Glass>
         )}
 
@@ -449,6 +515,7 @@ export default function OrderPage() {
 
         {/* Price summary */}
         <Glass className="p-4 space-y-1.5 text-sm">
+          {selectedVariant && <Row label="Variant">{selectedVariant.name}</Row>}
           {quantity > 1 ? (
             <>
               <Row label="Unit price">{ks(unitPrice)}</Row>
@@ -478,7 +545,7 @@ export default function OrderPage() {
         {/* Confirm button */}
         <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 bg-gradient-to-t from-background to-transparent">
           <button
-            disabled={!fieldsOk || !enough || !canBuy || mutation.isPending}
+            disabled={!fieldsOk || !enough || !canBuy || !!variantError || reorderVariantPending || mutation.isPending}
             onClick={() => {
               if (submittingRef.current || mutation.isPending) return;
               submittingRef.current = true;

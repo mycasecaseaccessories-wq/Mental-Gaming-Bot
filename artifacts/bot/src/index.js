@@ -98,6 +98,7 @@ function loadCommands(bot) {
     'start.js',
     'shop.js',
     'search.js',
+    'botShop.js', // ← Phase 5 Game/Digital navigation + variant selection
     'orders.js',
     'wallet.js',
     'topup.js',
@@ -200,6 +201,9 @@ async function registerCommands() {
     // ── User ──────────────────────────────────────────────────────────────────
     { command: 'start',         description: '🏠 Main Menu' },
     { command: 'shop',          description: '🛒 Browse Products' },
+    { command: 'game',          description: '🎮 Game Products' },
+    { command: 'digital',       description: '💻 Digital Products' },
+    { command: 'search',        description: '🔍 Search Products' },
     { command: 'orders',        description: '📦 My Orders' },
     { command: 'wallet',        description: '💰 My Wallet' },
     { command: 'topup',         description: '💳 Top Up Wallet' },

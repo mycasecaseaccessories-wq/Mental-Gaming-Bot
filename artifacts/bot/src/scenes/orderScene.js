@@ -26,6 +26,7 @@ const { buildMessage, price, formatDate } = require('../utils/ui');
 const { auditLog } = require('../services/logger');
 const { flashLabel, formatCountdown } = require('../services/FlashSaleService');
 const Product = require('../models/Product');
+const { resolveOrderVariant } = require('../../../../lib/product-core/variant');
 const Catalog = require('../models/Catalog');
 const User = require('../models/User');
 
@@ -120,7 +121,21 @@ const orderScene = new Scenes.WizardScene(
       await ctx.reply('❌ This product is currently out of stock.');
       return ctx.scene.leave();
     }
-    if (!product.isInStock()) {
+
+    // Variant selection (Phase 5 bot shop): only honoured when it was made
+    // for THIS product — a stale selection from another product is dropped.
+    let variant = null;
+    if (ctx.session.orderVariantId && ctx.session.orderVariantProductId === product._id.toString()) {
+      try {
+        variant = resolveOrderVariant(product, ctx.session.orderVariantId, 1);
+      } catch (e) {
+        await ctx.reply(`❌ ${e.message}. Please choose again from /shop.`);
+        ctx.session.orderVariantId = null;
+        ctx.session.orderVariantProductId = null;
+        return ctx.scene.leave();
+      }
+    }
+    if (!variant && !product.isInStock()) {
       await ctx.reply('❌ This product is currently out of stock.');
       return ctx.scene.leave();
     }
@@ -128,8 +143,12 @@ const orderScene = new Scenes.WizardScene(
     const user = await User.findByTelegramId(ctx.from.id);
     if (!user) return ctx.scene.leave();
 
-    const { price: effectivePrice, isFlashSale, msLeft } = product.getEffectivePrice();
-    const stockLabel = product.stockCount === -1 ? '∞ Unlimited' : `${product.stockCount} left`;
+    // Variant orders charge the variant price (flash sale is main-product
+    // only) and show variant stock.
+    const flash = variant ? { price: variant.price, isFlashSale: false, msLeft: 0 } : product.getEffectivePrice();
+    const { price: effectivePrice, isFlashSale, msLeft } = flash;
+    const stockCount = variant ? variant.stockCount : product.stockCount;
+    const stockLabel = stockCount === -1 ? '∞ Unlimited' : `${stockCount} left`;
     const theme = getTheme(ctx.user);
 
     // ── Apply tier discount (after flash sale, before promo) ─────────────────
@@ -158,7 +177,11 @@ const orderScene = new Scenes.WizardScene(
 
     // How many can be ordered per transaction
     // null/0 = unlimited, 1 = no selector, N = cap at N
-    const maxQty = (product.maxQuantity === null || product.maxQuantity === undefined) ? 0 : product.maxQuantity;
+    let maxQty = (product.maxQuantity === null || product.maxQuantity === undefined) ? 0 : product.maxQuantity;
+    // Finite variant stock caps the selector too (backend re-validates).
+    if (variant && variant.stockCount !== -1) {
+      maxQty = maxQty > 0 ? Math.min(maxQty, variant.stockCount) : variant.stockCount;
+    }
     const allowMultiple = maxQty !== 1;
     // Show inline buttons if maxQty ≤ 10; otherwise show preset shortcuts + Custom input
     const useButtons = maxQty > 1 && maxQty <= 10;
@@ -168,7 +191,9 @@ const orderScene = new Scenes.WizardScene(
       productId: product._id.toString(),
       productName: product.name,
       productType: product.productType,
-      originalPrice: product.finalPrice,
+      variantId: variant ? variant.variantId : null,
+      variantName: variant ? variant.name : null,
+      originalPrice: variant ? variant.price : product.finalPrice,
       flashSalePrice: isFlashSale ? effectivePrice : null,
       isFlashSale,
       tierDiscount,
@@ -206,12 +231,13 @@ const orderScene = new Scenes.WizardScene(
       title: '🛒 Select Quantity',
       lines: [
         `${theme.emoji.item} *${product.name}*`,
+        variant ? `🧩 Variant: *${variant.name}*` : null,
         `🗂 Type: ${product.productType === 'DigitalCode' ? '🎁 Digital Code' : '🎮 Direct Top-up'}`,
         `🌍 Region: ${product.region}`,
         ...flashLine,
         isFlashSale
           ? `${theme.emoji.money} Unit Price: ~~${price(product.finalPrice)}~~ → *${price(effectivePrice)}*`
-          : `${theme.emoji.money} Unit Price: ${theme.format.bold(price(product.finalPrice))}`,
+          : `${theme.emoji.money} Unit Price: ${theme.format.bold(price(effectivePrice))}`,
         ...tierLine,
         ...foLine,
         (tierDiscount > 0 || foDiscount > 0) ? `✨ Your Unit Price: ${theme.format.bold(price(priceAfterTier))}` : null,
@@ -447,6 +473,7 @@ const orderScene = new Scenes.WizardScene(
       title: '✅ Confirm Order',
       lines: [
         `📦 *${sess.productName}*${qtyLabel}`,
+        sess.variantName ? `🧩 Variant: *${sess.variantName}*` : null,
         ...gameIdLine,
         ``,
         qty > 1 ? `💰 Unit Price: ${price(sess.unitPrice || sess.originalPrice)}` : null,
@@ -880,6 +907,7 @@ orderScene.action('order_final_confirm', async (ctx) => {
       tierDiscountPct: sess.tierDiscountPct || 0,
       finalAmount: sess.finalAmount,
       expectedUnitPrice: sess.baseUnitPrice ?? null,
+      variantId: sess.variantId || null,
       quantity: sess.orderQuantity || 1,
       checkoutData: checkoutDataArr,
     });
@@ -913,6 +941,8 @@ orderScene.action('order_final_confirm', async (ctx) => {
 
     ctx.session.orderSession = null;
     ctx.session.orderProductId = null;
+    ctx.session.orderVariantId = null;
+    ctx.session.orderVariantProductId = null;
     ctx.session._addressBookShown = false;
     ctx.session._collectingFieldIndex = null;
   } catch (err) {
@@ -931,6 +961,8 @@ orderScene.action('order_cancel_scene', async (ctx) => {
   await ctx.editMessageText('❌ Order cancelled.');
   ctx.session.orderSession = null;
   ctx.session.orderProductId = null;
+  ctx.session.orderVariantId = null;
+  ctx.session.orderVariantProductId = null;
   ctx.session._addressBookShown = false;
   ctx.session._collectingFieldIndex = null;
   await ctx.reply('🏠 Returned to main menu.', mainMenuKeyboard(ctx));
@@ -974,6 +1006,7 @@ async function notifyAdmin(ctx, order, sess) {
     `🆔 Order: \`${shortId}\`\n` +
     `👤 Customer: ${userTag} *(${user.first_name})*\n` +
     `📦 Product: *${sess.productName}*${(sess.orderQuantity || 1) > 1 ? ` × ${sess.orderQuantity}` : ''}\n` +
+    (sess.variantName ? `🧩 Variant: *${sess.variantName}*\n` : '') +
     `🗂 Type: ${typeIcon}` +
     deliveryLines +
     `\n💰 Original: ${price(sess.originalPrice * (sess.orderQuantity || 1))}` +

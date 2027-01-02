@@ -83,6 +83,13 @@ const orderSchema = new mongoose.Schema(
     quantity:  { type: Number, default: 1, min: 1 },
     unitPrice: { type: Number, default: null },
 
+    // ── Variant snapshot (Phase 5) ────────────────────────────────────────────
+    // null = main-product order (legacy behaviour). variantName is a snapshot
+    // so history stays readable if the variant is later renamed/deleted;
+    // unitPrice already holds the variant price actually charged.
+    variantId:   { type: String, default: null, maxlength: 64 },
+    variantName: { type: String, default: null, maxlength: 160 },
+
     // ── Dynamic checkout fields ───────────────────────────────────────────────
     // Replaces hardcoded gameId/zoneId as primary store — gameId/zoneId kept for back-compat
     checkoutData: {

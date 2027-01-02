@@ -1,7 +1,7 @@
 import { Router } from "express";
 import suppliersRouter from "./suppliers";
 import adminProductsRouter from "./adminProducts";
-import { PRODUCT_SOURCES, PRODUCT_CLASSES, resolveProductSource } from "../../../../lib/product-core/index.js";
+import { PRODUCT_SOURCES, PRODUCT_CLASSES, resolveProductSource, buildVariantStockRestore } from "../../../../lib/product-core/index.js";
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
 import { getCollection } from "../lib/mongodb";
@@ -386,6 +386,8 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
     type OrderExt = OrderDoc & {
       productId?: ObjectId;
       quantity?: number;
+      variantId?: string | null;
+      variantName?: string | null;
       reservationUnits?: number;
       reservationReleasedAt?: Date | null;
       deliveredData?: string | null;
@@ -559,40 +561,59 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
         // Release reserved stock exactly once (reservationReleasedAt claim,
         // bot parity). reservationUnits is authoritative when present —
         // including 0 for unlimited/giveaway-reserved orders; only legacy
-        // orders without the field fall back to quantity.
+        // orders without the field fall back to quantity. Variant orders
+        // (Phase 5) restore the embedded variant's stock instead of the
+        // product's, and are NOT gated on product stockCount: a variant
+        // reservation exists even when the main product is unlimited (-1)
+        // or at 0. The restore pipeline only tops up finite variant stock,
+        // so an unlimited/deleted variant is a harmless no-op.
         if (oExt.productId) {
           const products = await getCollection<{ _id: ObjectId; stockCount: number }>("products");
-          const prod = await products.findOne({ _id: oExt.productId });
-          if (prod && prod.stockCount !== -1) {
-            const qty =
-              typeof oExt.reservationUnits === "number"
-                ? oExt.reservationUnits
-                : oExt.quantity && oExt.quantity > 0
-                  ? oExt.quantity
-                  : 1;
+          const qty =
+            typeof oExt.reservationUnits === "number"
+              ? oExt.reservationUnits
+              : oExt.quantity && oExt.quantity > 0
+                ? oExt.quantity
+                : 1;
+          const restoreStock = async (apply: () => Promise<unknown>): Promise<void> => {
+            const released = await orders.findOneAndUpdate(
+              { _id: order._id, reservationReleasedAt: null },
+              { $set: { reservationReleasedAt: new Date(), reservationExpiresAt: null } } as never,
+              { returnDocument: "after" },
+            );
+            if (!released) return;
+            try {
+              await apply();
+            } catch (stockErr) {
+              // Un-claim the release so the refundPending retry can
+              // restore stock; refund itself is already recorded and
+              // will be skipped on retry via the REFUND txId check.
+              await orders.updateOne(
+                { _id: order._id },
+                { $set: { reservationReleasedAt: null } } as never,
+              ).catch(() => {});
+              throw stockErr;
+            }
+          };
+          if (oExt.variantId) {
             if (qty > 0) {
-              const released = await orders.findOneAndUpdate(
-                { _id: order._id, reservationReleasedAt: null },
-                { $set: { reservationReleasedAt: new Date(), reservationExpiresAt: null } } as never,
-                { returnDocument: "after" },
+              const variantId = oExt.variantId;
+              const productId = oExt.productId;
+              await restoreStock(async () => {
+                const { filter, update } = buildVariantStockRestore(productId, variantId, qty);
+                await products.updateOne(filter as never, update as never);
+              });
+            }
+          } else {
+            const prod = await products.findOne({ _id: oExt.productId });
+            if (prod && prod.stockCount !== -1 && qty > 0) {
+              const productId = oExt.productId;
+              await restoreStock(() =>
+                products.updateOne(
+                  { _id: productId },
+                  { $inc: { stockCount: qty } }
+                )
               );
-              if (released) {
-                try {
-                  await products.updateOne(
-                    { _id: oExt.productId },
-                    { $inc: { stockCount: qty } }
-                  );
-                } catch (stockErr) {
-                  // Un-claim the release so the refundPending retry can
-                  // restore stock; refund itself is already recorded and
-                  // will be skipped on retry via the REFUND txId check.
-                  await orders.updateOne(
-                    { _id: order._id },
-                    { $set: { reservationReleasedAt: null } } as never,
-                  ).catch(() => {});
-                  throw stockErr;
-                }
-              }
             }
           }
         }

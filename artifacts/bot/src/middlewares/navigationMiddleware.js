@@ -20,6 +20,8 @@ const User = require('../models/User');
 // is a fresh top-level entry, so stale Nav history must not make Back
 // return to a previous section.
 const MAIN_MENU_LABELS = new Set([
+  '🎮 Game Products', '🎮 ဂိမ်းပစ္စည်းများ', '💻 Digital Products', '💻 Digital ပစ္စည်းများ',
+  '🔍 Search Products', '🔍 ပစ္စည်းရှာရန်', '👤 My Account', '👤 ကျွန်ုပ်၏အကောင့်',
   '👤 Profile', '👤 My Profile', '👤 ပရိုဖိုင်', '🛍 Store', '🛍 ဈေးဆိုင်',
   '🎁 Rewards', '🎁 ဆုများ', '💰 Wallet', '💰 My Wallet', '💰 ပိုက်ဆံအိတ်',
   '💵 Top Up', '💵 ငွေဖြည့်ရန်', '💰 Top Up',

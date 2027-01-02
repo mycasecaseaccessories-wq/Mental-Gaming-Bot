@@ -10,6 +10,9 @@ const CacheService = require('../services/CacheService');
 const { loadingMessage, resolveMessage, deleteRef } = require('../utils/animations');
 const { buildMessage, price, truncate } = require('../utils/ui');
 const { t } = require('../utils/i18n');
+const {
+  buildProductMessage, resolveMiniAppBaseUrl, classCallback,
+} = require('../utils/botShop');
 
 // Product button presentation only. Admin-defined emoji takes priority;
 // otherwise a safe automatic fallback is selected from the product name.
@@ -248,6 +251,11 @@ Nav.register({
 
     const rows = Nav.buildRows(roots.map((c) => Nav.folderButton(`${c.emoji || '📁'} ${c.name}`, `cat:${c._id}`)), 2);
     const keyboard = Markup.inlineKeyboard([
+      // Phase 5: class navigation alongside the existing catalog tree.
+      [
+        Markup.button.callback(t(ctx, 'menu.game_products'), classCallback('GAME')),
+        Markup.button.callback(t(ctx, 'menu.digital_products'), classCallback('DIGITAL')),
+      ],
       ...rows,
       [Markup.button.callback(t(ctx, 'shop.search'), 'shop_search')],
       backRow(),
@@ -408,72 +416,68 @@ function registerShop(bot) {
       if (!product || !product.isActive || product.status === 'hidden') return resolveMessage(ctx, ref, t(ctx, 'shop.product_not_found'),
         Markup.inlineKeyboard([Nav.backHomeRow('nav:go:shop', '🛒 Shop')]));
 
-      const theme = require('../services/ThemeService').getTheme(ctx.user);
-      const stockLabel = product.stockCount === -1
-        ? t(ctx, 'shop.stock_unlimited')
-        : `${product.stockCount} ${t(ctx, 'shop.stock_left')}`;
-
-      text = buildMessage(theme, [{
-        title: product.name,
-        lines: [
-          `${theme.emoji.folder} ${t(ctx, 'shop.category')}: ${product.category}`,
-          `🌍 ${t(ctx, 'shop.region')}: ${product.region}`,
-          `${theme.emoji.money} ${t(ctx, 'shop.price')}: ${(() => { const eff = effectivePrice(product); return eff.isFlashSale ? `~~${price(product.finalPrice)}~~ → ${theme.format.bold(price(eff.price))} 🔥` : theme.format.bold(price(product.finalPrice)); })()}`,
-          `📦 ${t(ctx, 'shop.stock')}: ${stockLabel}`,
-          product.planDuration ? `🗓 Duration: ${product.planDuration}` : null,
-          product.accountSource ? `👤 Account: ${product.accountSource}` : null,
-          product.accountType ? `📌 Plan: ${product.accountType}` : null,
-          product.warrantyNote ? `🛡 Warranty: ${product.warrantyNote}` : (product.warrantyDays > 0 ? `🛡 Warranty: ${product.warrantyDays} days` : null),
-          product.waitingTime ? `⏱ Waiting time: ${product.waitingTime}` : null,
-          product.description ? `\\n📝 ${product.description}` : null,
-        ],
-      }]);
+      // Phase 5: reusable allow-list product card (HTML-escaped, real
+      // discount only, variant buttons, Mini App deep link). Supplier
+      // cost/credentials/mapping data is never read by the builder.
+      let miniAppBaseUrl = null;
+      try {
+        const status = await require('../models/SystemStatus').get();
+        if (status?.miniAppButtonEnabled !== false) miniAppBaseUrl = resolveMiniAppBaseUrl(status);
+      } catch (_) { /* card still renders without the Mini App button */ }
+      const card = buildProductMessage(product.toObject ? product.toObject() : product, {
+        lang: ctx.user?.language === 'mm' ? 'mm' : 'en',
+        miniAppBaseUrl,
+      });
+      text = card.text;
 
       const botUsername = ctx.botInfo?.username;
       const shareUrl = botUsername
         ? `https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${botUsername}?start=product_${product._id}`)}&text=${encodeURIComponent(`🎮 ${product.name} — Mental Gaming Store`)}`
         : null;
-      const inStock = isInStock(product);
-      const orderButton = product.status === 'coming_soon'
-        ? withStyle(Markup.button.callback('🔜 Coming Soon', 'shop_coming_soon'), 'primary')
-        : inStock
-          ? withStyle(Markup.button.callback(t(ctx, 'shop.order_now'), `order_start:${product._id}`), 'success')
-          : withStyle(Markup.button.callback('📦 Out of Stock', 'shop_out_of_stock'), 'danger');
 
-      // Product cards return explicitly to the shop/category folder.
+      // Product cards return explicitly to the shop/category folder; cards
+      // opened from Game/Digital navigation return to that class root.
       const history = ctx.session?.nav?.history || [];
       const currentFolder = history[history.length - 1];
       const shopReturnFolder = currentFolder === 'shop' || String(currentFolder || '').startsWith('cat:')
         ? currentFolder
         : 'shop';
+      const classBack = classCallback(product.productClass);
       const productBackRow = [
         withStyle(Markup.button.callback('🔙 Back', `nav:go:${shopReturnFolder}`), 'danger'),
+        ...(classBack ? [Markup.button.callback(product.productClass === 'GAME' ? '🎮 Game' : '💻 Digital', classBack)] : []),
         Markup.button.callback('🏠 ပင်မ Menu', 'nav:home'),
       ];
+      const specButton = (b) => {
+        if (b.webApp) return Markup.button.webApp(b.text, b.webApp);
+        if (b.url) return Markup.button.url(b.text, b.url);
+        return withStyle(Markup.button.callback(b.text, b.callback), b.style);
+      };
       productKeyboard = Markup.inlineKeyboard([
-        [orderButton],
+        ...card.buttonRows.map((row) => row.map(specButton)),
         ...(shareUrl ? [[withStyle(Markup.button.url('📤 Share', shareUrl), 'primary')]] : []),
         productBackRow,
       ]);
 
-      if (product.imageUrl) {
+      if (card.photo) {
         await deleteRef(ctx, ref);
         try {
           return await ctx.replyWithPhoto(
-            telegramPhotoInput(product.imageUrl),
-            { caption: text, parse_mode: 'Markdown', ...productKeyboard }
+            telegramPhotoInput(card.photo),
+            { caption: text, parse_mode: 'HTML', ...productKeyboard }
           );
         } catch (photoErr) {
           // Telegram file URLs can expire; retain the product card and buttons.
           console.error(`[Shop] Product image failed for ${product._id}:`, photoErr.message);
+          return ctx.reply(text, { parse_mode: 'HTML', ...productKeyboard });
         }
       }
-      await resolveMessage(ctx, ref, text, productKeyboard);
+      await resolveMessage(ctx, ref, text, { parse_mode: 'HTML', ...productKeyboard });
     } catch (err) {
       console.error(`[Shop] Product detail failed for ${product?._id || productId}:`, err.message);
       try {
         if (text && productKeyboard) {
-          await resolveMessage(ctx, ref, text, productKeyboard);
+          await resolveMessage(ctx, ref, text, { parse_mode: 'HTML', ...productKeyboard });
         } else {
           await resolveMessage(ctx, ref, `❌ Unable to load this product right now. Please try again.`);
         }

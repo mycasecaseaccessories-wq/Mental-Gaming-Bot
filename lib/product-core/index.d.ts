@@ -1,6 +1,6 @@
 export const PRODUCT_SOURCES: string[];
 export const PRODUCT_CLASSES: string[];
-export class ProductCoreError extends Error { status: number; }
+export class ProductCoreError extends Error { status: number; code?: string; }
 export function resolveProductSource(p: unknown): string;
 export function resolveAvailability(product: any, mappings?: any[], suppliersById?: Map<string, any>): Record<string, unknown>;
 export function calculatePrice(rule: any, input?: { cost?: unknown; currency?: string; rateToMMK?: unknown }): number;
@@ -44,4 +44,16 @@ export function publicProductView(p: any, opts?: { sanitizeImageUrl?: (v: any) =
 export function publicCatalogView(c: any, opts?: { sanitizeImageUrl?: (v: any) => string | null; productCount?: number; totalProductCount?: number }): Record<string, any>;
 export function flashSaleClause(now?: Date): Record<string, any>;
 export function sectionClause(name: string, now?: Date): Record<string, any>;
+export interface ResolvedOrderVariant {
+  variantId: string;
+  name: string;
+  price: number;
+  originalPrice: number | null;
+  stockCount: number;
+}
 export function buildPublicProductQuery(query?: Record<string, unknown>, opts?: { toId?: (v: string) => unknown; catalogMatch?: { ids: unknown[]; names?: string[] } | null; searchCatalogIds?: unknown[]; now?: Date }): { filter: any; sort: Record<string, 1 | -1>; page: number; limit: number };
+export class VariantError extends Error { status: number; code: string; constructor(status: number, code: string, message: string); }
+export function resolveOrderVariant(product: any, variantId: unknown, quantity?: number): ResolvedOrderVariant | null;
+export function variantReservationUnits(variant: ResolvedOrderVariant | null, quantity: number, usedGiveawayReservation?: boolean): number;
+export function buildVariantStockDecrement(productId: unknown, variantId: string, quantity: number): { filter: any; update: any[] };
+export function buildVariantStockRestore(productId: unknown, variantId: string, units: number): { filter: any; update: any[] };

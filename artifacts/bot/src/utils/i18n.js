@@ -12,7 +12,13 @@ const STRINGS = {
   'menu.store':      { en: '🛍 Store',          mm: '🛍 ဈေးဆိုင်' },
   'menu.shop':       { en: '🛒 Products',       mm: '🛒 ပစ္စည်းများ' },
   'menu.orders':     { en: '📦 My Orders',      mm: '📦 အော်ဒါများ' },
-  'menu.wallet':     { en: '💰 My Wallet',         mm: '💰 ပိုက်ဆံအိတ်' },
+  // Phase 5 shop menu. Old labels ('💰 My Wallet', '👤 My Profile', …) stay
+  // wired in their hears handlers, so existing keyboards keep working.
+  'menu.game_products':    { en: '🎮 Game Products',    mm: '🎮 ဂိမ်းပစ္စည်းများ' },
+  'menu.digital_products': { en: '💻 Digital Products', mm: '💻 Digital ပစ္စည်းများ' },
+  'menu.search_products':  { en: '🔍 Search Products',  mm: '🔍 ပစ္စည်းရှာရန်' },
+  'menu.wallet':     { en: '💰 Wallet',         mm: '💰 ပိုက်ဆံအိတ်' },
+  'menu.account':    { en: '👤 My Account',        mm: '👤 ကျွန်ုပ်၏အကောင့်' },
   'menu.profile':    { en: '👤 My Profile',        mm: '👤 ပရိုဖိုင်' },
   'menu.checkin':    { en: '🗓 Check In',       mm: '🗓 နေ့စဉ်ဝင်' },
   'menu.spin':       { en: '🎰 Spin Wheel',     mm: '🎰 ဘီးလှည့်' },

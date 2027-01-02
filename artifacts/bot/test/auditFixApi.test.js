@@ -43,9 +43,11 @@ test('giveaway coupon is quantity-1 only and consumes its stock reservation', ()
 test('Mini App order placement is one transaction and persists reservationUnits', () => {
   assert.match(store, /session\.withTransaction/);
   assert.match(store, /reservationUnits,\s+reservationReleasedAt: null/);
+  // No-variant branch keeps the original reservation rule verbatim;
+  // variant orders reserve via the shared variant helper.
   assert.match(
     store,
-    /const reservationUnits =\s+product\.stockCount === -1 \|\| usedGiveawayReservation \? 0 : quantity/
+    /const reservationUnits = variant\s+\? core\.variantReservationUnits\(variant, quantity, usedGiveawayReservation\)\s+: product\.stockCount === -1 \|\| usedGiveawayReservation\s+\? 0\s+: quantity;/
   );
   // No best-effort compensation path remains.
   assert.doesNotMatch(store, /runCompensation/);

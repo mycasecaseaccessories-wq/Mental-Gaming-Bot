@@ -19,6 +19,7 @@ const AccountGiveawayClaim = require('../models/AccountGiveawayClaim');
 const { debitKS, creditKS, creditCoin } = require('./WalletService');
 const Transaction = require('../models/Transaction');
 const { auditLog } = require('./logger');
+const { resolveOrderVariant, variantReservationUnits, buildVariantStockDecrement, buildVariantStockRestore } = require('../../../../lib/product-core/variant');
 const { config } = require('../../config/settings');
 
 const LOW_STOCK_THRESHOLD = 5;
@@ -81,7 +82,7 @@ function assertGiveawayCouponQuantity(giveawayClaim, quantity) {
 }
 
 // ── Create order (deducts wallet atomically) ─────────────────────────────────
-async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, expectedUnitPrice = null, checkoutData = [], quantity = 1, idempotencyKey = null } = {}) {
+async function createOrder(telegramId, productId, { gameId = null, zoneId = null, gameName = null, promoCode = null, promoDiscount = 0, tierDiscount = 0, tierDiscountPct = 0, finalAmount = null, expectedUnitPrice = null, checkoutData = [], quantity = 1, idempotencyKey = null, variantId = null } = {}) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) throw new Error('User not found');
 
@@ -98,15 +99,26 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
   const product = await Product.findById(productId);
   if (!product || !product.isActive || product.status === 'hidden') throw new Error('Product not available');
   if (product.status === 'coming_soon') throw new Error('This product is coming soon');
-  if (product.status === 'out_of_stock' || !product.isInStock()) throw new Error('Product is out of stock');
+  if (product.status === 'out_of_stock') throw new Error('Product is out of stock');
 
-  const { price: effectivePrice } = product.getEffectivePrice();
   const requestedQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
   if (product.maxQuantity && requestedQuantity > product.maxQuantity) {
     throw new Error(`Maximum quantity for this product is ${product.maxQuantity}`);
   }
-  if (product.stockCount !== -1 && requestedQuantity > product.stockCount) {
-    throw new Error(`Only ${product.stockCount} left in stock`);
+
+  // Variant checkout (Phase 5): a selected variant charges its own price and
+  // reserves its own stock; the parent product's price/stock/flash sale do
+  // not apply. No variant = original flow, unchanged.
+  const variant = resolveOrderVariant(product, variantId, requestedQuantity);
+  let effectivePrice;
+  if (variant) {
+    effectivePrice = variant.price;
+  } else {
+    if (!product.isInStock()) throw new Error('Product is out of stock');
+    if (product.stockCount !== -1 && requestedQuantity > product.stockCount) {
+      throw new Error(`Only ${product.stockCount} left in stock`);
+    }
+    effectivePrice = product.getEffectivePrice().price;
   }
   // Stale-price guard: if the live price moved since the customer saw the
   // confirmation screen, refuse and let them re-confirm at the new price
@@ -168,8 +180,17 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
       }
     }
 
-    const reservationUnits = product.stockCount === -1 || usedGiveawayReservation ? 0 : requestedQuantity;
-    if (reservationUnits > 0) {
+    const reservationUnits = variant
+      ? variantReservationUnits(variant, requestedQuantity, usedGiveawayReservation)
+      : (product.stockCount === -1 || usedGiveawayReservation ? 0 : requestedQuantity);
+    if (variant) {
+      // Atomic variant-stock reservation (also re-validates the variant is
+      // still active/orderable at commit time). Unlimited variants hold no
+      // units but still re-check availability through the same filter.
+      const dec = buildVariantStockDecrement(product._id, variant.variantId, requestedQuantity);
+      const reserved = await Product.updateOne(dec.filter, dec.update, { session });
+      if (reserved.matchedCount !== 1) throw new Error('Variant stock changed; please retry');
+    } else if (reservationUnits > 0) {
       const reserved = await Product.findOneAndUpdate(
         {
           _id: product._id, isActive: true,
@@ -199,6 +220,8 @@ async function createOrder(telegramId, productId, { gameId = null, zoneId = null
       originalAmount: effectivePrice * requestedQuantity,
       quantity: requestedQuantity,
       unitPrice: effectivePrice,
+      variantId: variant ? variant.variantId : null,
+      variantName: variant ? variant.name : null,
       reservationUnits,
       reservationExpiresAt,
       promoCode,
@@ -415,17 +438,26 @@ async function cancelAndRefund(orderId, adminId, reason) {
     throw err;
   }
 
-  // Release reserved stock exactly once.
-  const releasedUnits = order.reservationUnits > 0
-    ? order.reservationUnits
-    : (order.productId && order.productId.stockCount !== -1 ? 1 : 0);
+  // Release reserved stock exactly once. Variant orders restore variant
+  // stock (and never fall back to parent stock: an unlimited-variant order
+  // holds 0 units and must not inflate the parent count).
+  const releasedUnits = order.variantId
+    ? (order.reservationUnits > 0 ? order.reservationUnits : 0)
+    : (order.reservationUnits > 0
+      ? order.reservationUnits
+      : (order.productId && order.productId.stockCount !== -1 ? 1 : 0));
   const released = await Order.findOneAndUpdate(
     { _id: order._id, reservationReleasedAt: null },
     { $set: { reservationReleasedAt: new Date(), reservationExpiresAt: null } },
     { new: true },
   );
   if (released && order.productId && releasedUnits > 0) {
-    await Product.findByIdAndUpdate(order.productId._id, { $inc: { stockCount: releasedUnits } });
+    if (order.variantId) {
+      const restore = buildVariantStockRestore(order.productId._id, order.variantId, releasedUnits);
+      await Product.updateOne(restore.filter, restore.update);
+    } else {
+      await Product.findByIdAndUpdate(order.productId._id, { $inc: { stockCount: releasedUnits } });
+    }
   }
 
   await auditLog(adminId, 'ORDER_CANCELLED_REFUNDED', orderId, 'Order', { reason, refundAmount: order.amount });
@@ -493,11 +525,16 @@ async function expirePendingOrders({ limit = 100 } = {}) {
       }
 
       if (order.reservationUnits > 0) {
-        await Product.findOneAndUpdate(
-          { _id: order.productId },
-          { $inc: { stockCount: order.reservationUnits } },
-          { session }
-        );
+        if (order.variantId) {
+          const restore = buildVariantStockRestore(order.productId, order.variantId, order.reservationUnits);
+          await Product.updateOne(restore.filter, restore.update, { session });
+        } else {
+          await Product.findOneAndUpdate(
+            { _id: order.productId },
+            { $inc: { stockCount: order.reservationUnits } },
+            { session }
+          );
+        }
       }
 
       if (order.amount > 0) {

@@ -34882,7 +34882,7 @@ var require_pino = __commonJS({
     function pinoBundlerAbsolutePath(p) {
       try {
         const path = __require("path");
-        const outputDir = "/home/hatch/workspace/.github-work/phase4-shop/artifacts/api-server/dist";
+        const outputDir = "/home/hatch/workspace/.github-work/phase5-ui/artifacts/api-server/dist";
         return path.resolve(outputDir, p.replace(/^\.\//, ""));
       } catch (e) {
         const f = new Function("p", "return new URL(p, import.meta.url).pathname");
@@ -82500,6 +82500,118 @@ var require_public = __commonJS({
   }
 });
 
+// ../../lib/product-core/variant.js
+var require_variant = __commonJS({
+  "../../lib/product-core/variant.js"(exports, module) {
+    "use strict";
+    var VARIANT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+    var VariantError = class extends Error {
+      constructor(status, code, message) {
+        super(message);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    function resolveOrderVariant2(product, variantId, quantity = 1) {
+      if (variantId === null || variantId === void 0 || variantId === "") return null;
+      if (typeof variantId !== "string" || !VARIANT_ID_RE.test(variantId)) {
+        throw new VariantError(400, "VARIANT_INVALID", "Invalid variant");
+      }
+      const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+      const variants = product && Array.isArray(product.variants) ? product.variants : [];
+      const variant = variants.find((v) => v && v.variantId === variantId);
+      if (!variant || variant.status === "hidden") {
+        throw new VariantError(409, "VARIANT_UNAVAILABLE", "This variant is no longer available");
+      }
+      if (variant.status === "coming_soon") {
+        throw new VariantError(409, "VARIANT_COMING_SOON", "This variant is coming soon");
+      }
+      if (variant.status !== "active" && variant.status !== "out_of_stock") {
+        throw new VariantError(409, "VARIANT_UNAVAILABLE", "This variant is no longer available");
+      }
+      const price = Number(variant.price);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new VariantError(409, "VARIANT_PRICE_UNAVAILABLE", "Variant price unavailable");
+      }
+      const stockCount = typeof variant.stockCount === "number" ? variant.stockCount : -1;
+      if (variant.status === "out_of_stock" || stockCount === 0) {
+        throw new VariantError(409, "VARIANT_OUT_OF_STOCK", "This variant is out of stock");
+      }
+      if (stockCount !== -1 && qty > stockCount) {
+        throw new VariantError(409, "VARIANT_INSUFFICIENT_STOCK", `Only ${stockCount} left in stock for this variant`);
+      }
+      return {
+        variantId: variant.variantId,
+        name: typeof variant.name === "string" ? variant.name : "",
+        price,
+        originalPrice: typeof variant.originalPrice === "number" ? variant.originalPrice : null,
+        stockCount
+      };
+    }
+    function variantReservationUnits2(variant, quantity, usedGiveawayReservation = false) {
+      if (!variant || usedGiveawayReservation) return 0;
+      if (variant.stockCount === -1) return 0;
+      return Math.max(1, Math.floor(Number(quantity) || 1));
+    }
+    function variantStockPipeline(variantId, delta) {
+      return [{
+        $set: {
+          variants: {
+            $map: {
+              input: { $ifNull: ["$variants", []] },
+              as: "v",
+              in: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$$v.variantId", variantId] },
+                      { $ne: ["$$v.stockCount", -1] }
+                    ]
+                  },
+                  { $mergeObjects: ["$$v", { stockCount: { $add: ["$$v.stockCount", delta] } }] },
+                  "$$v"
+                ]
+              }
+            }
+          }
+        }
+      }];
+    }
+    function buildVariantStockDecrement2(productId, variantId, quantity) {
+      const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+      return {
+        filter: {
+          _id: productId,
+          isActive: true,
+          status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
+          variants: {
+            $elemMatch: {
+              variantId,
+              status: "active",
+              $or: [{ stockCount: -1 }, { stockCount: { $gte: qty } }]
+            }
+          }
+        },
+        update: variantStockPipeline(variantId, -qty)
+      };
+    }
+    function buildVariantStockRestore2(productId, variantId, units) {
+      const qty = Math.max(0, Math.floor(Number(units) || 0));
+      return {
+        filter: { _id: productId, variants: { $elemMatch: { variantId } } },
+        update: variantStockPipeline(variantId, qty)
+      };
+    }
+    module.exports = {
+      VariantError,
+      resolveOrderVariant: resolveOrderVariant2,
+      variantReservationUnits: variantReservationUnits2,
+      buildVariantStockDecrement: buildVariantStockDecrement2,
+      buildVariantStockRestore: buildVariantStockRestore2
+    };
+  }
+});
+
 // ../../lib/product-core/index.js
 var require_product_core = __commonJS({
   "../../lib/product-core/index.js"(exports, module) {
@@ -82758,7 +82870,9 @@ var require_product_core = __commonJS({
       // Phase 3 admin product management (pure logic in ./admin.js)
       ...require_admin2(),
       // Phase 4 public shop shaping/query logic (pure logic in ./public.js)
-      ...require_public()
+      ...require_public(),
+      // Phase 5 variant checkout rules (pure logic in ./variant.js)
+      ...require_variant()
     };
   }
 });
@@ -90700,7 +90814,7 @@ router3.get("/products/:id", async (req, res) => {
   return res.json({
     ...publicProduct(p),
     checkoutFields: core.publicCheckoutFields(resolvedFields),
-    // Display-only for now: orders do not take a variant selection yet.
+    // Selectable at checkout: POST /orders accepts variantId (Phase 5).
     variants: core.publicVariantViews(p, { sanitizeImageUrl: safePublicImageUrl }),
     related: relatedDocs.map(publicProduct),
     catalog: cat ? core.publicCatalogView(cat, { sanitizeImageUrl: safePublicImageUrl }) : null,
@@ -90761,6 +90875,9 @@ router3.post("/orders", async (req, res) => {
   }
   if (body2.paymentMethod === "coin") {
     return res.status(400).json({ error: "Mental Coins cannot be used for purchases" });
+  }
+  if (body2.variantId !== void 0 && typeof body2.variantId !== "string") {
+    return res.status(400).json({ error: "variantId must be a string" });
   }
   if (body2.gameId !== void 0 && typeof body2.gameId !== "string") {
     return res.status(400).json({ error: "gameId must be a string" });
@@ -90824,6 +90941,8 @@ router3.post("/orders", async (req, res) => {
         status: existing.status,
         quantity: existing.quantity ?? 1,
         unitPrice: existing.unitPrice ?? null,
+        variantId: existing.variantId ?? null,
+        variantName: existing.variantName ?? null,
         balanceAfter: existing.balanceAfter ?? null,
         idempotent: true
       });
@@ -90847,11 +90966,24 @@ router3.post("/orders", async (req, res) => {
   if (product.maxQuantity && quantity > product.maxQuantity) {
     return res.status(400).json({ error: `Maximum quantity for this product is ${product.maxQuantity}` });
   }
-  if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
-    return res.status(409).json({ error: "Product price unavailable" });
+  let variant = null;
+  try {
+    variant = core.resolveOrderVariant(
+      product,
+      typeof body2.variantId === "string" ? body2.variantId : void 0,
+      quantity
+    );
+  } catch (err) {
+    const e = err;
+    return res.status(typeof e.status === "number" ? e.status : 409).json({ error: e.message ?? "Variant is not available" });
   }
-  if (!(product.stockCount === -1 || product.stockCount > 0)) {
-    return res.status(409).json({ error: "Out of stock" });
+  if (!variant) {
+    if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
+      return res.status(409).json({ error: "Product price unavailable" });
+    }
+    if (!(product.stockCount === -1 || product.stockCount > 0)) {
+      return res.status(409).json({ error: "Out of stock" });
+    }
   }
   let checkoutFields = [];
   if (product.checkoutFieldsOverride != null && Array.isArray(product.checkoutFieldsOverride)) {
@@ -90903,7 +91035,7 @@ router3.post("/orders", async (req, res) => {
     const cat = await catalogs.findOne({ _id: product.catalogId }, { projection: { name: 1 } });
     catalogName = cat?.name ?? null;
   }
-  const baseAmount = effectivePrice(product);
+  const baseAmount = variant ? variant.price : effectivePrice(product);
   const tierPct = tierDiscountPct(u.membershipTier);
   const tierDiscount = Math.round(baseAmount * tierPct / 100);
   const unitFinalAmount = Math.max(0, baseAmount - tierDiscount);
@@ -91038,9 +91170,16 @@ router3.post("/orders", async (req, res) => {
         }
       }
       const payableAmount2 = Math.max(0, totalFinalAmount - promoDiscount2);
-      const reservationUnits = product.stockCount === -1 || usedGiveawayReservation ? 0 : quantity;
+      const reservationUnits = variant ? core.variantReservationUnits(variant, quantity, usedGiveawayReservation) : product.stockCount === -1 || usedGiveawayReservation ? 0 : quantity;
       if (reservationUnits > 0) {
-        const reserved = await products.updateOne(
+        const reserved = variant ? await (() => {
+          const { filter, update } = core.buildVariantStockDecrement(
+            product._id,
+            variant.variantId,
+            reservationUnits
+          );
+          return products.updateOne(filter, update, { session });
+        })() : await products.updateOne(
           {
             _id: product._id,
             isActive: true,
@@ -91094,6 +91233,8 @@ router3.post("/orders", async (req, res) => {
         catalogName,
         quantity,
         unitPrice,
+        variantId: variant?.variantId ?? null,
+        variantName: variant?.name ?? null,
         reservationUnits,
         reservationReleasedAt: null,
         ...idempotencyKey ? { idempotencyKey } : {},
@@ -91137,6 +91278,8 @@ router3.post("/orders", async (req, res) => {
           status: existing.status,
           quantity: existing.quantity ?? 1,
           unitPrice: existing.unitPrice ?? null,
+          variantId: existing.variantId ?? null,
+          variantName: existing.variantName ?? null,
           balanceAfter: existing.balanceAfter ?? null,
           idempotent: true
         });
@@ -91160,6 +91303,7 @@ router3.post("/orders", async (req, res) => {
       `\u{1F194} Order: <code>${id.slice(-8).toUpperCase()}</code>`,
       `\u{1F464} Customer ID: <code>${esc2(u.telegramId)}</code>`,
       `\u{1F4E6} Product: <b>${esc2(product.name)}</b> \xD7 ${quantity}`,
+      ...variant ? [`\u{1F9E9} Variant: <b>${esc2(variant.name)}</b>`] : [],
       ...checkoutData.map((d) => `\u{1F4CB} ${esc2(d.label)}: <code>${esc2(d.value)}</code>`),
       `\u2728 Charged: ${Number(payableAmount).toLocaleString("en-US")} KS`
     ].join("\n");
@@ -91188,6 +91332,8 @@ router3.post("/orders", async (req, res) => {
     status: "Pending",
     quantity,
     unitPrice,
+    variantId: variant?.variantId ?? null,
+    variantName: variant?.name ?? null,
     balanceAfter
   });
 });
@@ -91213,6 +91359,8 @@ router3.get("/orders", async (req, res) => {
       productImage: safePublicImageUrl(pMap.get(o.productId.toString())?.imageUrl),
       amount: o.amount,
       status: o.status,
+      variantId: o.variantId ?? null,
+      variantName: o.variantName ?? null,
       gameId: o.gameId,
       zoneId: o.zoneId,
       timestamp: o.timestamp
@@ -91241,6 +91389,8 @@ router3.get("/orders/:id", async (req, res) => {
     checkoutData: o.checkoutData ?? [],
     quantity: o.quantity ?? 1,
     unitPrice: o.unitPrice ?? null,
+    variantId: o.variantId ?? null,
+    variantName: o.variantName ?? null,
     // Digital codes / delivery payload, only once the order is delivered.
     deliveredData: o.status === "Success" ? o.deliveredData ?? null : null,
     statusHistory: (o.statusHistory ?? []).map((entry) => ({
@@ -94427,30 +94577,44 @@ router9.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => 
         }
         if (oExt.productId) {
           const products = await getCollection("products");
-          const prod = await products.findOne({ _id: oExt.productId });
-          if (prod && prod.stockCount !== -1) {
-            const qty = typeof oExt.reservationUnits === "number" ? oExt.reservationUnits : oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
+          const qty = typeof oExt.reservationUnits === "number" ? oExt.reservationUnits : oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1;
+          const restoreStock = async (apply) => {
+            const released = await orders.findOneAndUpdate(
+              { _id: order._id, reservationReleasedAt: null },
+              { $set: { reservationReleasedAt: /* @__PURE__ */ new Date(), reservationExpiresAt: null } },
+              { returnDocument: "after" }
+            );
+            if (!released) return;
+            try {
+              await apply();
+            } catch (stockErr) {
+              await orders.updateOne(
+                { _id: order._id },
+                { $set: { reservationReleasedAt: null } }
+              ).catch(() => {
+              });
+              throw stockErr;
+            }
+          };
+          if (oExt.variantId) {
             if (qty > 0) {
-              const released = await orders.findOneAndUpdate(
-                { _id: order._id, reservationReleasedAt: null },
-                { $set: { reservationReleasedAt: /* @__PURE__ */ new Date(), reservationExpiresAt: null } },
-                { returnDocument: "after" }
+              const variantId = oExt.variantId;
+              const productId = oExt.productId;
+              await restoreStock(async () => {
+                const { filter, update } = (0, import_product_core2.buildVariantStockRestore)(productId, variantId, qty);
+                await products.updateOne(filter, update);
+              });
+            }
+          } else {
+            const prod = await products.findOne({ _id: oExt.productId });
+            if (prod && prod.stockCount !== -1 && qty > 0) {
+              const productId = oExt.productId;
+              await restoreStock(
+                () => products.updateOne(
+                  { _id: productId },
+                  { $inc: { stockCount: qty } }
+                )
               );
-              if (released) {
-                try {
-                  await products.updateOne(
-                    { _id: oExt.productId },
-                    { $inc: { stockCount: qty } }
-                  );
-                } catch (stockErr) {
-                  await orders.updateOne(
-                    { _id: order._id },
-                    { $set: { reservationReleasedAt: null } }
-                  ).catch(() => {
-                  });
-                  throw stockErr;
-                }
-              }
             }
           }
         }

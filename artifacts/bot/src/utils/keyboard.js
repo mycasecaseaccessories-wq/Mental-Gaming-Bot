@@ -4,24 +4,29 @@ const { t } = require('./i18n');
 function mainMenuKeyboard(ctxOrLang, webAppConfig = null, outlineBotUsername = null, hasActiveRefCampaign = false) {
   const L = (k) => t(ctxOrLang, k);
   const rows = [];
+  // Phase 5 shop entries first: Mini App, Game / Digital catalogs, Search,
+  // then Orders / Wallet / Account. Every pre-Phase-5 entry stays on the
+  // keyboard (Store hub, Top Up, Rewards, …) and old labels keep their
+  // hears handlers, so nothing customers already use disappears.
+  // No cart row: the bot has no cart today — checkout is per product via
+  // the existing order scene, so we do not invent one here.
   if (webAppConfig?.enabled && webAppConfig?.url) {
-    rows.push([{ text: webAppConfig.text || '🛍️ Mental Gaming Store', web_app: { url: webAppConfig.url } }]);
+    rows.push([{ text: webAppConfig.text || '🛍 Open Mini App', web_app: { url: webAppConfig.url } }]);
   }
-  // Top Up is the highest-frequency money action, so it gets a direct
-  // main-menu entry instead of hiding inside Wallet. Check-In/Spin stay in
-  // the Rewards hub and Premium Accounts in the Store hub to avoid bloat.
   rows.push(
-    [L('menu.store'),    L('menu.topup')],
-    [L('menu.wallet'),   L('menu.orders')],
+    [L('menu.game_products'), L('menu.digital_products')],
+    [L('menu.search_products'), L('menu.store')],
+    [L('menu.orders'),   L('menu.wallet')],
+    [L('menu.account'),  L('menu.topup')],
     [L('menu.rewards'),  L('menu.referral')],
     [L('menu.freebie'),  L('menu.promo')],
-    [L('menu.profile'),  L('menu.help')],
-    ['💡 အကြံပြုစာ', '❤️ Feedback'],
+    [L('menu.help'),     '💡 အကြံပြုစာ'],
+    ['❤️ Feedback',       L('menu.settings')],
   );
   if (hasActiveRefCampaign) rows.push(['🎯 Ref Campaign']);
 
   // Outline VPN is an in-bot hub now — always visible.
-  rows.push([L('menu.settings'), L('menu.outline_vpn')]);
+  rows.push([L('menu.outline_vpn')]);
   return Markup.keyboard(rows).resize();
 }
 
@@ -35,14 +40,12 @@ async function mainMenuKeyboardFor(ctx) {
   let hasActiveRefCampaign = false;
   try {
     const SystemStatus = require('../models/SystemStatus');
+    const { resolveMiniAppBaseUrl } = require('./botShop');
     const status = await SystemStatus.get();
-    const url = status?.miniAppButtonUrl
-      || process.env.MINI_APP_URL
-      || 'https://mental-gaming-store.vercel.app/';
     webAppConfig = {
       enabled: status?.miniAppButtonEnabled !== false,
-      url,
-      text: status?.miniAppButtonText || '🛍️ Mental Gaming Store',
+      url: resolveMiniAppBaseUrl(status),
+      text: status?.miniAppButtonText || '🛍 Open Mini App',
     };
   } catch (_) { /* fall back to plain menu */ }
   try {
