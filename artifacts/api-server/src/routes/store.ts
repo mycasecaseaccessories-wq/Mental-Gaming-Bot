@@ -4,7 +4,7 @@ import { GridFSBucket, ObjectId, type Filter, type WithId } from "mongodb";
 import multer from "multer";
 import { getClient, getCollection, getDb } from "../lib/mongodb";
 import { telegramAuth, type StoreUser } from "../middlewares/telegramAuth";
-import { deleteMessage, sendPhoto } from "../lib/telegramApi";
+import { deleteMessage, sendMessage, sendPhoto } from "../lib/telegramApi";
 import { logger } from "../lib/logger";
 import { validatePromo, calcPromoDiscount, type PromoDoc } from "../lib/promo";
 import { safePublicImageUrl } from "../lib/publicImageUrl";
@@ -76,6 +76,7 @@ interface ProductDoc {
   stockCount: number;
   isActive: boolean;
   status?: "active" | "out_of_stock" | "coming_soon" | "hidden";
+  maxQuantity?: number | null;
   imageUrl: string | null;
   description: string;
   catalogId?: ObjectId | null;
@@ -247,6 +248,7 @@ function publicProduct(p: ProductDoc) {
     effectivePrice: effective,
     onSale,
     flashSaleEnd: onSale ? p.flashSaleEnd : null,
+    maxQuantity: p.maxQuantity ?? null,
     inStock:
       status !== "out_of_stock" &&
       status !== "coming_soon" &&
@@ -797,6 +799,11 @@ router.post("/orders", async (req: Request, res: Response) => {
   if (product.status === "out_of_stock") {
     return res.status(409).json({ error: "Out of stock" });
   }
+  if (product.maxQuantity && quantity > product.maxQuantity) {
+    return res
+      .status(400)
+      .json({ error: `Maximum quantity for this product is ${product.maxQuantity}` });
+  }
   if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
     return res.status(409).json({ error: "Product price unavailable" });
   }
@@ -1206,6 +1213,39 @@ router.post("/orders", async (req: Request, res: Response) => {
 
   if (!placed) throw new Error("Order placement did not complete");
   const { payableAmount, promoDiscount, promoCodeApplied, balanceAfter } = placed;
+
+  // Tell the admin about the new order, with the same buttons the bot uses.
+  // Best effort: the order is already committed, so a Telegram failure must
+  // not turn it into an error. Awaited so serverless does not drop the send.
+  const adminId = process.env["ADMIN_ID"];
+  if (adminId) {
+    const esc = (v: unknown) =>
+      String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const id = orderId.toString();
+    const text = [
+      "🔔 <b>New Order (Mini App)</b>",
+      `🆔 Order: <code>${id.slice(-8).toUpperCase()}</code>`,
+      `👤 Customer ID: <code>${esc(u.telegramId)}</code>`,
+      `📦 Product: <b>${esc(product.name)}</b> × ${quantity}`,
+      ...checkoutData.map((d) => `📋 ${esc(d.label)}: <code>${esc(d.value)}</code>`),
+      `✨ Charged: ${Number(payableAmount).toLocaleString("en-US")} KS`,
+    ].join("\n");
+    try {
+      await sendMessage(adminId, text.slice(0, 4000), "HTML", [
+        [{ text: "✅ Complete Order", callback_data: `admin_complete:${id}` }],
+        [{ text: "❌ Cancel & Refund", callback_data: `admin_cancel_refund:${id}` }],
+        [
+          { text: "💬 Message User", callback_data: `admin_msg_user:${id}` },
+          { text: "⚠️ Warn User", callback_data: `admin_warn_user:${id}` },
+        ],
+        [{ text: "👁 View Details", callback_data: `admin_order_view:${id}` }],
+      ]);
+    } catch (err) {
+      logger.warn({ err, orderId: id }, "new order admin notification failed");
+    }
+  } else {
+    logger.warn("ADMIN_ID not set; new order admin notification skipped");
+  }
 
   // Touch client only for connection liveness check (no-op if already there).
   void getClient();

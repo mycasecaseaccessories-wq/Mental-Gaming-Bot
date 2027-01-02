@@ -87,7 +87,8 @@ export async function sendPhoto(
 export async function sendMessage(
   chatId: number | string,
   text: string,
-  parseMode: "Markdown" | "HTML" = "Markdown"
+  parseMode: "Markdown" | "HTML" = "Markdown",
+  inlineKeyboard?: InlineButton[][]
 ): Promise<void> {
   const url = `${BOT_API}/bot${botToken()}/sendMessage`;
   const res = await fetch(url, {
@@ -99,6 +100,7 @@ export async function sendMessage(
       text,
       parse_mode: parseMode,
       disable_web_page_preview: true,
+      ...(inlineKeyboard ? { reply_markup: { inline_keyboard: inlineKeyboard } } : {}),
     }),
   });
   const json = (await res.json()) as { ok: boolean; description?: string };
