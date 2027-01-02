@@ -257,7 +257,7 @@ module.exports = function registerSysInfo(bot) {
     );
   });
 
-  bot.action(/^syssetting_claim_timeout:(\\d+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^syssetting_claim_timeout:(\d+)$/, adminOnly(), async (ctx) => {
     const minutes = Number(ctx.match[1]);
     await SystemStatus.set({ accountPaymentClaimTimeoutMinutes: minutes > 0 ? minutes : null }, ctx.from.id);
     await auditLog(ctx.from.id, 'SET_ACCOUNT_PAYMENT_TIMEOUT', null, 'System', { minutes });
@@ -312,7 +312,7 @@ module.exports = function registerSysInfo(bot) {
     );
   });
 
-  bot.action(/^syssetting_broadcast_retention:(\\d+)$/, adminOnly(), async (ctx) => {
+  bot.action(/^syssetting_broadcast_retention:(\d+)$/, adminOnly(), async (ctx) => {
     const minutes = Number(ctx.match[1]);
     await SystemStatus.set({ broadcastRetentionMinutes: minutes > 0 ? minutes : null }, ctx.from.id);
     await auditLog(ctx.from.id, 'SET_BROADCAST_RETENTION', null, 'System', { minutes });

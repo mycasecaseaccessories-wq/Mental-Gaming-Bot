@@ -361,7 +361,7 @@ module.exports = function registerApiManagement(bot) {
   async function showScheduleFrequency(ctx) {
     return ctx.reply('⏰ Frequency ကို ရွေးပါ။ Daily/Weekly/Monthly မှာ နာရီနဲ့ မိနစ်ကို နောက်တစ်ဆင့် ရွေးနိုင်ပါတယ်။', Markup.inlineKeyboard([
       [Markup.button.callback('🕘 Daily', 'ann_sched_freq:daily'), Markup.button.callback('📅 Weekly', 'ann_sched_freq:weekly')],
-      [Markup.button.callback('🗓 Monthly', 'ann_sched_freq:monthly')],
+      [Markup.button.callback('🗓 Monthly', 'ann_sched_freq:monthly'), Markup.button.callback('1️⃣ Once', 'ann_sched_freq:once')],
       [Markup.button.callback('⏱ Every 1 hour', 'ann_sched_freq:hourly'), Markup.button.callback('⏱ Every 6 hours', 'ann_sched_freq:every_6_hours')],
       [Markup.button.callback('⏱ Every 2 hours', 'ann_sched_freq:interval:120'), Markup.button.callback('⏱ Every 4 hours', 'ann_sched_freq:interval:240')],
       [Markup.button.callback('⏱ Every 8 hours', 'ann_sched_freq:interval:480'), Markup.button.callback('⏱ Every 12 hours', 'ann_sched_freq:interval:720')],
@@ -405,10 +405,13 @@ module.exports = function registerApiManagement(bot) {
         isActive: true,
       };
       const schedule = new AnnouncementSchedule(payload);
+      // One-time schedules must persist runAt (Asia/Yangon) or they can
+      // never become due; nextRunAt is armed from it.
+      if (frequency === 'once') schedule.runAt = AnnouncementAutomationService.computeOnceRunAt(schedule);
     schedule.nextRunAt = AnnouncementAutomationService.nextRunAt(schedule);
       await schedule.save();
       ctx.session.announceScheduleDraft = null;
-      return ctx.reply(`✅ Schedule ဖန်တီးပြီးပါပြီ။\n📌 ${schedule.name}\n⏰ Next: ${schedule.nextRunAt.toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}\n🧹 Bot user message: 6h အကြာဖျက်မယ်၊ Channel post မဖျက်ပါ။`, Markup.inlineKeyboard([[Markup.button.callback('📅 Schedule Manager', 'ann_schedule_menu')]]));
+      return ctx.reply(`✅ Schedule ဖန်တီးပြီးပါပြီ။\n📌 ${schedule.name}\n⏰ Next: ${schedule.nextRunAt ? schedule.nextRunAt.toLocaleString('en-GB', { timeZone: 'Asia/Yangon' }) : '—'}\n🧹 Bot user message: 6h အကြာဖျက်မယ်၊ Channel post မဖျက်ပါ။`, Markup.inlineKeyboard([[Markup.button.callback('📅 Schedule Manager', 'ann_schedule_menu')]]));
     } catch (err) {
       console.error('[AnnouncementSchedule] create failed:', err.message);
       return ctx.reply(`❌ Schedule မသိမ်းနိုင်ပါ။ ${err.message.slice(0, 180)}`);
@@ -619,8 +622,9 @@ module.exports = function registerApiManagement(bot) {
     return showScheduleFrequency(ctx);
   });
 
-  bot.action(/^ann_sched_freq:(daily|weekly|monthly)$/, requireRole('MANAGER'), async (ctx) => {
+  bot.action(/^ann_sched_freq:(daily|weekly|monthly|once)$/, requireRole('MANAGER'), async (ctx) => {
     await ctx.answerCbQuery();
+    if (ctx.match[1] === 'once') return showScheduleTime(ctx, 'once');
     if (ctx.match[1] === 'weekly') {
       return ctx.reply('📅 Weekly announce လုပ်မယ့်နေ့ကို ရွေးပါ။', Markup.inlineKeyboard([
         [Markup.button.callback('တနင်္လာ', 'ann_sched_weekday:1'), Markup.button.callback('အင်္ဂါ', 'ann_sched_weekday:2')],
@@ -689,7 +693,10 @@ module.exports = function registerApiManagement(bot) {
     const schedule = await AnnouncementSchedule.findById(ctx.match[1]);
     if (!schedule) return ctx.answerCbQuery('Schedule မတွေ့ပါ', { show_alert: true });
     schedule.isActive = !schedule.isActive;
-    if (schedule.isActive && !schedule.nextRunAt) schedule.nextRunAt = AnnouncementAutomationService.nextRunAt(schedule);
+    if (schedule.isActive && !schedule.nextRunAt && !(schedule.frequency === 'once' && schedule.lastRunAt)) {
+      if (schedule.frequency === 'once' && !schedule.runAt) schedule.runAt = AnnouncementAutomationService.computeOnceRunAt(schedule);
+      schedule.nextRunAt = AnnouncementAutomationService.nextRunAt(schedule);
+    }
     await schedule.save();
     await ctx.answerCbQuery(schedule.isActive ? 'ပြန်ဖွင့်ပြီးပါပြီ' : 'Pause လုပ်ပြီးပါပြီ');
     return showScheduleMenu(ctx);
@@ -946,7 +953,10 @@ module.exports = function registerApiManagement(bot) {
       }
       if (action === 'resume') {
         schedule.isActive = true;
-        if (!schedule.nextRunAt) schedule.nextRunAt = AnnouncementAutomationService.nextRunAt(schedule);
+        if (!schedule.nextRunAt && !(schedule.frequency === 'once' && schedule.lastRunAt)) {
+          if (schedule.frequency === 'once' && !schedule.runAt) schedule.runAt = AnnouncementAutomationService.computeOnceRunAt(schedule);
+          schedule.nextRunAt = AnnouncementAutomationService.nextRunAt(schedule);
+        }
         await schedule.save();
         return ctx.reply('▶️ Schedule ပြန်ဖွင့်ပြီးပါပြီ။');
       }
@@ -962,19 +972,28 @@ module.exports = function registerApiManagement(bot) {
       if (!name || !validTypes.includes(targetType) || !validFrequency.includes(frequency) || !validDestinations.includes(destination)) {
         return ctx.reply('Usage: /annschedule add Name|category|CapCut|daily|09:00|6|both\nTarget type: category/product/account/all; destination: users/channel/both; retention max 48h');
       }
-      const [hourText, minuteText] = String(time || '09:00').split(':');
+      const timeText = String(time || '09:00').trim();
+      const dateTimeMatch = timeText.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/);
+      const [hourText, minuteText] = (dateTimeMatch ? [dateTimeMatch[4], dateTimeMatch[5]] : timeText.split(':'));
       const localHour = Number(hourText); const localMinute = Number(minuteText);
-      if (!Number.isInteger(localHour) || localHour < 0 || localHour > 23 || !Number.isInteger(localMinute) || localMinute < 0 || localMinute > 59) return ctx.reply('Time ကို HH:MM ပုံစံသုံးပါ။');
+      if (!Number.isInteger(localHour) || localHour < 0 || localHour > 23 || !Number.isInteger(localMinute) || localMinute < 0 || localMinute > 59) return ctx.reply('Time ကို HH:MM (once အတွက် YYYY-MM-DD HH:MM လည်းရ) ပုံစံသုံးပါ။');
       const retention = Math.min(Math.max(Number(retentionHours || 0), 0), 48) * 3600;
       const payload = { name, targetType, frequency, localHour, localMinute, retentionSeconds: retention, createdBy: ctx.from.id, destination };
       if (targetType === 'category') payload.category = target;
       if (targetType === 'product') { if (!/^[a-f0-9]{24}$/i.test(target || '')) return ctx.reply('Product ID မမှန်ပါ။'); payload.productIds = [target]; }
       if (targetType === 'account') { if (!/^[a-f0-9]{24}$/i.test(target || '')) return ctx.reply('Account Product ID မမှန်ပါ။'); payload.accountProductIds = [target]; }
       const doc = new AnnouncementSchedule(payload);
+      if (frequency === 'once') {
+        // Persist runAt (Asia/Yangon) and arm nextRunAt from it — without
+        // this a one-time schedule could never become due.
+        doc.runAt = dateTimeMatch
+          ? new Date(Date.UTC(Number(dateTimeMatch[1]), Number(dateTimeMatch[2]) - 1, Number(dateTimeMatch[3]), localHour, localMinute) - 6.5 * 60 * 60_000)
+          : AnnouncementAutomationService.computeOnceRunAt(doc);
+      }
       doc.nextRunAt = AnnouncementAutomationService.nextRunAt(doc);
       await doc.save();
       await auditLog(ctx.from.id, 'ANNOUNCEMENT_SCHEDULE_CREATE', doc._id.toString(), 'System', { targetType, frequency, retentionSeconds: retention });
-      return ctx.reply(`✅ Schedule ဖန်တီးပြီးပါပြီ။\nID: ${doc._id}\nNext: ${doc.nextRunAt.toLocaleString('en-GB', { timeZone: 'Asia/Rangoon' })}`);
+      return ctx.reply(`✅ Schedule ဖန်တီးပြီးပါပြီ။\nID: ${doc._id}\nNext: ${doc.nextRunAt ? doc.nextRunAt.toLocaleString('en-GB', { timeZone: 'Asia/Yangon' }) : '—'}`);
     }
     return ctx.reply('Commands: /annschedule list | add | pause | resume | run | delete');
   });

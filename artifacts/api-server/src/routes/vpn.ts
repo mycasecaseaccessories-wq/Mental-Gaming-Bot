@@ -9,7 +9,7 @@ import { getCollection } from "../lib/mongodb";
 import { telegramAuth } from "../middlewares/telegramAuth";
 import { logger } from "../lib/logger";
 import {
-  GB, MONTH_DAYS, discountPctForMonths, priceForMonths,
+  GB, MONTH_DAYS, discountPctForMonths, priceForMonths, remainingDataGb,
   getVpnConfig, ensureDefaultPlans, issueKey, outlineRequest,
   type ServerDoc, type PlanDoc, type KeyDoc,
 } from "../lib/vpn";
@@ -112,7 +112,10 @@ router.get("/", async (req: Request, res: Response) => {
     const [servers, plans, keys, me] = await Promise.all([
       serversCol.find({ isActive: true }).sort({ createdAt: 1 }).toArray(),
       plansCol.find({ isActive: true }).sort({ displayOrder: 1, priceKs: 1 }).toArray(),
-      keysCol.find({ telegramId: req.storeUser!.telegramId, status: "active" })
+      keysCol.find({
+        telegramId: req.storeUser!.telegramId, status: "active",
+        isDisabled: { $ne: true }, deletePending: { $ne: true },
+      })
         .sort({ createdAt: -1 }).toArray(),
       usersCol.findOne({ _id: req.storeUser!._id }),
     ]);
@@ -229,7 +232,7 @@ router.post("/keys/:id/renew", async (req: Request, res: Response) => {
     if (!keyId) return res.status(400).json({ error: "Invalid key id" });
     const keysCol = await getCollection<KeyDoc>("outlinekeys");
     const key = await keysCol.findOne({ _id: keyId, telegramId: req.storeUser!.telegramId });
-    if (!key || !key.planId || key.status !== "active" || (key as { isDisabled?: boolean }).isDisabled) {
+    if (!key || !key.planId || key.status !== "active" || key.isDisabled || key.deletePending) {
       return res.status(404).json({ error: "Key not renewable" });
     }
     const [plan, cfg, server] = await Promise.all([
@@ -291,7 +294,8 @@ router.post("/keys/:id/region", async (req: Request, res: Response) => {
     if (!key) return res.status(404).json({ error: "Key not found" });
     if (
       key.status !== "active" ||
-      (key as { isDisabled?: boolean }).isDisabled ||
+      key.isDisabled ||
+      key.deletePending ||
       (key.expiresAt && new Date(key.expiresAt) <= new Date())
     ) {
       return res.status(409).json({ error: "Only an active, unexpired key can change region" });
@@ -308,22 +312,62 @@ router.post("/keys/:id/region", async (req: Request, res: Response) => {
         : Promise.resolve(null),
     ]);
     if (!target) return res.status(503).json({ error: "Region not available" });
+    // Carry over REMAINING data only. The new server counts usage from
+    // zero, so issuing the original full limit would reset the allowance.
+    // Best-effort fresh usage from the source; never below the DB figure.
+    let usedBytes = key.usedBytes || 0;
+    if (key.dataLimitGb && source) {
+      const metrics = await outlineRequest<{ bytesTransferredByUserId?: Record<string, number> }>(
+        source, "GET", "/metrics/transfer"
+      ).catch(() => null);
+      const fresh = metrics?.bytesTransferredByUserId?.[key.keyId];
+      if (fresh !== undefined) usedBytes = Math.max(usedBytes, fresh || 0);
+    }
+    const remainingGb = remainingDataGb(key.dataLimitGb, usedBytes);
+    if (remainingGb !== null && remainingGb <= 0) {
+      return res.status(409).json({ error: "Data allowance exhausted" });
+    }
     const remainingDays = key.expiresAt
       ? Math.max(1, Math.ceil((new Date(key.expiresAt).getTime() - Date.now()) / 86400000))
       : null;
     const newKey = await issueKey({
       userId: req.storeUser!._id, telegramId: req.storeUser!.telegramId,
       server: target, plan, isFree: key.isFree, months: key.months || 1,
-      pricePaidKs: 0, dataLimitGb: key.dataLimitGb, durationDays: remainingDays,
+      // New key's limit IS the remaining allowance; usedBytes starts at 0,
+      // matching how the new server counts. Expiry unchanged below.
+      pricePaidKs: 0, dataLimitGb: remainingGb, durationDays: remainingDays,
     });
     await keysCol.updateOne(
       { _id: newKey._id },
-      { $set: { expiresAt: key.expiresAt, usedBytes: key.usedBytes || 0 } }
+      { $set: { expiresAt: key.expiresAt, usedBytes: 0 } }
     );
+    // Delete the old server key; on failure keep deletePending so the bot
+    // cron retries instead of leaving two live keys. 404 = already gone.
+    let deleteError = source ? "" : "server_not_found";
     if (source) {
-      await outlineRequest(source, "DELETE", `/access-keys/${key.keyId}`).catch(() => {});
+      await outlineRequest(source, "DELETE", `/access-keys/${key.keyId}`)
+        .catch((err: Error) => {
+          if (!/^Outline API 404\b/.test(err.message)) deleteError = err.message;
+        });
     }
-    await keysCol.updateOne({ _id: key._id }, { $set: { status: "revoked", isDisabled: true } });
+    await keysCol.updateOne(
+      { _id: key._id },
+      deleteError
+        ? {
+            $set: {
+              status: "revoked", isDisabled: true, deletePending: true,
+              deleteLastError: deleteError.slice(0, 300),
+              deleteLastAttemptAt: new Date(), updatedAt: new Date(),
+            },
+            $inc: { deleteAttempts: 1 },
+          }
+        : {
+            $set: {
+              status: "revoked", isDisabled: true, deletePending: false,
+              deleteLastError: "", deleteLastAttemptAt: new Date(), updatedAt: new Date(),
+            },
+          }
+    );
     const updated = await keysCol.findOne({ _id: newKey._id });
     return res.json({ key: await publicKey(updated!) });
   } catch (err) {

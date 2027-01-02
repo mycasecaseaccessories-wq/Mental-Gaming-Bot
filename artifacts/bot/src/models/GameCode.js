@@ -12,6 +12,16 @@ const gameCodeSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      // Unique: the same credential must never be stocked (and therefore
+      // sold) twice. The API server ensures the same index on the shared
+      // `gamecodes` collection.
+      // PRE-CHECK before deploying on existing data: find duplicates with
+      //   db.gamecodes.aggregate([{ $group: { _id: '$code', n: { $sum: 1 } } },
+      //                           { $match: { n: { $gt: 1 } } }])
+      // and remove/merge duplicate rows first — index creation fails while
+      // duplicates exist, and addDigitalCodes insertMany will reject
+      // duplicate codes in a batch.
+      unique: true,
       comment: 'The actual gift card code or digital key',
     },
     isUsed: {

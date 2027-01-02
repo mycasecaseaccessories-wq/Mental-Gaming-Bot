@@ -149,6 +149,9 @@ interface OrderDoc {
   promoDiscount?: number;
   quantity?: number;
   unitPrice?: number | null;
+  reservationUnits?: number;
+  reservationReleasedAt?: Date | null;
+  deliveredData?: string | null;
   idempotencyKey?: string;
   transactionId?: string | null;
   balanceAfter?: number;
@@ -222,15 +225,6 @@ function effectivePrice(p: ProductDoc): number {
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-// Run one compensation step without letting its failure skip the others.
-async function runCompensation(label: string, fn: () => Promise<void>): Promise<void> {
-  try {
-    await fn();
-  } catch (err) {
-    logger.error({ err }, `order compensation failed: ${label}`);
-  }
 }
 
 function tierDiscountPct(tier: StoreUser["membershipTier"]): number {
@@ -896,210 +890,297 @@ router.post("/orders", async (req: Request, res: Response) => {
 
   const wallet: "KS" = "KS";
   const balanceField = "balanceKS";
-  const currentBalance = u.balanceKS;
 
   const users = await getCollection<StoreUser>("users");
   const txs = await getCollection<TxDoc>("transactions");
   const promos = await getCollection<PromoDoc>("promos");
   const now = new Date();
   const orderId = new ObjectId();
+  const unitPrice = baseAmount;
 
   // ── Promo code (optional) ───────────────────────────────────────────────────
-  // Consume atomically BEFORE debiting so a race can never double-apply a code.
-  let promoDiscount = 0;
-  let promoCodeApplied: string | null = null;
-  let consumedPromoId: ObjectId | null = null;
+  // Validate WITH product scope before the transaction: a product/category
+  // scoped code (e.g. a giveaway 100%-off coupon) must never validate for a
+  // different product. Consumption re-enforces every rule atomically inside
+  // the transaction below.
+  let validatedPromo: PromoDoc | null = null;
+  interface GiveawayClaimDoc {
+    _id: ObjectId;
+    couponId?: ObjectId | null;
+    shopStockReserved?: boolean;
+    shopStockConsumed?: boolean;
+  }
+  let giveawayClaim: GiveawayClaimDoc | null = null;
   const rawPromo = typeof body.promoCode === "string" ? body.promoCode.trim() : "";
   if (rawPromo) {
-    const v = await validatePromo(rawPromo, u._id, totalFinalAmount);
+    const v = await validatePromo(rawPromo, u._id, totalFinalAmount, {
+      productId: product._id,
+      category: product.category,
+    });
     if (!v.valid || !v.promo) {
       return res.status(400).json({ error: v.error || "Invalid promo code" });
     }
-    // Atomic consume — every rule (active, not-yet-used, max uses, expiry, min
-    // order) is enforced in the filter itself so admin edits or races between
-    // validate and consume cannot slip through.
-    const consumed = await promos.findOneAndUpdate(
-      {
-        _id: v.promo._id,
-        isActive: true,
-        "usedBy.userId": { $ne: u._id },
-        $and: [
-          { $or: [{ restrictedToUserId: null }, { restrictedToUserId: { $exists: false } }, { restrictedToUserId: u._id }] },
-        ],
-        $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }],
-        $expr: {
-          $and: [
-            {
-              $or: [
-                { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
-                { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] },
+    validatedPromo = v.promo;
+    // Shop-giveaway coupons are personal 100%-off codes for exactly ONE unit
+    // (one unit of stock was reserved at claim time). Mirrors bot
+    // OrderService.assertGiveawayCouponQuantity: quantity > 1 would hand out
+    // the extra units free.
+    const claims = await getCollection<GiveawayClaimDoc>("accountgiveawayclaims");
+    giveawayClaim = await claims.findOne({ couponId: validatedPromo._id });
+    if (giveawayClaim && quantity !== 1) {
+      return res.status(400).json({
+        error:
+          "Giveaway coupon can only be used for quantity 1. Please order 1 unit with this coupon.",
+      });
+    }
+  }
+
+  // ── Atomic order placement ──────────────────────────────────────────────────
+  // Promo consumption, giveaway-reservation claim, stock reservation, wallet
+  // debit, order insert and ledger insert run in ONE MongoDB transaction
+  // (mirrors bot OrderService.createOrder). Previously these were separate
+  // writes with best-effort compensation: a process crash after the debit
+  // but before the order insert took the customer's money with no order,
+  // and a crash after stock reservation leaked stock. A transaction makes
+  // the whole placement all-or-nothing. The shared DB already requires
+  // transaction support for the bot's createOrder.
+  interface OrderFailure extends Error {
+    status?: number;
+    body?: Record<string, unknown>;
+  }
+  const fail = (status: number, body: Record<string, unknown>): OrderFailure =>
+    Object.assign(new Error(String(body["error"] ?? "Order failed")), { status, body });
+
+  let placed: {
+    payableAmount: number;
+    promoDiscount: number;
+    promoCodeApplied: string | null;
+    balanceAfter: number;
+  } | null = null;
+
+  const client = await getClient();
+  const session = client.startSession();
+  try {
+    await session.withTransaction(async () => {
+      placed = null;
+      let promoDiscount = 0;
+      let promoCodeApplied: string | null = null;
+      let usedGiveawayReservation = false;
+
+      if (validatedPromo) {
+        // Atomic consume — every rule (active, per-user limit, max uses,
+        // expiry, min order, restricted user, product/category scope) is
+        // enforced in the filter itself so admin edits or races between
+        // validate and consume cannot slip through.
+        const consumed = await promos.findOneAndUpdate(
+          {
+            _id: validatedPromo._id,
+            isActive: true,
+            $and: [
+              {
+                $or: [
+                  { restrictedToUserId: null },
+                  { restrictedToUserId: { $exists: false } },
+                  { restrictedToUserId: u._id },
+                ],
+              },
+              {
+                $or: [
+                  // 'all', missing/null, or unknown scope = applies to all
+                  // (bot Promo.appliesToProduct semantics).
+                  { scopeType: { $nin: ["category", "product"] } },
+                  {
+                    scopeType: "category",
+                    scopeCategories: {
+                      $elemMatch: {
+                        $regex: `^${escapeRegExp(product.category || "")}$`,
+                        $options: "i",
+                      },
+                    },
+                  },
+                  { scopeType: "product", scopeProducts: product._id },
+                ],
+              },
+            ],
+            $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }],
+            $expr: {
+              $and: [
+                {
+                  $or: [
+                    { $eq: [{ $ifNull: ["$maxUses", null] }, null] },
+                    { $lt: [{ $ifNull: ["$currentUses", 0] }, "$maxUses"] },
+                  ],
+                },
+                { $lte: [{ $ifNull: ["$minOrderAmount", 0] }, totalFinalAmount] },
+                // Per-user limit as a count (bot applyPromo), read from the
+                // document itself so a lowered limit applies immediately.
+                {
+                  $lt: [
+                    {
+                      $size: {
+                        $filter: {
+                          input: { $ifNull: ["$usedBy", []] },
+                          as: "used",
+                          cond: { $eq: ["$$used.userId", u._id] },
+                        },
+                      },
+                    },
+                    {
+                      $cond: [
+                        { $gt: [{ $ifNull: ["$perUserLimit", 1] }, 0] },
+                        { $ifNull: ["$perUserLimit", 1] },
+                        1,
+                      ],
+                    },
+                  ],
+                },
               ],
             },
-            { $lte: [{ $ifNull: ["$minOrderAmount", 0] }, totalFinalAmount] },
-          ],
+          } as never,
+          { $push: { usedBy: { userId: u._id, usedAt: now } }, $inc: { currentUses: 1 } },
+          { returnDocument: "after", session }
+        );
+        if (!consumed) {
+          throw fail(409, { error: "Promo code is no longer available" });
+        }
+        // Recompute the discount from the authoritative post-consume
+        // document, not the validation snapshot.
+        promoDiscount = Math.max(
+          0,
+          Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount)
+        );
+        promoCodeApplied = consumed.code;
+
+        // Consume the giveaway claim-time stock reservation instead of
+        // decrementing stock a second time (bot OrderService parity). If
+        // the reservation was already consumed, fall through to the normal
+        // stock reservation below, exactly like the bot.
+        if (giveawayClaim?.shopStockReserved && !giveawayClaim.shopStockConsumed) {
+          const claims = await getCollection<GiveawayClaimDoc>("accountgiveawayclaims");
+          const claimed = await claims.findOneAndUpdate(
+            {
+              _id: giveawayClaim._id,
+              shopStockReserved: true,
+              shopStockConsumed: false,
+            },
+            { $set: { shopStockConsumed: true } },
+            { returnDocument: "after", session }
+          );
+          usedGiveawayReservation = !!claimed;
+        }
+      }
+
+      const payableAmount = Math.max(0, totalFinalAmount - promoDiscount);
+
+      // Units of finite stock this order holds. Persisted on the order so
+      // cancel/refund paths restore the FULL quantity (previously Mini App
+      // orders carried no reservationUnits and bot cancel restored only 1).
+      const reservationUnits =
+        product.stockCount === -1 || usedGiveawayReservation ? 0 : quantity;
+      if (reservationUnits > 0) {
+        const reserved = await products.updateOne(
+          {
+            _id: product._id,
+            isActive: true,
+            status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
+            stockCount: { $gte: quantity },
+          },
+          { $inc: { stockCount: -quantity } },
+          { session }
+        );
+        if (reserved.modifiedCount !== 1) {
+          throw fail(409, { error: "Not enough stock for the requested quantity" });
+        }
+      }
+
+      // Fresh balance inside the transaction for an accurate 402 body.
+      const freshUser = await users.findOne({ _id: u._id }, { session });
+      const freshBalance = freshUser?.balanceKS ?? u.balanceKS;
+      if (freshBalance < payableAmount) {
+        throw fail(402, {
+          error: "Not enough wallet balance",
+          needed: payableAmount,
+          balance: freshBalance,
+        });
+      }
+
+      // Atomic debit: conditional update on balance prevents overspend race.
+      const debited = await users.findOneAndUpdate(
+        { _id: u._id, [balanceField]: { $gte: payableAmount } },
+        { $inc: { [balanceField]: -payableAmount }, $set: { lastActive: now } },
+        { returnDocument: "after", session }
+      );
+      if (!debited) {
+        throw fail(402, { error: "Balance changed, please retry" });
+      }
+      const balanceAfter = debited.balanceKS;
+      const balanceBefore = balanceAfter + payableAmount;
+
+      // Legacy gameId/zoneId: extract from checkoutData for backward-compat.
+      const legacyGameId = checkoutData.find((d) => d.key === "game_id")?.value
+        ?? legacyGameIdInput?.trim()
+        ?? null;
+      const legacyZoneId = checkoutData.find((d) => d.key === "zone_id")?.value
+        ?? legacyZoneIdInput?.trim()
+        ?? null;
+
+      const orderDoc: OrderDoc = {
+        _id: orderId,
+        userId: u._id,
+        productId: product._id,
+        amount: payableAmount,
+        originalAmount: baseAmount * quantity,
+        tierDiscount: tierDiscount * quantity,
+        tierDiscountPct: tierPct,
+        promoCode: promoCodeApplied,
+        promoDiscount,
+        status: "Pending",
+        productType: product.productType,
+        gameId: legacyGameId,
+        zoneId: legacyZoneId,
+        gameName: product.name,
+        catalogId: product.catalogId ?? null,
+        catalogName,
+        quantity,
+        unitPrice,
+        reservationUnits,
+        reservationReleasedAt: null,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        transactionId: `ORD-${orderId.toString()}`,
+        balanceAfter,
+        checkoutData,
+        timestamp: now,
+        notes: "Placed via Mini App",
+      };
+
+      await orders.insertOne(orderDoc, { session });
+      await txs.insertOne(
+        {
+          _id: new ObjectId(),
+          userId: u._id,
+          type: "Purchase",
+          wallet,
+          amount: -payableAmount,
+          balanceBefore,
+          balanceAfter,
+          txId: `ORD-${orderId.toString()}`,
+          status: "Completed",
+          paymentMethod: null,
+          description: `Order ${orderId.toString()} — ${product.name}${quantity > 1 ? ` x${quantity}` : ""}${promoCodeApplied ? ` (promo ${promoCodeApplied})` : ""}`,
+          createdAt: now,
+          timestamp: now,
         },
-      },
-      { $push: { usedBy: { userId: u._id, usedAt: now } }, $inc: { currentUses: 1 } },
-      { returnDocument: "after" }
-    );
-    if (!consumed) {
-      return res.status(409).json({ error: "Promo code is no longer available" });
-    }
-    // Recompute the discount from the authoritative post-consume document, not
-    // the pre-consume validation snapshot, so the charged amount always matches
-    // the promo's current value/type.
-    promoDiscount = Math.max(
-      0,
-      Math.min(calcPromoDiscount(consumed, totalFinalAmount), totalFinalAmount)
-    );
-    promoCodeApplied = consumed.code;
-    consumedPromoId = consumed._id;
-  }
-
-  const rollbackPromo = async (): Promise<void> => {
-    if (!consumedPromoId) return;
-    try {
-      await promos.updateOne(
-        { _id: consumedPromoId },
-        { $pull: { usedBy: { userId: u._id } }, $inc: { currentUses: -1 } }
+        { session }
       );
-    } catch (err) {
-      logger.error({ err }, "promo rollback failed");
-    }
-  };
 
-  const payableAmount = Math.max(0, totalFinalAmount - promoDiscount);
-
-  if (currentBalance < payableAmount) {
-    await runCompensation("rollbackPromo", rollbackPromo);
-    return res.status(402).json({
-      error: "Not enough wallet balance",
-      needed: payableAmount,
-      balance: currentBalance,
+      placed = { payableAmount, promoDiscount, promoCodeApplied, balanceAfter };
     });
-  }
-
-  // Reserve finite stock BEFORE charging the wallet. The quantity is part of
-  // the atomic filter, so concurrent buyers can never oversell the last units.
-  let stockReserved = false;
-  const restoreStock = async (): Promise<void> => {
-    if (!stockReserved || product.stockCount === -1) return;
-    stockReserved = false;
-    try {
-      await products.updateOne(
-        { _id: product._id },
-        { $inc: { stockCount: quantity } },
-      );
-    } catch (err) {
-      logger.error({ err }, "stock restore failed");
-    }
-  };
-
-  if (product.stockCount !== -1) {
-    const reserved = await products.updateOne(
-      {
-        _id: product._id,
-        isActive: true,
-        status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
-        stockCount: { $gte: quantity },
-      },
-      { $inc: { stockCount: -quantity } },
-    );
-    if (reserved.modifiedCount !== 1) {
-      await runCompensation("rollbackPromo", rollbackPromo);
-      return res.status(409).json({ error: "Not enough stock for the requested quantity" });
-    }
-    stockReserved = true;
-  }
-
-  // Atomic debit: conditional update on balance prevents overspend race.
-  const debited = await users.findOneAndUpdate(
-    { _id: u._id, [balanceField]: { $gte: payableAmount } },
-    { $inc: { [balanceField]: -payableAmount }, $set: { lastActive: now } },
-    { returnDocument: "after" }
-  );
-  if (!debited) {
-    await runCompensation("restoreStock", restoreStock);
-    await runCompensation("rollbackPromo", rollbackPromo);
-    return res.status(402).json({ error: "Balance changed, please retry" });
-  }
-  const balanceAfter = debited.balanceKS;
-  const balanceBefore = balanceAfter + payableAmount;
-
-  // Legacy gameId/zoneId: extract from checkoutData for backward-compat fields
-  const legacyGameId = checkoutData.find((d) => d.key === "game_id")?.value
-    ?? legacyGameIdInput?.trim()
-    ?? null;
-  const legacyZoneId = checkoutData.find((d) => d.key === "zone_id")?.value
-    ?? legacyZoneIdInput?.trim()
-    ?? null;
-
-  const unitPrice = baseAmount;
-
-  const orderDoc: OrderDoc = {
-    _id: orderId,
-    userId: u._id,
-    productId: product._id,
-    amount: payableAmount,
-    originalAmount: baseAmount * quantity,
-    tierDiscount: tierDiscount * quantity,
-    tierDiscountPct: tierPct,
-    promoCode: promoCodeApplied,
-    promoDiscount,
-    status: "Pending",
-    productType: product.productType,
-    gameId: legacyGameId,
-    zoneId: legacyZoneId,
-    gameName: product.name,
-    catalogId: product.catalogId ?? null,
-    catalogName,
-    quantity,
-    unitPrice,
-    ...(idempotencyKey ? { idempotencyKey } : {}),
-    transactionId: `ORD-${orderId.toString()}`,
-    balanceAfter,
-    checkoutData,
-    timestamp: now,
-    notes: "Placed via Mini App",
-  };
-
-  try {
-    await orders.insertOne(orderDoc);
-    await txs.insertOne({
-      _id: new ObjectId(),
-      userId: u._id,
-      type: "Purchase",
-      wallet,
-      amount: -payableAmount,
-      balanceBefore,
-      balanceAfter,
-      txId: `ORD-${orderId.toString()}`,
-      status: "Completed",
-      paymentMethod: null,
-      description: `Order ${orderId.toString()} — ${product.name}${quantity > 1 ? ` x${quantity}` : ""}${promoCodeApplied ? ` (promo ${promoCodeApplied})` : ""}`,
-      createdAt: now,
-      timestamp: now,
-    });
-
-    // Stock was already reserved atomically before the wallet debit.
-    stockReserved = false;
   } catch (err) {
-    // Compensating refund — keep wallet, stock, and promo state whole if an
-    // order/transaction write fails.
-    await runCompensation("refund", async () => {
-      await users.updateOne(
-        { _id: u._id },
-        { $inc: { [balanceField]: payableAmount } }
-      );
-    });
-    await runCompensation("restoreStock", restoreStock);
-    await runCompensation("deleteOrder", async () => {
-      await orders.deleteOne({ _id: orderId });
-    });
-    await runCompensation("rollbackPromo", rollbackPromo);
+    const failure = err as OrderFailure & { code?: number };
     // Concurrent duplicate with same Idempotency-Key: the unique index
-    // rejected our insert after compensation — return the winner's order.
-    if ((err as { code?: number })?.code === 11000 && idempotencyKey) {
+    // rejected our insert and the transaction aborted (no money moved) —
+    // return the winner's order.
+    if (failure?.code === 11000 && idempotencyKey) {
       const existing = await orders.findOne({ userId: u._id, idempotencyKey });
       if (existing) {
         return res.status(200).json({
@@ -1115,8 +1196,16 @@ router.post("/orders", async (req: Request, res: Response) => {
         });
       }
     }
+    if (failure?.status && failure?.body) {
+      return res.status(failure.status).json(failure.body);
+    }
     throw err;
+  } finally {
+    await session.endSession();
   }
+
+  if (!placed) throw new Error("Order placement did not complete");
+  const { payableAmount, promoDiscount, promoCodeApplied, balanceAfter } = placed;
 
   // Touch client only for connection liveness check (no-op if already there).
   void getClient();
@@ -1203,6 +1292,8 @@ router.get("/orders/:id", async (req: Request, res: Response) => {
     checkoutData: o.checkoutData ?? [],
     quantity: o.quantity ?? 1,
     unitPrice: o.unitPrice ?? null,
+    // Digital codes / delivery payload, only once the order is delivered.
+    deliveredData: o.status === "Success" ? (o.deliveredData ?? null) : null,
     statusHistory: (o.statusHistory ?? []).map((entry) => ({
       status: entry.status,
       at: entry.at,

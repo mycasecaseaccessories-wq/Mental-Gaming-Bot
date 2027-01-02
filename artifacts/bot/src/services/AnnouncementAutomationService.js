@@ -7,7 +7,7 @@ const Catalog = require('../models/Catalog');
 const AccountProduct = require('../models/AccountProduct');
 const BroadcastService = require('./BroadcastService');
 
-const MMT_TIME_ZONE = 'Asia/Rangoon';
+const MMT_TIME_ZONE = 'Asia/Yangon';
 const CLAIM_STALE_MS = 15 * 60 * 1000;
 
 function localParts(date = new Date()) {
@@ -22,8 +22,31 @@ function localParts(date = new Date()) {
   };
 }
 
+/**
+ * Resolve a one-time schedule's runAt (Asia/Yangon): the persisted runAt
+ * when present, otherwise the next occurrence of localHour:localMinute
+ * Yangon time strictly after `from`. Returns null when neither is set.
+ */
+function computeOnceRunAt(schedule, from = new Date()) {
+  if (schedule.runAt) {
+    const runAt = new Date(schedule.runAt);
+    if (!Number.isNaN(runAt.getTime())) return runAt;
+  }
+  if (schedule.localHour == null) return null;
+  const local = localParts(from);
+  const offsetMs = 6.5 * 60 * 60_000;
+  const candidate = new Date(Date.UTC(
+    local.year, local.month - 1, local.day,
+    Number(schedule.localHour), Number(schedule.localMinute || 0),
+  ));
+  if (candidate.getTime() <= from.getTime() + offsetMs) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+  return new Date(candidate.getTime() - offsetMs);
+}
+
 function nextRunAt(schedule, from = new Date()) {
-  if (schedule.frequency === 'once') return schedule.runAt || null;
+  if (schedule.frequency === 'once') return computeOnceRunAt(schedule, from);
   const local = localParts(from);
   const offsetMs = 6.5 * 60 * 60_000;
   if (schedule.frequency === 'daily' || schedule.frequency === 'weekly' || schedule.frequency === 'monthly') {
@@ -270,6 +293,28 @@ function retryRunAt(schedule, failedCount = 1, from = new Date()) {
 }
 
 async function runDueSchedules(telegram) {
+  // Backfill one-time schedules persisted without runAt/nextRunAt (the
+  // /annschedule add path used to drop runAt, so they could never run):
+  // persist the resolved Yangon runAt and arm nextRunAt. Completed once
+  // schedules have lastRunAt set and are never re-armed.
+  try {
+    const unarmed = await AnnouncementSchedule.find({
+      isActive: true,
+      frequency: 'once',
+      nextRunAt: null,
+      lastRunAt: null,
+    }).limit(50).lean();
+    for (const s of unarmed) {
+      const runAt = computeOnceRunAt(s);
+      if (!runAt) continue;
+      await AnnouncementSchedule.updateOne(
+        { _id: s._id, frequency: 'once', nextRunAt: null, lastRunAt: null },
+        { $set: { runAt, nextRunAt: runAt } },
+      );
+    }
+  } catch (err) {
+    console.error('[AnnouncementAutomation] once-schedule backfill failed:', err.message);
+  }
   const now = new Date();
   const candidates = await AnnouncementSchedule.find({
     isActive: true,
@@ -336,17 +381,29 @@ async function runScheduleById(id, telegram) {
   );
   if (!claimed) return { completed: 0, failed: 0, skipped: 1, reason: 'already_running_or_missing' };
   const original = { isActive: claimed.isActive, nextRunAt: claimed.nextRunAt };
+  let outcome = 'failed';
   try {
     const result = await runSchedule(claimed, token, telegram);
+    outcome = result.skipped ? 'skipped' : 'completed';
     return { completed: result.skipped ? 0 : 1, failed: 0, skipped: result.skipped ? 1 : 0, ...result };
   } catch (err) {
     return { completed: 0, failed: 1, skipped: 0, error: err.message };
   } finally {
-    // Restore schedule phase; claim fields are already released by the run.
-    await AnnouncementSchedule.updateOne(
-      { _id: id, claimToken: { $ne: token } },
-      { $set: original },
-    ).catch(() => {});
+    // Preserve the schedule phase ONLY for a successful/skipped manual run
+    // of a recurring schedule whose next run is still in the future.
+    // Never undo a one-time completion (nextRunAt=null), an auto-pause
+    // after exhausted failures (isActive=false), or a failure backoff —
+    // restoring those re-armed the schedule and duplicated the send.
+    const preservePhase = claimed.frequency !== 'once'
+      && outcome !== 'failed'
+      && original.nextRunAt
+      && new Date(original.nextRunAt).getTime() > Date.now();
+    if (preservePhase) {
+      await AnnouncementSchedule.updateOne(
+        { _id: id, claimToken: { $ne: token }, isActive: original.isActive },
+        { $set: original },
+      ).catch(() => {});
+    }
   }
 }
 
@@ -394,4 +451,4 @@ async function cleanupDeliveries(telegram) {
   return { considered: due.length, deleted: deleted + alreadyGone, failed };
 }
 
-module.exports = { localParts, nextRunAt, retryRunAt, resolveTargets, runDueSchedules, runScheduleById, cleanupDeliveries, getRotationCategories };
+module.exports = { localParts, nextRunAt, computeOnceRunAt, retryRunAt, resolveTargets, runDueSchedules, runScheduleById, cleanupDeliveries, getRotationCategories };

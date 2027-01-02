@@ -52,7 +52,7 @@ function keyCardText(key) {
   const server = key.serverId || {};
   const plan = key.planId || {};
   const usedGb = ((key.usedBytes || 0) / Vpn.GB).toFixed(1);
-  const total = key.dataLimitGb ? `${key.dataLimitGb}GB` : 'Unlimited';
+  const total = key.dataLimitGb ? `${Number(key.dataLimitGb.toFixed(1))}GB` : 'Unlimited';
   const left = Vpn.daysLeft(key.expiresAt);
   const expiry = key.expiresAt ? new Date(key.expiresAt).toISOString().slice(0, 10) : '—';
   return (
@@ -65,7 +65,7 @@ function keyCardText(key) {
 }
 
 async function myKeys(ctx, mode = 'keys') {
-  const keys = await OutlineKey.find({ telegramId: ctx.from.id, status: 'active' })
+  const keys = await OutlineKey.find({ telegramId: ctx.from.id, status: 'active', isDisabled: { $ne: true }, deletePending: { $ne: true } })
     .populate('serverId').populate('planId').sort({ createdAt: -1 });
   if (!keys.length) {
     return ctx.reply(

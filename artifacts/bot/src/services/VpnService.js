@@ -81,6 +81,48 @@ function dueNotifications(key, now = new Date()) {
   return due;
 }
 
+/**
+ * Data allowance left on a key, in GB (null = unlimited). Region change
+ * must issue the new server key with THIS limit: Outline counts usage
+ * from zero on the new server, so re-issuing the full original limit
+ * would hand back data the customer already used.
+ */
+function remainingDataGb(dataLimitGb, usedBytes) {
+  if (!dataLimitGb) return null;
+  return Math.max(0, dataLimitGb - (usedBytes || 0) / GB);
+}
+
+/**
+ * True when the Outline server key is gone (or deletion is in flight):
+ * expired/revoked/exhausted keys have their server key deleted by cron
+ * or revoke, so admin extend/reset must never flip them back to active —
+ * the customer would see a live key that cannot connect.
+ */
+function isServerKeyGone(key) {
+  return !key || key.status !== 'active' || Boolean(key.isDisabled) || Boolean(key.deletePending);
+}
+
+/**
+ * Record a server-key deletion attempt on the DB doc. Terminal status is
+ * set immediately (so the key can never be renewed/extended/resurrected),
+ * but a failed delete keeps deletePending=true so cron retries the
+ * Outline DELETE until it succeeds instead of forgetting a live key.
+ */
+function applyDeleteResult(key, res, terminalStatus) {
+  key.status = terminalStatus;
+  key.isDisabled = true;
+  key.deleteLastAttemptAt = new Date();
+  if (res && res.ok) {
+    key.deletePending = false;
+    key.deleteLastError = '';
+  } else {
+    key.deletePending = true;
+    key.deleteAttempts = (key.deleteAttempts || 0) + 1;
+    key.deleteLastError = String((res && res.error) || 'delete failed').slice(0, 300);
+  }
+  return key;
+}
+
 // ── DB helpers ──────────────────────────────────────────────────────────────
 
 async function ensureDefaultPlans() {
@@ -186,7 +228,7 @@ async function purchase(user, { serverId, planId, months }) {
 async function renew(user, keyId, months) {
   const cfg = await OutlineFreeConfig.get();
   const key = await OutlineKey.findOne({ _id: keyId, telegramId: user.telegramId }).populate('serverId').populate('planId');
-  if (!key || !key.planId || key.status !== 'active' || key.isDisabled) return { ok: false, reason: 'not_renewable' };
+  if (!key || !key.planId || isServerKeyGone(key)) return { ok: false, reason: 'not_renewable' };
   const total = priceForMonths(key.planId.priceKs, months, cfg);
   if (total <= 0) return { ok: false, reason: 'invalid_price', total };
   if ((user.balanceKS || 0) < total) {
@@ -222,39 +264,58 @@ async function renew(user, keyId, months) {
 async function changeRegion(user, keyId, targetServerId) {
   const key = await OutlineKey.findOne({ _id: keyId, telegramId: user.telegramId }).populate('serverId').populate('planId');
   if (!key) return { ok: false, reason: 'key_not_found' };
-  if (key.status !== 'active' || key.isDisabled || (key.expiresAt && new Date(key.expiresAt) <= new Date())) {
+  if (isServerKeyGone(key) || (key.expiresAt && new Date(key.expiresAt) <= new Date())) {
     return { ok: false, reason: 'key_not_active' };
   }
   const target = await OutlineServer.findOne({ _id: targetServerId, isActive: true });
   if (!target) return { ok: false, reason: 'server_not_found' };
   if (String(target._id) === String(key.serverId._id)) return { ok: false, reason: 'same_region' };
+  // Carry over REMAINING data only. The new server counts usage from
+  // zero, so issuing the original full limit would reset the allowance.
+  // Best-effort fresh usage from the source server; never below the DB
+  // figure, so a stale/failed fetch cannot grant extra data.
+  let usedBytes = key.usedBytes || 0;
+  if (key.dataLimitGb) {
+    const src = serverApi(key.serverId);
+    const usageRes = await OutlineService.getUsage(src.apiUrl, src.certSha256).catch(() => null);
+    if (usageRes && usageRes.ok && usageRes.usage[key.keyId] !== undefined) {
+      usedBytes = Math.max(usedBytes, usageRes.usage[key.keyId] || 0);
+    }
+  }
+  const remainingGb = remainingDataGb(key.dataLimitGb, usedBytes);
+  if (remainingGb !== null && remainingGb <= 0) return { ok: false, reason: 'data_exhausted' };
   const remainingDays = key.expiresAt
     ? Math.max(1, Math.ceil((new Date(key.expiresAt) - Date.now()) / 86400000))
     : null;
   const newKey = await issueKey({
     user, server: target, plan: key.planId, isFree: key.isFree,
     months: key.months, pricePaidKs: 0,
-    dataLimitGb: key.dataLimitGb, durationDays: remainingDays,
+    // New key's limit IS the remaining allowance and its usedBytes starts
+    // at 0, matching how the new server counts. Expiry unchanged below.
+    dataLimitGb: remainingGb, durationDays: remainingDays,
   });
   newKey.expiresAt = key.expiresAt;
-  newKey.usedBytes = key.usedBytes || 0;
+  newKey.usedBytes = 0;
   await newKey.save();
   const { apiUrl, certSha256 } = serverApi(key.serverId);
-  await OutlineService.deleteKey(apiUrl, key.keyId, certSha256).catch(() => {});
-  key.status = 'revoked';
-  key.isDisabled = true;
+  const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
+    .catch((err) => ({ ok: false, error: err.message }));
+  // If the old server key could not be deleted it is still usable —
+  // keep it deletePending so cron retries instead of leaving two live keys.
+  applyDeleteResult(key, del, 'revoked');
   await key.save();
   return { ok: true, key: newKey };
 }
 
 async function revokeKey(key) {
   const server = key.serverId && key.serverId.apiUrl ? key.serverId : await OutlineServer.findById(key.serverId);
+  let del = { ok: false, error: 'server_not_found' };
   if (server) {
     const { apiUrl, certSha256 } = serverApi(server);
-    await OutlineService.deleteKey(apiUrl, key.keyId, certSha256).catch(() => {});
+    del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
+      .catch((err) => ({ ok: false, error: err.message }));
   }
-  key.status = 'revoked';
-  key.isDisabled = true;
+  applyDeleteResult(key, del, 'revoked');
   await key.save();
   return key;
 }
@@ -265,28 +326,36 @@ async function revokeKey(key) {
  */
 async function syncAllServers() {
   const notifications = [];
+  const attemptedDeletes = new Set();
   const servers = await OutlineServer.find({ isActive: true });
+  const serverById = new Map(servers.map((s) => [String(s._id), s]));
   for (const server of servers) {
     const { apiUrl, certSha256 } = serverApi(server);
-    const usageRes = await OutlineService.getUsage(apiUrl, certSha256);
+    const usageRes = await OutlineService.getUsage(apiUrl, certSha256)
+      .catch((err) => ({ ok: false, usage: {}, error: err.message }));
     server.isOnline = usageRes.ok;
     server.lastCheckedAt = new Date();
     const activeCount = await OutlineKey.countDocuments({ serverId: server._id, status: 'active' });
     server.loadPercent = Math.min(100, Math.round((activeCount / (server.capacityKeys || 200)) * 100));
     await server.save().catch(() => {});
-    if (!usageRes.ok) continue;
 
+    // Expiry is enforced from expiresAt even when the usage fetch fails:
+    // a broken metrics endpoint must not keep expired keys alive forever.
+    // Only data-exhaustion detection needs fresh usage.
     const keys = await OutlineKey.find({ serverId: server._id, status: 'active' });
     for (const key of keys) {
-      if (usageRes.usage[key.keyId] !== undefined) key.usedBytes = usageRes.usage[key.keyId];
+      if (usageRes.ok && usageRes.usage[key.keyId] !== undefined) key.usedBytes = usageRes.usage[key.keyId];
       const status = keyStatusFor(key);
       if (status === 'expired' || status === 'data_exhausted') {
-        await OutlineService.deleteKey(apiUrl, key.keyId, certSha256).catch(() => {});
-        key.status = status;
-        key.isDisabled = true;
+        attemptedDeletes.add(String(key._id));
+        const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
+          .catch((err) => ({ ok: false, error: err.message }));
+        applyDeleteResult(key, del, status);
         notifications.push({ telegramId: key.telegramId, kind: status, key });
       } else {
         for (const kind of dueNotifications(key)) {
+          // Data warnings need fresh usage; expiry warnings are date-based.
+          if (!usageRes.ok && (kind === 'data80' || kind === 'data100')) continue;
           notifications.push({ telegramId: key.telegramId, kind, key });
           if (kind === 'expiry3d') key.notifiedExpiry3d = true;
           if (kind === 'expiry1d') key.notifiedExpiry1d = true;
@@ -297,6 +366,30 @@ async function syncAllServers() {
       await key.save().catch(() => {});
     }
   }
+
+  // Retry server-key deletions that failed earlier (expiry, revoke,
+  // region change), including keys on now-inactive servers. Terminal
+  // status is preserved — a pending key is never resurrected, only its
+  // Outline DELETE is retried until it succeeds.
+  const pending = await OutlineKey.find({ deletePending: true });
+  for (const key of pending) {
+    if (attemptedDeletes.has(String(key._id))) continue;
+    let server = serverById.get(String(key.serverId && key.serverId._id ? key.serverId._id : key.serverId));
+    if (!server) {
+      server = await OutlineServer.findById(key.serverId).catch(() => null);
+      if (server) serverById.set(String(server._id), server);
+    }
+    const terminal = key.status && key.status !== 'active' ? key.status : 'expired';
+    if (!server) {
+      applyDeleteResult(key, { ok: false, error: 'server_not_found' }, terminal);
+    } else {
+      const { apiUrl, certSha256 } = serverApi(server);
+      const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
+        .catch((err) => ({ ok: false, error: err.message }));
+      applyDeleteResult(key, del, terminal);
+    }
+    await key.save().catch(() => {});
+  }
   return notifications;
 }
 
@@ -304,6 +397,7 @@ module.exports = {
   GB, MONTH_DAYS, DEFAULT_PLANS,
   discountPctForMonths, priceForMonths, trialEligibility,
   usageBar, daysLeft, keyStatusFor, dueNotifications,
+  remainingDataGb, isServerKeyGone, applyDeleteResult,
   ensureDefaultPlans, serverApi, pickServer, issueKey,
   claimTrial, purchase, renew, changeRegion, revokeKey, syncAllServers,
 };

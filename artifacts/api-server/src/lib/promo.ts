@@ -14,6 +14,19 @@ export interface PromoDoc {
   isActive: boolean;
   restrictedToUserId?: ObjectId | null;
   description?: string;
+  // Bot Promo model fields (shared `promos` collection). Legacy docs may
+  // lack them; defaults mirror the Mongoose schema (perUserLimit 1,
+  // scopeType 'all').
+  perUserLimit?: number;
+  scopeType?: "all" | "category" | "product";
+  scopeCategories?: string[];
+  scopeProducts?: ObjectId[];
+  source?: string;
+}
+
+export interface PromoProductScope {
+  productId?: ObjectId | string | null;
+  category?: string | null;
 }
 
 export function calcPromoDiscount(promo: PromoDoc, amount: number): number {
@@ -27,6 +40,37 @@ export function calcPromoDiscount(promo: PromoDoc, amount: number): number {
   return Math.max(0, Math.min(raw, amount));
 }
 
+/** Mirrors bot Promo.appliesToProduct exactly (models/Promo.js). */
+export function promoAppliesToProduct(
+  promo: PromoDoc,
+  product: PromoProductScope = {}
+): boolean {
+  const scope = promo.scopeType || "all";
+  if (scope === "all") return true;
+  if (scope === "category") {
+    if (!product.category) return false;
+    return (promo.scopeCategories || []).some(
+      (c) => c.toLowerCase() === String(product.category).toLowerCase()
+    );
+  }
+  if (scope === "product") {
+    if (!product.productId) return false;
+    return (promo.scopeProducts || []).some(
+      (p) => p.toString() === product.productId!.toString()
+    );
+  }
+  return true;
+}
+
+/** Mirrors bot PromoService.scopeText. */
+export function promoScopeText(promo: PromoDoc): string {
+  if (!promo.scopeType || promo.scopeType === "all") return "All products";
+  if (promo.scopeType === "category") {
+    return (promo.scopeCategories || []).join(", ") || "selected categories";
+  }
+  return "selected products";
+}
+
 export interface PromoValidation {
   valid: boolean;
   error?: string;
@@ -35,10 +79,15 @@ export interface PromoValidation {
 }
 
 // Mirrors bot PromoService.validatePromo — same rules, same collection.
+// `product` enforces scope (product/category) when provided; order
+// placement MUST pass it, otherwise a product-scoped code (e.g. a
+// giveaway 100%-off coupon) could be spent on any product. The per-user
+// limit is a count check (perUserLimit), not a single-use check.
 export async function validatePromo(
   code: string,
   userId: ObjectId,
-  amount: number
+  amount: number,
+  product: PromoProductScope | null = null
 ): Promise<PromoValidation> {
   const promos = await getCollection<PromoDoc>("promos");
   const promo = await promos.findOne({ code: code.toUpperCase().trim() });
@@ -55,8 +104,21 @@ export async function validatePromo(
   if (promo.maxUses !== null && promo.currentUses >= promo.maxUses) {
     return { valid: false, error: "This promo code has reached its usage limit." };
   }
-  if (promo.usedBy?.some((u) => u.userId?.toString() === userId.toString())) {
-    return { valid: false, error: "You have already used this promo code." };
+  const perUserLimit = promo.perUserLimit || 1;
+  const userUseCount = (promo.usedBy || []).filter(
+    (u) => u.userId?.toString() === userId.toString()
+  ).length;
+  if (userUseCount >= perUserLimit) {
+    return {
+      valid: false,
+      error:
+        perUserLimit > 1
+          ? `You have already used this code ${perUserLimit} times (the limit).`
+          : "You have already used this promo code.",
+    };
+  }
+  if (product && !promoAppliesToProduct(promo, product)) {
+    return { valid: false, error: `This code only applies to: ${promoScopeText(promo)}.` };
   }
   if (amount < (promo.minOrderAmount || 0)) {
     return {

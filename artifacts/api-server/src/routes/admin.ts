@@ -7,6 +7,13 @@ import { adminProductServiceAuth } from "../middlewares/adminProductServiceAuth"
 import adminPortalAssetsRouter from "./adminPortalAssets";
 import { logger } from "../lib/logger";
 import { fetchTelegramFile } from "../lib/telegramApi";
+import {
+  calcCoinBonus,
+  creditCoinIdempotent,
+  grantTopupCoupon,
+  happyHourBonusMC,
+  processTopupCommission,
+} from "../lib/topupRewards";
 
 const router = Router();
 export const adminProductPortalRouter = Router();
@@ -148,6 +155,18 @@ function requireManager(req: Request, res: Response, next: NextFunction) {
   return next();
 }
 
+// Crown-jewel operations (payment gateway control, financial export) are
+// OWNER-only, matching the bot's ownerOnly() gates for /export,
+// /setbackupchan and /setminiappurl. MANAGER/ADMIN must not reach them
+// through the Mini App API either.
+function requireOwner(req: Request, res: Response, next: NextFunction) {
+  if (adminRoleOf(req).toUpperCase() !== "OWNER") {
+    res.status(403).json({ error: "Forbidden: owner role required" });
+    return;
+  }
+  return next();
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /** Parse a positive page number; invalid input falls back to 1 (never NaN). */
@@ -166,12 +185,6 @@ function objectIdParam(req: Request, res: Response): ObjectId | null {
   return new ObjectId(id);
 }
 
-
-const COIN_BONUS_RATE: Record<string, number> = {
-  Silver: 0.01,
-  Gold: 0.015,
-  Platinum: 0.02,
-};
 
 function calcTier(totalDeposited: number): "Silver" | "Gold" | "Platinum" {
   if (totalDeposited >= 2_000_000) return "Platinum";
@@ -300,6 +313,48 @@ router.get("/admin/orders", telegramAuth, adminAuth, async (req, res) => {
 });
 
 // PATCH /store/admin/orders/:id
+//
+// State rules (bot OrderService parity):
+//   - Success (delivered) is final: it can never move to Processing /
+//     Cancelled / Refunded, so a delivered order can never be refunded
+//     (directly, or via a Success→Processing→Cancelled detour).
+//   - Cancelled/Refunded are final too, EXCEPT a retry of the same
+//     terminal status while refundPending is set: if the refund or stock
+//     release failed after the cancel claim, the order stays
+//     Cancelled+refundPending and re-PATCHing the same status retries the
+//     refund (deterministic REFUND-<orderId> ledger id makes it
+//     idempotent) instead of being blocked as "already cancelled".
+//   - Marking a DigitalCode order Success issues `quantity` codes from
+//     `gamecodes` (not one), atomically claimed per code; if fewer codes
+//     than quantity are available the order is NOT marked Success.
+let gameCodeIndexEnsured: Promise<void> | null = null;
+function ensureGameCodeUniqueIndex(): Promise<void> {
+  if (!gameCodeIndexEnsured) {
+    gameCodeIndexEnsured = (async () => {
+      const gameCodes = await getCollection("gamecodes");
+      // Unique index on the code itself: the same credential must never be
+      // stocked (and therefore sold) twice. The bot model declares the same
+      // index (artifacts/bot/src/models/GameCode.js).
+      // PRE-CHECK before this can build on existing data: find duplicates
+      // first, e.g.
+      //   db.gamecodes.aggregate([{ $group: { _id: "$code", n: { $sum: 1 } } },
+      //                           { $match: { n: { $gt: 1 } } }])
+      // and remove/merge duplicate rows; index creation fails (logged
+      // below, delivery continues) while duplicates exist.
+      await gameCodes.createIndex(
+        { code: 1 },
+        { unique: true, name: "uniq_gamecode_code" }
+      );
+    })().catch((err) => {
+      logger.error(
+        { err },
+        "Could not ensure unique gamecodes.code index — check for duplicate codes"
+      );
+    });
+  }
+  return gameCodeIndexEnsured;
+}
+
 router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
   try {
     const id = String(req.params["id"]);
@@ -323,92 +378,239 @@ router.patch("/admin/orders/:id", telegramAuth, adminAuth, async (req, res) => {
       res.status(404).json({ error: "Order not found" });
       return;
     }
+    type OrderExt = OrderDoc & {
+      productId?: ObjectId;
+      quantity?: number;
+      reservationUnits?: number;
+      reservationReleasedAt?: Date | null;
+      deliveredData?: string | null;
+      amount?: number;
+      paidWith?: string;
+      coinCost?: number;
+      refundPending?: boolean;
+      refundTransactionId?: string | null;
+    };
+    const oExt = order as OrderExt;
 
     const terminal = ["Cancelled", "Refunded"];
-    if (terminal.includes(order.status) && status !== order.status) {
+    const isRefundRetry =
+      terminal.includes(order.status) && status === order.status && oExt.refundPending === true;
+
+    // Delivered orders are final — never cancel/refund (or un-deliver) them.
+    if (order.status === "Success" && status !== "Success") {
+      res.status(409).json({ error: "A delivered (Success) order cannot be changed or refunded" });
+      return;
+    }
+    if (terminal.includes(order.status) && !isRefundRetry && status !== order.status) {
       res.status(409).json({ error: "A cancelled or refunded order cannot be reopened" });
       return;
     }
-    const historyEntry = { status, at: new Date(), byAdminId: req.tgUser!.id, note: note ?? "" };
-    const changed = await orders.updateOne(
-      { _id: order._id, status: order.status },
-      { $set: { status }, $push: { statusHistory: historyEntry } as never },
-    );
-    if (changed.modifiedCount !== 1) {
-      res.status(409).json({ error: "Order was updated by another admin; refresh and retry" });
+    if (terminal.includes(status) && !isRefundRetry && !["Pending", "Processing"].includes(order.status)) {
+      // Covers Success (above) and any unexpected status: only an
+      // undelivered order may be cancelled/refunded.
+      res.status(409).json({ error: `Order is already ${order.status}` });
       return;
     }
 
-    // Restore stock when an order first transitions to a terminal state, to
-    // match the bot's OrderService.cancelAndRefund (mini-app data parity). The
-    // `!terminal.includes(order.status)` guard prevents double-restoring if an
-    // admin re-applies Cancelled/Refunded.
-    if (terminal.includes(status) && !terminal.includes(order.status)) {
-      // Refund the wallet exactly once (deterministic REFUND-<orderId>
-      // ledger reference; duplicate insert reverses the credit). Matches
-      // bot OrderService.cancelAndRefund — previously this path cancelled
-      // the order and restored stock but kept the customer's money.
-      const oMoney = order as OrderDoc & {
-        amount?: number; paidWith?: string; coinCost?: number;
-      };
-      const refundField = oMoney.paidWith === "coin" ? "balanceCoin" : "balanceKS";
-      const refundAmount = oMoney.paidWith === "coin" ? (oMoney.coinCost ?? 0) : (oMoney.amount ?? 0);
-      if (refundAmount > 0) {
-        const users = await getCollection<UserDoc>("users");
-        const txs = await getCollection<TxDoc>("transactions");
-        const credited = await users.findOneAndUpdate(
-          { _id: order.userId },
-          { $inc: { [refundField]: refundAmount } } as never,
-          { returnDocument: "after" },
+    const historyEntry = { status, at: new Date(), byAdminId: req.tgUser!.id, note: note ?? "" };
+
+    // ── Digital code issuance on delivery ───────────────────────────────────
+    // Claim `quantity` codes BEFORE the status transition; release them if
+    // the transition loses a race. Insufficient codes → 409, order stays
+    // Pending/Processing so admin can add codes and retry.
+    let issuedCodes: string[] = [];
+    const releaseIssuedCodes = async (): Promise<void> => {
+      if (!issuedCodes.length) return;
+      const codes = issuedCodes;
+      issuedCodes = [];
+      const gameCodes = await getCollection("gamecodes");
+      await gameCodes.updateMany(
+        { productId: oExt.productId, code: { $in: codes }, usedBy: order._id },
+        { $set: { isUsed: false, usedAt: null, usedBy: null } }
+      );
+    };
+    if (
+      status === "Success" &&
+      order.status !== "Success" &&
+      order.productType === "DigitalCode" &&
+      !oExt.deliveredData
+    ) {
+      if (!oExt.productId) {
+        res.status(409).json({ error: "DigitalCode order has no product; cannot issue codes" });
+        return;
+      }
+      await ensureGameCodeUniqueIndex();
+      const qty =
+        oExt.quantity && Number.isInteger(oExt.quantity) && oExt.quantity > 0
+          ? oExt.quantity
+          : 1;
+      const gameCodes = await getCollection<{
+        _id: ObjectId;
+        productId: ObjectId;
+        code: string;
+        isUsed: boolean;
+        usedBy?: ObjectId | null;
+        usedAt?: Date | null;
+      }>("gamecodes");
+      for (let i = 0; i < qty; i++) {
+        const claimed = await gameCodes.findOneAndUpdate(
+          { productId: oExt.productId, isUsed: false },
+          { $set: { isUsed: true, usedAt: new Date(), usedBy: order._id } },
+          { returnDocument: "after", sort: { createdAt: 1 } }
         );
-        if (!credited) {
-          await orders.updateOne({ _id: order._id, status }, { $set: { status: order.status } });
-          res.status(404).json({ error: "Order user not found; status restored" });
-          return;
-        }
-        const after = (credited as unknown as Record<string, number>)[refundField] ?? refundAmount;
-        try {
-          await txs.insertOne({
-            _id: new ObjectId(),
-            userId: order.userId,
-            type: "Refund",
-            wallet: refundField === "balanceCoin" ? "Coin" : "KS",
-            amount: refundAmount,
-            balanceBefore: after - refundAmount,
-            balanceAfter: after,
-            txId: `REFUND-${order._id.toString()}`,
-            status: "Completed",
-            note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
-            timestamp: new Date(),
-          } as never);
+        if (!claimed) break;
+        issuedCodes.push(claimed.code);
+      }
+      if (issuedCodes.length < qty) {
+        const available = issuedCodes.length;
+        await releaseIssuedCodes().catch((err) =>
+          logger.error({ err }, "digital code release after insufficient stock failed")
+        );
+        res.status(409).json({
+          error: `Not enough digital codes available: need ${qty}, have ${available}. Add codes and retry.`,
+        });
+        return;
+      }
+    }
+
+    // Claim the transition. For cancel/refund the claim also sets
+    // refundPending so a later failure stays retryable (see header).
+    const claimFilter: Record<string, unknown> = { _id: order._id, status: order.status };
+    if (isRefundRetry) claimFilter["refundPending"] = true;
+    const claimSet: Record<string, unknown> = { status };
+    if (terminal.includes(status)) claimSet["refundPending"] = true;
+    if (status === "Success") {
+      claimSet["processedBy"] = req.tgUser!.id;
+      if (issuedCodes.length) claimSet["deliveredData"] = issuedCodes.join("\n");
+    }
+    const changed = await orders.updateOne(
+      claimFilter as never,
+      (isRefundRetry
+        ? { $set: claimSet }
+        : { $set: claimSet, $push: { statusHistory: historyEntry } }) as never,
+    );
+    if (changed.modifiedCount !== 1) {
+      await releaseIssuedCodes().catch((err) =>
+        logger.error({ err }, "digital code release after lost race failed")
+      );
+      res.status(409).json({ error: "Order was updated by another admin; refresh and retry" });
+      return;
+    }
+    issuedCodes = []; // delivered with the order; no longer releasable here
+
+    if (terminal.includes(status)) {
+      try {
+        // Refund the wallet exactly once (deterministic REFUND-<orderId>
+        // ledger reference). If a previous attempt already recorded the
+        // refund, skip the credit entirely.
+        const refundTxId = `REFUND-${order._id.toString()}`;
+        const refundField = oExt.paidWith === "coin" ? "balanceCoin" : "balanceKS";
+        const refundAmount = oExt.paidWith === "coin" ? (oExt.coinCost ?? 0) : (oExt.amount ?? 0);
+        if (refundAmount > 0) {
+          const users = await getCollection<UserDoc>("users");
+          const txs = await getCollection<TxDoc>("transactions");
+          const existingRefund = await txs.findOne({ txId: refundTxId });
+          if (!existingRefund) {
+            const credited = await users.findOneAndUpdate(
+              { _id: order.userId },
+              { $inc: { [refundField]: refundAmount } } as never,
+              { returnDocument: "after" },
+            );
+            if (!credited) {
+              throw new Error("Order user not found");
+            }
+            const after = (credited as unknown as Record<string, number>)[refundField] ?? refundAmount;
+            try {
+              await txs.insertOne({
+                _id: new ObjectId(),
+                userId: order.userId,
+                type: "Refund",
+                wallet: refundField === "balanceCoin" ? "Coin" : "KS",
+                amount: refundAmount,
+                balanceBefore: after - refundAmount,
+                balanceAfter: after,
+                txId: refundTxId,
+                status: "Completed",
+                note: `Refund for ${status.toLowerCase()} order #${order._id.toString().slice(-8).toUpperCase()} (Mini App admin)`,
+                timestamp: new Date(),
+              } as never);
+            } catch (ledgerErr) {
+              // Reverse the credit; on duplicate txId the refund was
+              // already recorded by a concurrent attempt (not an error),
+              // otherwise rethrow so refundPending stays set for retry.
+              await users.updateOne(
+                { _id: order.userId },
+                { $inc: { [refundField]: -refundAmount } } as never,
+              ).catch(() => {});
+              if ((ledgerErr as { code?: number })?.code !== 11000) throw ledgerErr;
+            }
+          }
           await orders.updateOne(
             { _id: order._id },
-            { $set: { refundTransactionId: `REFUND-${order._id.toString()}` } } as never,
+            { $set: { refundTransactionId: refundTxId } } as never,
           );
-        } catch (ledgerErr) {
-          await users.updateOne(
-            { _id: order.userId },
-            { $inc: { [refundField]: -refundAmount } } as never,
-          ).catch(() => {});
-          if ((ledgerErr as { code?: number })?.code !== 11000) throw ledgerErr;
-          // 11000 = refund already recorded for this order; credit reversed.
         }
-      }
-      const oExt = order as OrderDoc & { productId?: ObjectId; quantity?: number; reservationUnits?: number };
-      if (oExt.productId) {
-        const products = await getCollection<{ _id: ObjectId; stockCount: number }>("products");
-        const prod = await products.findOne({ _id: oExt.productId });
-        if (prod && prod.stockCount !== -1) {
-          const qty = oExt.reservationUnits && oExt.reservationUnits > 0
-            ? oExt.reservationUnits
-            : (oExt.quantity && oExt.quantity > 0 ? oExt.quantity : 1);
-          await products.updateOne({ _id: oExt.productId }, { $inc: { stockCount: qty } });
+
+        // Release reserved stock exactly once (reservationReleasedAt claim,
+        // bot parity). reservationUnits is authoritative when present —
+        // including 0 for unlimited/giveaway-reserved orders; only legacy
+        // orders without the field fall back to quantity.
+        if (oExt.productId) {
+          const products = await getCollection<{ _id: ObjectId; stockCount: number }>("products");
+          const prod = await products.findOne({ _id: oExt.productId });
+          if (prod && prod.stockCount !== -1) {
+            const qty =
+              typeof oExt.reservationUnits === "number"
+                ? oExt.reservationUnits
+                : oExt.quantity && oExt.quantity > 0
+                  ? oExt.quantity
+                  : 1;
+            if (qty > 0) {
+              const released = await orders.findOneAndUpdate(
+                { _id: order._id, reservationReleasedAt: null },
+                { $set: { reservationReleasedAt: new Date(), reservationExpiresAt: null } } as never,
+                { returnDocument: "after" },
+              );
+              if (released) {
+                try {
+                  await products.updateOne(
+                    { _id: oExt.productId },
+                    { $inc: { stockCount: qty } }
+                  );
+                } catch (stockErr) {
+                  // Un-claim the release so the refundPending retry can
+                  // restore stock; refund itself is already recorded and
+                  // will be skipped on retry via the REFUND txId check.
+                  await orders.updateOne(
+                    { _id: order._id },
+                    { $set: { reservationReleasedAt: null } } as never,
+                  ).catch(() => {});
+                  throw stockErr;
+                }
+              }
+            }
+          }
         }
+
+        await orders.updateOne(
+          { _id: order._id },
+          { $set: { refundPending: false } } as never,
+        );
+      } catch (refundErr) {
+        // Order stays Cancelled/Refunded with refundPending=true: retry by
+        // PATCHing the same status again. Never report success here.
+        logger.error({ err: refundErr, orderId: order._id.toString() }, "admin order refund failed; refundPending left set for retry");
+        res.status(500).json({
+          error: "Refund failed and is pending retry. Re-apply the same status to retry the refund.",
+          refundPending: true,
+          status,
+        });
+        return;
       }
     }
 
     await writeAudit(req.tgUser!.id, "ORDER_STATUS_" + status.toUpperCase(), order._id.toString(),
-      { from: order.status, to: status, note: note ?? "" }, "Order");
+      { from: order.status, to: status, note: note ?? "", refundRetry: isRefundRetry }, "Order");
     res.json({ ok: true, status });
   } catch (err) {
     logger.error({ err }, "admin order patch error");
@@ -736,6 +938,12 @@ router.get("/admin/topups/:id/screenshot", telegramAuth, adminAuth, requireManag
 });
 
 // PATCH /store/admin/topups/:id/approve
+//
+// Parity with bot approval (WalletService.approveTopup + topup.js handler):
+// KS credit + tier recalc, coin bonus at the GameConfig tier rate for the
+// POST-topup tier, happy-hour MC, top-up coupon grant, and referral
+// commission + welcome bonus. Bonus/happy-hour/coupon/referral failures are
+// logged and never roll back (or fail) a completed KS credit — same as bot.
 router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManager, async (req, res) => {
   try {
     const id = String(req.params["id"]);
@@ -758,8 +966,7 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     }
 
     const amountKS = tx.amount;
-    const rate = COIN_BONUS_RATE[user.membershipTier] ?? COIN_BONUS_RATE["Silver"]!;
-    const bonusCoins = Math.floor(amountKS * rate);
+    const sourceTxId = tx.txId ?? tx._id.toString();
     // Claim the pending ledger row exactly once before changing the wallet.
     // Concurrent approvals can no longer both credit the same top-up.
     // The original txId is kept so the customer's reference stays valid
@@ -784,7 +991,7 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
       // Atomic increments so simultaneous deposits cannot overwrite each other.
       updatedUser = await users.findOneAndUpdate(
         { _id: user._id },
-        { $inc: { balanceKS: amountKS, balanceCoin: bonusCoins, totalDeposited: amountKS } },
+        { $inc: { balanceKS: amountKS, totalDeposited: amountKS } },
         { returnDocument: "after" },
       );
       if (!updatedUser) throw new Error("User not found");
@@ -797,34 +1004,86 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
       ).catch(() => {});
       throw creditErr;
     }
+    // Money has moved: from here on, failures are logged, never rolled back
+    // to Pending (re-approve would double-credit). Bot parity.
+    const newTier = calcTier(updatedUser.totalDeposited ?? amountKS);
     await txs.updateOne(
       { _id: tx._id },
       { $set: { balanceBefore: updatedUser.balanceKS - amountKS, balanceAfter: updatedUser.balanceKS } },
-    );
-    if (bonusCoins > 0) {
-      const now = new Date();
-      await txs.insertOne({
-        _id: new ObjectId(),
-        userId: user._id,
-        type: "Bonus",
-        wallet: "Coin",
-        amount: bonusCoins,
-        balanceBefore: updatedUser.balanceCoin - bonusCoins,
-        balanceAfter: updatedUser.balanceCoin,
-        txId: `${tx.txId ?? tx._id.toString()}_bonus`,
-        status: "Completed",
-        note: "Top-up bonus (Mini App approval)",
-        timestamp: now,
-      } as never).catch((e: any) => {
-        if (e?.code !== 11000) throw e; // duplicate bonus entry = already recorded
-      });
+    ).catch((err) => logger.error({ err }, "topup approve balance stamp failed"));
+    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } })
+      .catch((err) => logger.error({ err }, "topup approve tier update failed"));
+
+    // Coin bonus at the configured rate for the post-topup tier (bot
+    // recalcTier runs before calcCoinBonus). Idempotent ledger id.
+    let bonusCoins = 0;
+    try {
+      bonusCoins = await calcCoinBonus(amountKS, newTier);
+      if (bonusCoins > 0) {
+        await creditCoinIdempotent(
+          user._id,
+          bonusCoins,
+          `${sourceTxId}_bonus`,
+          "Top-up bonus (Mini App approval)"
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "topup bonus error");
+      bonusCoins = 0;
     }
-    const newTier = calcTier(updatedUser?.totalDeposited ?? amountKS);
-    await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } });
+
+    // Happy-hour extra MC (bot PromoPerksService).
+    let happyHourCoins = 0;
+    let happyHourPct = 0;
+    try {
+      const hh = await happyHourBonusMC(amountKS);
+      if (hh.bonus > 0) {
+        happyHourCoins = hh.bonus;
+        happyHourPct = hh.pct;
+        await creditCoinIdempotent(
+          user._id,
+          happyHourCoins,
+          `${sourceTxId}_happyhour`,
+          `Happy Hour bonus (+${hh.pct}%)`
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "happy hour bonus error");
+      happyHourCoins = 0;
+      happyHourPct = 0;
+    }
+
+    // Top-up reward coupon when enabled (bot approveTopup grant).
+    let topupCoupon: string | null = null;
+    try {
+      const coupon = await grantTopupCoupon(adminTid, user._id, amountKS, sourceTxId);
+      topupCoupon = coupon?.code ?? null;
+    } catch (err) {
+      logger.error({ err }, "topup coupon grant error");
+    }
+
+    // Referral commission + referee welcome bonus (bot topup.js handler
+    // calls processTopupCommission after approveTopup).
+    let referralCommissionCoins = 0;
+    try {
+      const commission = await processTopupCommission(user._id, amountKS, sourceTxId);
+      referralCommissionCoins = commission?.commissionCoins ?? 0;
+    } catch (err) {
+      logger.error({ err }, "referral commission error");
+    }
 
     await writeAudit(adminTid, "APPROVE_TOPUP", tx._id.toString(),
-      { amountKS, bonusCoins, txId: tx.txId ?? null }, "Transaction");
-    res.json({ ok: true, amountKS, bonusCoins, newTier });
+      { amountKS, bonusCoins, happyHourCoins, topupCoupon, referralCommissionCoins, txId: tx.txId ?? null }, "Transaction");
+    res.json({
+      ok: true,
+      amountKS,
+      bonusCoins,
+      happyHourCoins,
+      happyHourPct,
+      topupCoupon,
+      referralCommissionCoins,
+      newTier,
+    });
   } catch (err) {
     // Race condition: two concurrent approve requests — treat as already approved
     if ((err as any)?.code === 11000) {
@@ -1726,7 +1985,7 @@ const GATEWAY_FIELDS: Record<string, keyof GatewayStatusDoc> = {
 };
 
 // GET /store/admin/gateways — current gateway statuses + note
-router.get("/admin/gateways", telegramAuth, adminAuth, requireManager, async (_req, res) => {
+router.get("/admin/gateways", telegramAuth, adminAuth, requireOwner, async (_req, res) => {
   try {
     const statusColl = await getCollection<GatewayStatusDoc>("systemstatuses");
     const doc = await statusColl.findOne({ _id: "global" });
@@ -1746,7 +2005,7 @@ router.get("/admin/gateways", telegramAuth, adminAuth, requireManager, async (_r
 });
 
 // PUT /store/admin/gateways — { gateways?: {kpay,wave,aya,cb}, note?: string|null }
-router.put("/admin/gateways", telegramAuth, adminAuth, requireManager, async (req, res) => {
+router.put("/admin/gateways", telegramAuth, adminAuth, requireOwner, async (req, res) => {
   try {
     const body = req.body as {
       gateways?: Record<string, unknown>;
@@ -1863,7 +2122,7 @@ function csvRow(...cols: unknown[]): string {
 }
 
 // GET /store/admin/export?period=today|week|month|custom&from=YYYY-MM-DD&to=YYYY-MM-DD
-router.get("/admin/export", telegramAuth, adminAuth, requireManager, async (req, res) => {
+router.get("/admin/export", telegramAuth, adminAuth, requireOwner, async (req, res) => {
   try {
     const period = String(req.query["period"] ?? "month");
     const allowed = ["today", "week", "month", "custom"];

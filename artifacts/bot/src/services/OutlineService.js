@@ -146,6 +146,9 @@ async function deleteKey(apiUrl, keyId, certSha256) {
     await _client(apiUrl, certSha256).delete(`/access-keys/${keyId}`);
     return { ok: true, error: '' };
   } catch (err) {
+    // 404 = key already gone on the server; that is the desired end
+    // state, not a failure cron should retry forever.
+    if (err.response && err.response.status === 404) return { ok: true, error: '' };
     return { ok: false, error: err.message };
   }
 }
