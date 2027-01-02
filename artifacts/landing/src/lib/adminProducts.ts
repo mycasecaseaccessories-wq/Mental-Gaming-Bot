@@ -25,7 +25,7 @@ export const SUPPLIER_STATUSES = ["ACTIVE", "INACTIVE", "MAINTENANCE", "DISABLED
 export const CURRENCIES = ["MMK", "USD", "BRL", "PHP"] as const;
 export const CAPABILITIES = ["TOPUP", "DIGITAL_CODE", "BALANCE", "PRICE_SYNC", "STOCK_SYNC", "VERIFY_PLAYER"] as const;
 export const AUTH_TYPES = ["NONE", "API_KEY", "BEARER", "HMAC", "BASIC"] as const;
-export const AVAILABILITY = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN"] as const;
+export const AVAILABILITY = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "MAINTENANCE"] as const;
 export const MAPPING_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const PRICING_MODES = ["FIXED", "COST_PLUS", "PERCENTAGE_MARKUP", "FIXED_MARKUP"] as const;
 export const SORTS = [
@@ -81,6 +81,11 @@ export interface Category {
   productCount: number | null;
 }
 
+export interface SupplierBalance {
+  amount: string | null; currency: string | null; updatedAt: string | null;
+  status: string; stale: boolean; effectiveStatus: string; mock: boolean;
+}
+
 export interface Supplier {
   supplierId: string; code: string; name: string; supplierType: string;
   status: string; supportedCurrencies: string[]; supportedCapabilities: string[];
@@ -88,6 +93,60 @@ export interface Supplier {
   connectionStatus: string | null; lastSuccessfulConnectionAt: string | null;
   lastError: string | null; hasCredentialRef: boolean;
   mappedCount?: number; activeMappingCount?: number;
+  // Phase 7 framework (mock adapter only; no real supplier connection yet).
+  isMock?: boolean; adapter?: string; credentialRefMasked?: string | null;
+  apiVersion?: string | null; accountIdentifier?: string | null;
+  timeoutMs?: number;
+  retry?: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number };
+  balance?: SupplierBalance;
+  lastConnectionAttemptAt?: string | null;
+}
+
+export interface TestConnectionResult {
+  ok: boolean; mock: boolean; status: string; message: string;
+  errorCode?: string; source?: string; capabilities: string[];
+  lastSuccessfulConnectionAt: string | null; checkedAt: string;
+}
+
+export interface BalanceResult {
+  ok?: boolean; mock: boolean; status?: string; adapterStatus?: string;
+  message?: string; source?: string; balance: SupplierBalance;
+}
+
+export interface SyncPreviewItem {
+  externalProductId: string; externalSku: string; externalVariantId: string;
+  name: string; cost: string | null; currency: string | null;
+  availability: string; action: string; mappingId: string | null; changes: string[];
+}
+
+export interface SyncPreview {
+  ok: boolean; mock: boolean; status: string; message: string; source?: string;
+  summary: { total: number; new: number; unchanged: number; changed: number; duplicate: number; invalid: number };
+  items: SyncPreviewItem[]; errors: { index: number; error: string }[];
+}
+
+export interface SyncResult {
+  ok: boolean; mock: boolean; status: string; message: string; source?: string;
+  results: Record<string, unknown>[]; errors: { index: number; error: string }[];
+}
+
+export interface SupplierApiLog {
+  id: string; supplierId: string; supplierCode: string | null;
+  type: string; status: string; isMock: boolean;
+  httpStatus: number | null; durationMs: number | null;
+  errorCode: string | null; errorMessage: string | null;
+  requestSummary: Record<string, unknown>; responseSummary: Record<string, unknown>;
+  actorId: number | null; createdAt: string | null;
+}
+
+export interface OrderPrepDraft {
+  status: string; submitted: boolean; mock: boolean;
+  supplierId: string; supplierCode: string; adapter: string;
+  mappingId: string; productId: string;
+  externalProductId: string; externalSku: string;
+  externalVariantId: string; internalVariantId: string | null;
+  quantity: number; unitCost: string; currency: string; estimatedCost: string;
+  accountIdentifier: string | null; preparedAt: string; warnings: string[];
 }
 
 export interface Mapping {
@@ -96,6 +155,12 @@ export interface Mapping {
   supplierCost: string; supplierCurrency: string; availability: string;
   status: string; lastSyncedAt: string | null;
   metadata: Record<string, unknown> | null;
+  // Phase 7 variant mapping + cost-sync bookkeeping.
+  externalVariantId?: string; internalVariantId?: string | null;
+  previousCost?: string | null;
+  costChange?: { amount: string | null; percent: string | null; changedAt: string | null };
+  syncStatus?: string;
+  costHistory?: { cost: string; currency: string; previousCost: string | null; source: string; changedAt: string }[];
 }
 
 export interface Dashboard {
@@ -248,9 +313,31 @@ export const supplyApi = {
   patchMapping: (id: string, body: Record<string, unknown>) =>
     api.patch<Mapping>(`${SUPPLY}/supplier-mappings/${id}`, body),
   disableMapping: (id: string) => api.post<Mapping>(`${SUPPLY}/supplier-mappings/${id}/disable`, {}),
-  checkDuplicate: (supplierId: string, externalProductId: string, externalSku: string) =>
-    api.get<{ duplicate: boolean; mapping: Mapping | null }>(
-      `${SUPPLY}/supplier-mappings/check-duplicate${qs({ supplierId, externalProductId, externalSku })}`),
+  checkDuplicate: (supplierId: string, externalProductId: string, externalSku: string, externalVariantId?: string) =>
+    api.get<{ duplicate: boolean; duplicateReason?: string | null; mapping: Mapping | null }>(
+      `${SUPPLY}/supplier-mappings/check-duplicate${qs({ supplierId, externalProductId, externalSku, externalVariantId })}`),
+  // Phase 7 framework endpoints. Only a MOCK supplier can succeed; others
+  // return explicit NOT_CONFIGURED / UNSUPPORTED (never a fake success).
+  testConnection: (id: string) =>
+    api.post<TestConnectionResult>(`${SUPPLY}/suppliers/${id}/test-connection`, {}),
+  balance: (id: string) => api.get<BalanceResult>(`${SUPPLY}/suppliers/${id}/balance`),
+  refreshBalance: (id: string) =>
+    api.post<BalanceResult>(`${SUPPLY}/suppliers/${id}/balance/refresh`, {}),
+  syncPreview: (id: string, externalProducts?: Record<string, unknown>[]) =>
+    api.post<SyncPreview>(`${SUPPLY}/suppliers/${id}/sync/preview`,
+      externalProducts ? { externalProducts } : {}),
+  syncCosts: (id: string, items?: Record<string, unknown>[]) =>
+    api.post<SyncResult>(`${SUPPLY}/suppliers/${id}/sync/costs`, items ? { items } : {}),
+  syncAvailability: (id: string, items?: Record<string, unknown>[]) =>
+    api.post<SyncResult>(`${SUPPLY}/suppliers/${id}/sync/availability`, items ? { items } : {}),
+  apiLogs: (params: Record<string, string | number | undefined>) =>
+    api.get<unknown>(`${SUPPLY}/supplier-api-logs${qs(params)}`).then((d) => asPaged<SupplierApiLog>(d)),
+  orderPrep: (id: string, body: Record<string, unknown>) =>
+    api.post<{ draft: OrderPrepDraft }>(`${SUPPLY}/suppliers/${id}/order-prep`, body),
+  mappingHistory: (id: string) =>
+    api.get<{ mappingId: string; costHistory: NonNullable<Mapping["costHistory"]>;
+      activity: { id: string; action: string; timestamp: string | null }[] }>(
+      `${SUPPLY}/supplier-mappings/${id}/history`),
   pricePreview: (productId: string, mappingId?: string) =>
     api.get<{ price: number }>(`${SUPPLY}/products/${productId}/price-preview${qs({ mappingId })}`),
   availability: (productId: string) =>

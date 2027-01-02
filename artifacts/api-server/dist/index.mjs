@@ -34256,8 +34256,8 @@ var require_safe_stable_stringify = __commonJS({
     }
     function configure(options) {
       options = { ...options };
-      const fail = getStrictOption(options);
-      if (fail) {
+      const fail2 = getStrictOption(options);
+      if (fail2) {
         if (options.bigint === void 0) {
           options.bigint = false;
         }
@@ -34368,7 +34368,7 @@ ${originalIndentation}`;
             return `{${res}}`;
           }
           case "number":
-            return isFinite(value) ? String(value) : fail ? fail(value) : "null";
+            return isFinite(value) ? String(value) : fail2 ? fail2(value) : "null";
           case "boolean":
             return value === true ? "true" : "false";
           case "undefined":
@@ -34379,7 +34379,7 @@ ${originalIndentation}`;
             }
           // fallthrough
           default:
-            return fail ? fail(value) : void 0;
+            return fail2 ? fail2(value) : void 0;
         }
       }
       function stringifyArrayReplacer(key, value, stack, replacer, spacer, indentation) {
@@ -34459,7 +34459,7 @@ ${originalIndentation}`;
             return `{${res}}`;
           }
           case "number":
-            return isFinite(value) ? String(value) : fail ? fail(value) : "null";
+            return isFinite(value) ? String(value) : fail2 ? fail2(value) : "null";
           case "boolean":
             return value === true ? "true" : "false";
           case "undefined":
@@ -34470,7 +34470,7 @@ ${originalIndentation}`;
             }
           // fallthrough
           default:
-            return fail ? fail(value) : void 0;
+            return fail2 ? fail2(value) : void 0;
         }
       }
       function stringifyIndent(key, value, stack, spacer, indentation) {
@@ -34571,7 +34571,7 @@ ${originalIndentation}`;
             return `{${res}}`;
           }
           case "number":
-            return isFinite(value) ? String(value) : fail ? fail(value) : "null";
+            return isFinite(value) ? String(value) : fail2 ? fail2(value) : "null";
           case "boolean":
             return value === true ? "true" : "false";
           case "undefined":
@@ -34582,7 +34582,7 @@ ${originalIndentation}`;
             }
           // fallthrough
           default:
-            return fail ? fail(value) : void 0;
+            return fail2 ? fail2(value) : void 0;
         }
       }
       function stringifySimple(key, value, stack) {
@@ -34667,7 +34667,7 @@ ${originalIndentation}`;
             return `{${res}}`;
           }
           case "number":
-            return isFinite(value) ? String(value) : fail ? fail(value) : "null";
+            return isFinite(value) ? String(value) : fail2 ? fail2(value) : "null";
           case "boolean":
             return value === true ? "true" : "false";
           case "undefined":
@@ -34678,7 +34678,7 @@ ${originalIndentation}`;
             }
           // fallthrough
           default:
-            return fail ? fail(value) : void 0;
+            return fail2 ? fail2(value) : void 0;
         }
       }
       function stringify2(value, replacer, space) {
@@ -34882,7 +34882,7 @@ var require_pino = __commonJS({
     function pinoBundlerAbsolutePath(p) {
       try {
         const path = __require("path");
-        const outputDir = "/home/hatch/workspace/.github-work/phase6-integration/artifacts/api-server/dist";
+        const outputDir = "/home/hatch/workspace/.github-work/phase7-supplier/artifacts/api-server/dist";
         return path.resolve(outputDir, p.replace(/^\.\//, ""));
       } catch (e) {
         const f = new Function("p", "return new URL(p, import.meta.url).pathname");
@@ -81507,7 +81507,7 @@ var require_admin2 = __commonJS({
     var PRODUCT_SOURCES2 = ["OWN", "API", "MANUAL_SUPPLIER"];
     var PRODUCT_CLASSES2 = ["GAME", "DIGITAL"];
     var resolveProductSource3 = (p) => PRODUCT_SOURCES2.includes(p && p.productSource) ? p.productSource : "OWN";
-    var fail = (message, status = 400) => {
+    var fail2 = (message, status = 400) => {
       throw Object.assign(new Error(message), { status });
     };
     var MERCHANDISING_FLAGS2 = ["isFeatured", "isPopular", "isBestSeller", "isNewArrival", "isSpecialOffer"];
@@ -81518,67 +81518,67 @@ var require_admin2 = __commonJS({
     var AVAILABILITY_SOURCES = ["AUTO", "INTERNAL", "SUPPLIER"];
     var HEX242 = /^[a-f0-9]{24}$/i;
     var SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-    var SECRET_KEY = /(secret|password|passwd|token|api[-_]?key|authorization|credential|private[-_]?key)/i;
+    var SECRET_KEY2 = /(secret|password|passwd|token|api[-_]?key|authorization|credential|private[-_]?key)/i;
     function assertNoSecretFields2(obj, depth = 0) {
       if (!obj || typeof obj !== "object") return;
-      if (depth > 5) fail("Object nested too deeply");
+      if (depth > 5) fail2("Object nested too deeply");
       for (const [k, v] of Object.entries(obj)) {
-        if (k !== "credentialRef" && SECRET_KEY.test(k)) fail(`Secrets are not accepted here (field "${k}"). Use credentialRef.`);
-        if (k.startsWith("$") || k.includes(".")) fail("Invalid field name");
+        if (k !== "credentialRef" && SECRET_KEY2.test(k)) fail2(`Secrets are not accepted here (field "${k}"). Use credentialRef.`);
+        if (k.startsWith("$") || k.includes(".")) fail2("Invalid field name");
         assertNoSecretFields2(v, depth + 1);
       }
     }
     var isPlainObject2 = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
     function requireObject(body2) {
-      if (!isPlainObject2(body2)) fail("JSON object body required");
+      if (!isPlainObject2(body2)) fail2("JSON object body required");
       return body2;
     }
     function optText(v, label, max) {
       if (v === void 0) return void 0;
       if (v === null || v === "") return "";
-      if (typeof v !== "string" || v.trim().length > max) fail(`Invalid ${label}`);
+      if (typeof v !== "string" || v.trim().length > max) fail2(`Invalid ${label}`);
       return v.trim();
     }
     function reqText(v, label, max) {
       const t = optText(v, label, max);
-      if (!t) fail(`${label} is required`);
+      if (!t) fail2(`${label} is required`);
       return t;
     }
     function optMoney(v, label) {
       if (v === void 0) return void 0;
       if (v === null || v === "") return null;
       const n = Number(v);
-      if (!Number.isFinite(n) || n < 0 || n > 1e12) fail(`Invalid ${label}`);
+      if (!Number.isFinite(n) || n < 0 || n > 1e12) fail2(`Invalid ${label}`);
       return n;
     }
     function optInt(v, label, min, max) {
       if (v === void 0) return void 0;
       if (v === null || v === "") return null;
       const n = Number(v);
-      if (!Number.isInteger(n) || n < min || n > max) fail(`Invalid ${label}`);
+      if (!Number.isInteger(n) || n < min || n > max) fail2(`Invalid ${label}`);
       return n;
     }
     function optBool(v, label) {
       if (v === void 0) return void 0;
-      if (typeof v !== "boolean") fail(`Invalid ${label}`);
+      if (typeof v !== "boolean") fail2(`Invalid ${label}`);
       return v;
     }
     function optEnum(v, list, label, { nullable: nullable2 = false } = {}) {
       if (v === void 0) return void 0;
       if (v === null && nullable2) return null;
-      if (!list.includes(v)) fail(`Invalid ${label}`);
+      if (!list.includes(v)) fail2(`Invalid ${label}`);
       return v;
     }
     function optId(v, label) {
       if (v === void 0) return void 0;
       if (v === null || v === "") return null;
-      if (typeof v !== "string" || !HEX242.test(v)) fail(`Invalid ${label}`);
+      if (typeof v !== "string" || !HEX242.test(v)) fail2(`Invalid ${label}`);
       return v.toLowerCase();
     }
     function optSku(v, label = "sku") {
       if (v === void 0) return void 0;
       if (v === null || v === "") return null;
-      if (typeof v !== "string" || !SKU_RE.test(v.trim())) fail(`Invalid ${label}`);
+      if (typeof v !== "string" || !SKU_RE.test(v.trim())) fail2(`Invalid ${label}`);
       return v.trim();
     }
     function validUrl(v) {
@@ -81592,22 +81592,22 @@ var require_admin2 = __commonJS({
     function optUrl(v, label) {
       if (v === void 0) return void 0;
       if (v === null || v === "") return null;
-      if (typeof v !== "string" || v.length > 2048 || !validUrl(v.trim())) fail(`Invalid ${label}`);
+      if (typeof v !== "string" || v.length > 2048 || !validUrl(v.trim())) fail2(`Invalid ${label}`);
       return v.trim();
     }
     function optTags(v) {
       if (v === void 0) return void 0;
-      if (!Array.isArray(v) || v.length > 30) fail("Invalid tags");
+      if (!Array.isArray(v) || v.length > 30) fail2("Invalid tags");
       const tags = v.map((t) => {
-        if (typeof t !== "string" || !t.trim() || t.trim().length > 40) fail("Invalid tags");
+        if (typeof t !== "string" || !t.trim() || t.trim().length > 40) fail2("Invalid tags");
         return t.trim();
       });
       return [...new Set(tags)];
     }
     function optGallery(v) {
       if (v === void 0) return void 0;
-      if (!Array.isArray(v) || v.length > 20) fail("Invalid galleryImages");
-      return v.map((u) => optUrl(u, "galleryImages") || fail("Invalid galleryImages"));
+      if (!Array.isArray(v) || v.length > 20) fail2("Invalid galleryImages");
+      return v.map((u) => optUrl(u, "galleryImages") || fail2("Invalid galleryImages"));
     }
     function parseProductAdminFields2(body2, { partial: partial2 = false } = {}) {
       requireObject(body2);
@@ -81617,9 +81617,9 @@ var require_admin2 = __commonJS({
         if (v !== void 0) out[k] = v;
       };
       set("name", partial2 ? optText(body2.name, "name", 160) : body2.name === void 0 ? void 0 : reqText(body2.name, "name", 160));
-      if (partial2 && out.name === "") fail("Invalid name");
+      if (partial2 && out.name === "") fail2("Invalid name");
       set("category", optText(body2.category, "category", 100));
-      if (partial2 && out.category === "") fail("Invalid category");
+      if (partial2 && out.category === "") fail2("Invalid category");
       set("region", optText(body2.region, "region", 100));
       set("description", optText(body2.description, "description", 5e3));
       set("emoji", optText(body2.emoji, "emoji", 16));
@@ -81655,7 +81655,7 @@ var require_admin2 = __commonJS({
       set("isActive", optBool(body2.isActive, "isActive"));
       for (const f of MERCHANDISING_FLAGS2) set(f, optBool(body2[f], f));
       if (out.originalPrice != null && out.finalPrice != null && out.originalPrice < out.finalPrice) {
-        fail("originalPrice must not be below finalPrice");
+        fail2("originalPrice must not be below finalPrice");
       }
       if (!partial2) {
         const defaults = {
@@ -81683,24 +81683,24 @@ var require_admin2 = __commonJS({
       }
       return out;
     }
-    function validateSourceRequirements2({ productSource, supplier = null, mapping = null, productId = null } = {}) {
+    function validateSourceRequirements2({ productSource, supplier: supplier2 = null, mapping = null, productId = null } = {}) {
       const source = resolveProductSource3({ productSource });
       if (source === "OWN") return source;
-      if (!supplier) fail(`${source} product requires a supplier`, 400);
+      if (!supplier2) fail2(`${source} product requires a supplier`, 400);
       if (source === "MANUAL_SUPPLIER") {
-        if (supplier.supplierType !== "MANUAL") fail("MANUAL_SUPPLIER product requires a MANUAL supplier", 409);
-        if (supplier.status === "DISABLED") fail("Supplier is disabled", 409);
+        if (supplier2.supplierType !== "MANUAL") fail2("MANUAL_SUPPLIER product requires a MANUAL supplier", 409);
+        if (supplier2.status === "DISABLED") fail2("Supplier is disabled", 409);
       }
       if (source === "API") {
-        if (supplier.supplierType !== "API") fail("API product requires an API supplier", 409);
-        if (supplier.status !== "ACTIVE") fail("API product requires an ACTIVE supplier", 409);
-        if (!mapping) fail("API product requires a supplier mapping", 400);
-        if (mapping.status !== "ACTIVE") fail("API product requires an ACTIVE supplier mapping", 409);
-        if (String(mapping.supplierId) !== String(supplier._id)) fail("Mapping does not belong to the supplier", 409);
-        if (productId && String(mapping.productId) !== String(productId)) fail("Mapping does not belong to this product", 409);
+        if (supplier2.supplierType !== "API") fail2("API product requires an API supplier", 409);
+        if (supplier2.status !== "ACTIVE") fail2("API product requires an ACTIVE supplier", 409);
+        if (!mapping) fail2("API product requires a supplier mapping", 400);
+        if (mapping.status !== "ACTIVE") fail2("API product requires an ACTIVE supplier mapping", 409);
+        if (String(mapping.supplierId) !== String(supplier2._id)) fail2("Mapping does not belong to the supplier", 409);
+        if (productId && String(mapping.productId) !== String(productId)) fail2("Mapping does not belong to this product", 409);
       }
-      if (mapping && String(mapping.supplierId) !== String(supplier._id)) fail("Mapping does not belong to the supplier", 409);
-      if (mapping && productId && String(mapping.productId) !== String(productId)) fail("Mapping does not belong to this product", 409);
+      if (mapping && String(mapping.supplierId) !== String(supplier2._id)) fail2("Mapping does not belong to the supplier", 409);
+      if (mapping && productId && String(mapping.productId) !== String(productId)) fail2("Mapping does not belong to this product", 409);
       return source;
     }
     function parseVariant2(body2, { partial: partial2 = false } = {}) {
@@ -81711,11 +81711,11 @@ var require_admin2 = __commonJS({
         if (v !== void 0) out[k] = v;
       };
       if (body2.variantId !== void 0) {
-        if (typeof body2.variantId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body2.variantId)) fail("Invalid variantId");
+        if (typeof body2.variantId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body2.variantId)) fail2("Invalid variantId");
         out.variantId = body2.variantId;
       }
       set("name", partial2 ? optText(body2.name, "name", 160) : body2.name === void 0 ? void 0 : reqText(body2.name, "name", 160));
-      if (partial2 && out.name === "") fail("Invalid name");
+      if (partial2 && out.name === "") fail2("Invalid name");
       set("sku", optSku(body2.sku, "variant sku"));
       set("price", optMoney(body2.price, "variant price"));
       set("originalPrice", optMoney(body2.originalPrice, "variant originalPrice"));
@@ -81726,45 +81726,45 @@ var require_admin2 = __commonJS({
       set("supplierMappingId", optId(body2.supplierMappingId, "variant supplierMappingId"));
       set("imageUrl", optUrl(body2.imageUrl, "variant imageUrl"));
       if (body2.attributes !== void 0) {
-        if (!isPlainObject2(body2.attributes) || JSON.stringify(body2.attributes).length > 2e3) fail("Invalid variant attributes");
+        if (!isPlainObject2(body2.attributes) || JSON.stringify(body2.attributes).length > 2e3) fail2("Invalid variant attributes");
         const attrs = {};
         for (const [k, v] of Object.entries(body2.attributes)) {
-          if (typeof v !== "string" || k.length > 40 || v.length > 120) fail("Invalid variant attributes");
+          if (typeof v !== "string" || k.length > 40 || v.length > 120) fail2("Invalid variant attributes");
           attrs[k] = v;
         }
         out.attributes = attrs;
       }
       if (!partial2) {
-        if (!out.name) fail("Variant name is required");
-        if (out.price === void 0 || out.price === null) fail("Variant price is required");
+        if (!out.name) fail2("Variant name is required");
+        if (out.price === void 0 || out.price === null) fail2("Variant price is required");
         const defaults = { sku: null, originalPrice: null, costPrice: null, stockCount: -1, status: "active", sortOrder: 0, supplierMappingId: null, imageUrl: null, attributes: {} };
         for (const [k, v] of Object.entries(defaults)) if (out[k] === void 0) out[k] = v;
       }
-      if (out.originalPrice != null && out.price != null && out.originalPrice < out.price) fail("Variant originalPrice must not be below price");
+      if (out.originalPrice != null && out.price != null && out.originalPrice < out.price) fail2("Variant originalPrice must not be below price");
       return out;
     }
     function applyVariantChange2(variants, change) {
       const list = Array.isArray(variants) ? variants.map((v) => ({ ...v })) : [];
       if (change.type === "add") {
         const v = change.variant;
-        if (!v.variantId) fail("variantId is required");
-        if (list.some((x) => x.variantId === v.variantId)) fail("Variant id already exists on this product", 409);
-        if (v.sku && list.some((x) => x.sku && x.sku.toLowerCase() === v.sku.toLowerCase())) fail("Variant sku already exists on this product", 409);
+        if (!v.variantId) fail2("variantId is required");
+        if (list.some((x) => x.variantId === v.variantId)) fail2("Variant id already exists on this product", 409);
+        if (v.sku && list.some((x) => x.sku && x.sku.toLowerCase() === v.sku.toLowerCase())) fail2("Variant sku already exists on this product", 409);
         list.push(v);
       } else if (change.type === "update") {
         const i = list.findIndex((x) => x.variantId === change.variantId);
-        if (i < 0) fail("Variant not found", 404);
+        if (i < 0) fail2("Variant not found", 404);
         const patch = { ...change.patch };
         delete patch.variantId;
         if (patch.sku && list.some((x, j) => j !== i && x.sku && x.sku.toLowerCase() === patch.sku.toLowerCase())) {
-          fail("Variant sku already exists on this product", 409);
+          fail2("Variant sku already exists on this product", 409);
         }
         list[i] = { ...list[i], ...patch, variantId: change.variantId };
       } else if (change.type === "remove") {
         const i = list.findIndex((x) => x.variantId === change.variantId);
-        if (i < 0) fail("Variant not found", 404);
+        if (i < 0) fail2("Variant not found", 404);
         list.splice(i, 1);
-      } else fail("Invalid variant change");
+      } else fail2("Invalid variant change");
       return list.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.name).localeCompare(String(b.name)));
     }
     function parseCategoryFields2(body2, { partial: partial2 = false } = {}) {
@@ -81775,7 +81775,7 @@ var require_admin2 = __commonJS({
         if (v !== void 0) out[k] = v;
       };
       set("name", partial2 ? optText(body2.name, "name", 100) : body2.name === void 0 ? void 0 : reqText(body2.name, "name", 100));
-      if (partial2 && out.name === "") fail("Invalid name");
+      if (partial2 && out.name === "") fail2("Invalid name");
       set("description", optText(body2.description, "description", 2e3));
       set("emoji", optText(body2.emoji, "emoji", 16));
       set("icon", optText(body2.icon, "icon", 64));
@@ -81785,7 +81785,7 @@ var require_admin2 = __commonJS({
       set("sortOrder", optInt(body2.sortOrder, "sortOrder", -1e6, 1e6));
       set("isActive", optBool(body2.isActive, "isActive"));
       if (!partial2) {
-        if (!out.name) fail("Category name is required");
+        if (!out.name) fail2("Category name is required");
         const defaults = { description: "", emoji: "", icon: "", imageUrl: null, parentCategory: null, productClass: null, sortOrder: 0, isActive: true };
         for (const [k, v] of Object.entries(defaults)) if (out[k] === void 0) out[k] = v;
       }
@@ -81852,31 +81852,31 @@ var require_admin2 = __commonJS({
       if (query.productClass) {
         if (query.productClass === "none") clauses.push({ productClass: { $in: [null, void 0] } });
         else if (PRODUCT_CLASSES2.includes(query.productClass)) clauses.push({ productClass: query.productClass });
-        else fail("Invalid productClass filter");
+        else fail2("Invalid productClass filter");
       }
       if (query.source) {
-        if (!PRODUCT_SOURCES2.includes(query.source)) fail("Invalid source filter");
+        if (!PRODUCT_SOURCES2.includes(query.source)) fail2("Invalid source filter");
         clauses.push(query.source === "OWN" ? { $or: [{ productSource: "OWN" }, { productSource: { $exists: false } }, { productSource: null }] } : { productSource: query.source });
       }
       if (query.supplierId) {
-        if (!HEX242.test(query.supplierId)) fail("Invalid supplierId filter");
+        if (!HEX242.test(query.supplierId)) fail2("Invalid supplierId filter");
         clauses.push({ supplierId: toId3(query.supplierId.toLowerCase()) });
       }
       if (query.catalogId) {
-        if (!HEX242.test(query.catalogId)) fail("Invalid catalogId filter");
+        if (!HEX242.test(query.catalogId)) fail2("Invalid catalogId filter");
         clauses.push({ catalogId: toId3(query.catalogId.toLowerCase()) });
       }
       if (query.category) clauses.push({ category: String(query.category).slice(0, 100) });
       if (query.status) {
-        if (!PRODUCT_STATUSES2.includes(query.status)) fail("Invalid status filter");
+        if (!PRODUCT_STATUSES2.includes(query.status)) fail2("Invalid status filter");
         clauses.push({ status: query.status });
       }
       if (query.productType) {
-        if (!PRODUCT_TYPES2.includes(query.productType)) fail("Invalid productType filter");
+        if (!PRODUCT_TYPES2.includes(query.productType)) fail2("Invalid productType filter");
         clauses.push({ productType: query.productType });
       }
       if (query.deliveryMode) {
-        if (!DELIVERY_MODES.includes(query.deliveryMode)) fail("Invalid deliveryMode filter");
+        if (!DELIVERY_MODES.includes(query.deliveryMode)) fail2("Invalid deliveryMode filter");
         clauses.push({ deliveryMode: query.deliveryMode });
       }
       if (query.stock) {
@@ -81884,17 +81884,17 @@ var require_admin2 = __commonJS({
         else if (query.stock === "out") clauses.push({ stockCount: 0 });
         else if (query.stock === "unlimited") clauses.push({ stockCount: -1 });
         else if (query.stock === "low") clauses.push({ $expr: { $and: [{ $gt: ["$stockCount", 0] }, { $lte: ["$stockCount", { $ifNull: ["$stockWarningThreshold", 5] }] }] } });
-        else fail("Invalid stock filter");
+        else fail2("Invalid stock filter");
       }
       if (query.hasVariants === "true") clauses.push({ "variants.0": { $exists: true } });
       else if (query.hasVariants === "false") clauses.push({ $or: [{ variants: { $exists: false } }, { variants: { $size: 0 } }] });
-      else if (query.hasVariants) fail("Invalid hasVariants filter");
+      else if (query.hasVariants) fail2("Invalid hasVariants filter");
       if (query.flag) {
-        if (!MERCHANDISING_FLAGS2.includes(query.flag)) fail("Invalid flag filter");
+        if (!MERCHANDISING_FLAGS2.includes(query.flag)) fail2("Invalid flag filter");
         clauses.push({ [query.flag]: true });
       }
       const sort = SORTS[query.sort ?? "sortOrder"];
-      if (!sort) fail("Invalid sort");
+      if (!sort) fail2("Invalid sort");
       const pageRaw = Number(query.page ?? 1);
       const page = Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
       const limitRaw = Number(query.limit ?? 24);
@@ -81904,13 +81904,13 @@ var require_admin2 = __commonJS({
     function parseBulkOrdering2(body2) {
       requireObject(body2);
       assertNoSecretFields2(body2);
-      if (!Array.isArray(body2.items) || !body2.items.length || body2.items.length > 200) fail("items must be an array of 1-200 entries");
+      if (!Array.isArray(body2.items) || !body2.items.length || body2.items.length > 200) fail2("items must be an array of 1-200 entries");
       const seen = /* @__PURE__ */ new Set();
       return body2.items.map((item) => {
-        if (!isPlainObject2(item)) fail("Invalid ordering item");
+        if (!isPlainObject2(item)) fail2("Invalid ordering item");
         const id = optId(item.id, "id");
-        if (!id) fail("Ordering item id is required");
-        if (seen.has(id)) fail("Duplicate product id in ordering items", 409);
+        if (!id) fail2("Ordering item id is required");
+        if (seen.has(id)) fail2("Duplicate product id in ordering items", 409);
         seen.add(id);
         const set = {};
         const sortOrder = optInt(item.sortOrder, "sortOrder", -1e6, 1e6);
@@ -81919,7 +81919,7 @@ var require_admin2 = __commonJS({
           const v = optBool(item[f], f);
           if (v !== void 0) set[f] = v;
         }
-        if (!Object.keys(set).length) fail("Ordering item has no sortOrder or flags");
+        if (!Object.keys(set).length) fail2("Ordering item has no sortOrder or flags");
         return { id, set };
       });
     }
@@ -81935,7 +81935,7 @@ var require_admin2 = __commonJS({
       if (status !== void 0) out.status = status;
       const availabilitySource = optEnum(body2.availabilitySource, AVAILABILITY_SOURCES, "availabilitySource");
       if (availabilitySource !== void 0) out.availabilitySource = availabilitySource;
-      if (!Object.keys(out).length) fail("No stock fields to update");
+      if (!Object.keys(out).length) fail2("No stock fields to update");
       const warnings = [];
       if (out.stockCount === 0 && out.status === "active") warnings.push("stockCount is 0 but status stays active");
       if (out.stockCount > 0 && out.status === "out_of_stock") warnings.push("stockCount is above 0 but status is out_of_stock");
@@ -81953,8 +81953,8 @@ var require_admin2 = __commonJS({
 `;
     }
     function parseCsv2(text) {
-      if (typeof text !== "string" || !text.trim()) fail("CSV content is required");
-      if (text.length > 512 * 1024) fail("CSV too large (max 512KB)");
+      if (typeof text !== "string" || !text.trim()) fail2("CSV content is required");
+      if (text.length > 512 * 1024) fail2("CSV too large (max 512KB)");
       const rows = [];
       let row = [];
       let cell = "";
@@ -81980,13 +81980,13 @@ var require_admin2 = __commonJS({
           row = [];
         } else cell += ch;
       }
-      if (quoted) fail("Malformed CSV: unterminated quote");
+      if (quoted) fail2("Malformed CSV: unterminated quote");
       row.push(cell);
       if (row.some((c) => c.trim() !== "")) rows.push(row);
-      if (!rows.length) fail("CSV has no rows");
+      if (!rows.length) fail2("CSV has no rows");
       const headers = rows[0].map((h) => h.trim());
-      if (headers.some((h) => !h) || new Set(headers).size !== headers.length) fail("CSV header row is invalid");
-      if (rows.length - 1 > 500) fail("CSV has too many rows (max 500)");
+      if (headers.some((h) => !h) || new Set(headers).size !== headers.length) fail2("CSV header row is invalid");
+      if (rows.length - 1 > 500) fail2("CSV has too many rows (max 500)");
       return rows.slice(1).map((cells, i) => ({
         rowNumber: i + 2,
         values: Object.fromEntries(headers.map((h, j) => [h, (cells[j] ?? "").trim()]))
@@ -82012,7 +82012,7 @@ var require_admin2 = __commonJS({
       "description"
     ];
     function planProductImport2(parsedRows, existing = [], { mode = "create-only" } = {}) {
-      if (!["create-only", "upsert"].includes(mode)) fail("Invalid import mode");
+      if (!["create-only", "upsert"].includes(mode)) fail2("Invalid import mode");
       const byId = new Map(existing.map((p) => [String(p._id), p]));
       const bySku = new Map(existing.filter((p) => p.sku).map((p) => [String(p.sku).toLowerCase(), p]));
       const seenSku = /* @__PURE__ */ new Set();
@@ -82022,7 +82022,7 @@ var require_admin2 = __commonJS({
       const errors = [];
       for (const { rowNumber, values } of parsedRows) {
         try {
-          for (const k of Object.keys(values)) if (!IMPORT_COLUMNS2.includes(k)) fail(`Unknown column "${k}"`);
+          for (const k of Object.keys(values)) if (!IMPORT_COLUMNS2.includes(k)) fail2(`Unknown column "${k}"`);
           const body2 = { ...values };
           if (body2.tags) body2.tags = body2.tags.split("|").map((t) => t.trim()).filter(Boolean);
           for (const k of Object.keys(body2)) if (body2[k] === "") delete body2[k];
@@ -82030,24 +82030,24 @@ var require_admin2 = __commonJS({
           delete body2.id;
           const fields = parseProductAdminFields2(body2, { partial: Boolean(id) });
           if (fields.productSource && fields.productSource !== "OWN") {
-            fail("Import only supports OWN products; use the product API for supplier-sourced products");
+            fail2("Import only supports OWN products; use the product API for supplier-sourced products");
           }
           delete fields.variants;
           if (id) {
-            if (!HEX242.test(id)) fail("Invalid id");
-            if (seenId.has(id.toLowerCase())) fail("Duplicate id in file");
+            if (!HEX242.test(id)) fail2("Invalid id");
+            if (seenId.has(id.toLowerCase())) fail2("Duplicate id in file");
             seenId.add(id.toLowerCase());
-            if (mode !== "upsert") fail("Row has an id but mode is create-only (no silent overwrite)");
-            if (!byId.has(id.toLowerCase())) fail("Id does not match an existing product");
+            if (mode !== "upsert") fail2("Row has an id but mode is create-only (no silent overwrite)");
+            if (!byId.has(id.toLowerCase())) fail2("Id does not match an existing product");
           } else if (!fields.name || !fields.category || fields.finalPrice === void 0 || fields.finalPrice === null) {
-            fail("New rows require name, category and finalPrice");
+            fail2("New rows require name, category and finalPrice");
           }
           if (fields.sku) {
             const key = fields.sku.toLowerCase();
-            if (seenSku.has(key)) fail(`Duplicate sku "${fields.sku}" in file`);
+            if (seenSku.has(key)) fail2(`Duplicate sku "${fields.sku}" in file`);
             seenSku.add(key);
             const clash = bySku.get(key);
-            if (clash && String(clash._id) !== String(id ?? "").toLowerCase()) fail(`Sku "${fields.sku}" already exists`);
+            if (clash && String(clash._id) !== String(id ?? "").toLowerCase()) fail2(`Sku "${fields.sku}" already exists`);
           }
           if (id) updates.push({ rowNumber, id: id.toLowerCase(), fields });
           else creates.push({ rowNumber, fields });
@@ -82146,7 +82146,7 @@ var require_admin2 = __commonJS({
       if (isPlainObject2(details)) {
         const out = {};
         for (const [k, v] of Object.entries(details)) {
-          if (SECRET_KEY.test(k) && k !== "credentialRef") continue;
+          if (SECRET_KEY2.test(k) && k !== "credentialRef") continue;
           if (k === "credentialRef") {
             out.hasCredentialRef = Boolean(v);
             continue;
@@ -82193,7 +82193,7 @@ var require_public = __commonJS({
     var PRODUCT_CLASSES2 = ["GAME", "DIGITAL"];
     var PRODUCT_TYPES2 = ["DirectTopup", "DigitalCode"];
     var HEX242 = /^[a-f0-9]{24}$/i;
-    var fail = (message, status = 400) => {
+    var fail2 = (message, status = 400) => {
       throw Object.assign(new Error(message), { status });
     };
     var escapeRegExp2 = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -82380,7 +82380,7 @@ var require_public = __commonJS({
     }
     function sectionClause2(name, now = /* @__PURE__ */ new Date()) {
       const section = SECTION_BY_NAME.get(name);
-      if (!section) fail(`Invalid section filter: ${String(name).slice(0, 40)}`);
+      if (!section) fail2(`Invalid section filter: ${String(name).slice(0, 40)}`);
       return section.field ? { [section.field]: true } : flashSaleClause2(now);
     }
     var PUBLIC_SORTS = {
@@ -82413,7 +82413,7 @@ var require_public = __commonJS({
       }
       const productClass = q("productClass") ?? q("class");
       if (productClass !== void 0) {
-        if (!PRODUCT_CLASSES2.includes(productClass)) fail("Invalid productClass filter");
+        if (!PRODUCT_CLASSES2.includes(productClass)) fail2("Invalid productClass filter");
         clauses.push({ productClass });
       }
       if (catalogMatch) {
@@ -82425,7 +82425,7 @@ var require_public = __commonJS({
       } else {
         const catalogId = q("catalogId") ?? q("subcategoryId");
         if (catalogId !== void 0) {
-          if (!HEX242.test(catalogId)) fail("Bad catalog id");
+          if (!HEX242.test(catalogId)) fail2("Bad catalog id");
           clauses.push({ catalogId: toId3(catalogId.toLowerCase()) });
         }
       }
@@ -82437,20 +82437,20 @@ var require_public = __commonJS({
       }
       const productType = q("productType");
       if (productType !== void 0) {
-        if (!PRODUCT_TYPES2.includes(productType)) fail("Invalid productType filter");
+        if (!PRODUCT_TYPES2.includes(productType)) fail2("Invalid productType filter");
         clauses.push({ productType });
       }
       const priceBound = (key) => {
         const v = q(key);
         if (v === void 0) return void 0;
         const n = Number(v);
-        if (!Number.isFinite(n) || n < 0) fail(`Invalid ${key} filter`);
+        if (!Number.isFinite(n) || n < 0) fail2(`Invalid ${key} filter`);
         return n;
       };
       const minPrice = priceBound("minPrice");
       const maxPrice = priceBound("maxPrice");
       if (minPrice !== void 0 && maxPrice !== void 0 && minPrice > maxPrice) {
-        fail("minPrice must not exceed maxPrice");
+        fail2("minPrice must not exceed maxPrice");
       }
       if (minPrice !== void 0 || maxPrice !== void 0) {
         const range = {};
@@ -82471,7 +82471,7 @@ var require_public = __commonJS({
             { status: { $nin: ["hidden", "coming_soon"] } },
             { $or: [{ status: "out_of_stock" }, { stockCount: 0 }] }
           );
-        } else fail("Invalid availability filter");
+        } else fail2("Invalid availability filter");
       }
       if (query.inStock === "1" || query.inStock === "true") clauses.push(...inStockClause());
       const section = q("section") ?? q("flag");
@@ -82618,6 +82618,1076 @@ var require_variant = __commonJS({
   }
 });
 
+// ../../lib/product-core/supplier.js
+var require_supplier = __commonJS({
+  "../../lib/product-core/supplier.js"(exports, module) {
+    "use strict";
+    var crypto8 = __require("node:crypto");
+    var SUPPLIER_CAPABILITIES = [
+      "AUTH_TEST",
+      "PRODUCT_LIST",
+      "PRICE_SYNC",
+      "STOCK_SYNC",
+      "BALANCE",
+      "CREATE_ORDER",
+      "ORDER_STATUS",
+      "AVAILABILITY",
+      "TOPUP",
+      "DIGITAL_CODE",
+      "VERIFY_PLAYER"
+    ];
+    var SUPPLIER_AUTH_TYPES = ["NONE", "API_KEY", "BEARER", "BASIC", "HMAC"];
+    var SUPPLIER_AVAILABILITY_STATES = ["AVAILABLE", "UNAVAILABLE", "MAINTENANCE", "UNKNOWN"];
+    var SUPPLIER_TYPES_LIST = ["API", "MANUAL"];
+    var SUPPLIER_STATUSES_LIST = ["ACTIVE", "INACTIVE", "MAINTENANCE", "DISABLED"];
+    var SUPPLIER_CURRENCIES = ["MMK", "USD", "BRL", "PHP"];
+    var SUPPLIER_LOG_TYPES = [
+      "AUTH_TEST",
+      "BALANCE",
+      "PRODUCT_LIST",
+      "PRICE_SYNC",
+      "STOCK_SYNC",
+      "AVAILABILITY",
+      "CREATE_ORDER",
+      "ORDER_STATUS",
+      "VERIFY_PLAYER",
+      "OTHER"
+    ];
+    var SUPPLIER_ERROR_CLASSIFICATIONS = [
+      "auth",
+      "timeout",
+      "rate_limit",
+      "server",
+      "client",
+      "maintenance",
+      "network",
+      "unsupported",
+      "circuit_open",
+      "validation",
+      "unknown"
+    ];
+    var IDEMPOTENT_OPERATIONS = [
+      "AUTH_TEST",
+      "BALANCE",
+      "PRODUCT_LIST",
+      "PRICE_SYNC",
+      "STOCK_SYNC",
+      "AVAILABILITY",
+      "ORDER_STATUS",
+      "VERIFY_PLAYER"
+    ];
+    var NON_IDEMPOTENT_OPERATIONS = ["CREATE_ORDER", "TOPUP", "DIGITAL_CODE"];
+    var CONNECTOR_METHODS = {
+      AUTH_TEST: "testAuth",
+      BALANCE: "getBalance",
+      PRODUCT_LIST: "listProducts",
+      PRICE_SYNC: "listProducts",
+      STOCK_SYNC: "getAvailability",
+      AVAILABILITY: "getAvailability",
+      CREATE_ORDER: "createOrder",
+      TOPUP: "createOrder",
+      DIGITAL_CODE: "createOrder",
+      ORDER_STATUS: "getOrderStatus",
+      VERIFY_PLAYER: "verifyPlayer"
+    };
+    var DEFAULT_TIMEOUT_MS = 1e4;
+    var DEFAULT_STALE_AFTER_MS = 60 * 60 * 1e3;
+    var REDACTED = "[REDACTED]";
+    var SupplierError = class extends Error {
+      constructor(message, { status = 400, code = "SUPPLIER_ERROR", classification = "validation", retryable = false, errors } = {}) {
+        super(message);
+        this.name = "SupplierError";
+        this.status = status;
+        this.code = code;
+        this.classification = classification;
+        this.retryable = retryable;
+        if (errors) this.errors = errors;
+      }
+    };
+    var fail2 = (message, opts) => {
+      throw new SupplierError(message, opts);
+    };
+    var unsupported = (capability) => fail2(`Supplier capability not supported: ${capability}`, {
+      status: 501,
+      code: "UNSUPPORTED",
+      classification: "unsupported",
+      retryable: false
+    });
+    var SCALE2 = 1000000n;
+    var DECIMAL_RE = /^\d{1,12}(\.\d{1,6})?$/;
+    function parseDecimalToUnits(value) {
+      const s = typeof value === "number" ? String(value) : value;
+      if (typeof s !== "string" || !DECIMAL_RE.test(s.trim())) return null;
+      const [i, f = ""] = s.trim().split(".");
+      return BigInt(i) * SCALE2 + BigInt(f.padEnd(6, "0"));
+    }
+    function formatUnits(u) {
+      const neg = u < 0n;
+      const abs = neg ? -u : u;
+      const f = String(abs % SCALE2).padStart(6, "0").replace(/0+$/, "");
+      return `${neg ? "-" : ""}${abs / SCALE2}${f ? `.${f}` : ""}`;
+    }
+    var normalizeDecimal = (value) => {
+      const u = parseDecimalToUnits(value);
+      return u === null ? null : formatUnits(u);
+    };
+    function buildCostChange({ previousCost, currentCost, currency, previousCurrency, currentCurrency } = {}) {
+      const prevCur = previousCurrency || currency;
+      const curCur = currentCurrency || currency;
+      if (!SUPPLIER_CURRENCIES.includes(curCur)) fail2(`Invalid currency: ${curCur}`);
+      if (prevCur && prevCur !== curCur) fail2(`Currency changed (${prevCur} -> ${curCur}); cost change not comparable`, { status: 409, code: "CURRENCY_CHANGED" });
+      const prev = parseDecimalToUnits(previousCost);
+      const cur = parseDecimalToUnits(currentCost);
+      if (prev === null) fail2("Invalid previousCost");
+      if (cur === null) fail2("Invalid currentCost");
+      const change = cur - prev;
+      let percentChange = null;
+      if (prev > 0n) {
+        const scaled = change * 1000000n / prev;
+        const neg = scaled < 0n;
+        const abs = neg ? -scaled : scaled;
+        const frac = String(abs % 10000n).padStart(4, "0").replace(/0+$/, "");
+        percentChange = `${neg ? "-" : ""}${abs / 10000n}${frac ? `.${frac}` : ""}`;
+      }
+      return {
+        previous: formatUnits(prev),
+        current: formatUnits(cur),
+        change: formatUnits(change),
+        direction: change > 0n ? "INCREASE" : change < 0n ? "DECREASE" : "UNCHANGED",
+        percentChange,
+        currency: curCur
+      };
+    }
+    var SECRET_KEY_RE = /(secret|password|passwd|token|api[-_]?key|authorization|credential(?!ref)|private[-_]?key|signature)/i;
+    function maskSecret2(value) {
+      if (value === void 0 || value === null || value === "") return null;
+      const s = String(value);
+      if (s.length <= 8) return "****";
+      return `****${s.slice(-4)}`;
+    }
+    function sanitizeMessage(message, knownSecrets = []) {
+      let s = String(message ?? "");
+      for (const secret of knownSecrets) {
+        if (secret) s = s.split(String(secret)).join(REDACTED);
+      }
+      s = s.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`).replace(/((?:api[-_]?key|secret|password|token|authorization)\s*[:=]\s*)[^\s,;]+/gi, `$1${REDACTED}`).replace(/https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, (m) => `${m.split("://")[0]}://${REDACTED}@`);
+      return s.length > 300 ? `${s.slice(0, 297)}...` : s;
+    }
+    function redactSecrets2(value, knownSecrets = [], depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
+      if (typeof value === "string") return sanitizeMessage(value, knownSecrets);
+      if (!value || typeof value !== "object") return value;
+      if (seen.has(value)) return "[CIRCULAR]";
+      if (depth > 6) return "[TRUNCATED]";
+      seen.add(value);
+      if (Array.isArray(value)) return value.map((v) => redactSecrets2(v, knownSecrets, depth + 1, seen));
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        out[k] = SECRET_KEY_RE.test(k) ? REDACTED : redactSecrets2(v, knownSecrets, depth + 1, seen);
+      }
+      return out;
+    }
+    function ipv4Parts(host) {
+      const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+      if (!m) return null;
+      const parts = m.slice(1).map(Number);
+      return parts.some((p) => p > 255) ? "invalid" : parts;
+    }
+    function isPrivateIpv42([a, b]) {
+      return a === 0 || a === 10 || a === 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 192 && b === 0 || a === 198 && (b === 18 || b === 19 || b === 51) || a === 203 && b === 0 || a === 100 && b >= 64 && b <= 127 || a >= 224;
+    }
+    function isPrivateOrReservedHost(hostname) {
+      if (!hostname || typeof hostname !== "string") return true;
+      let host = hostname.trim().toLowerCase().replace(/\.$/, "");
+      if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+      if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "metadata.google.internal") return true;
+      const v4 = ipv4Parts(host);
+      if (v4 === "invalid") return true;
+      if (v4) return isPrivateIpv42(v4);
+      if (host.includes(":")) {
+        const mapped = /::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+        if (mapped) {
+          const p = ipv4Parts(mapped[1]);
+          return !p || p === "invalid" || isPrivateIpv42(p);
+        }
+        const mappedHex = /::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+        if (mappedHex) {
+          const hi = parseInt(mappedHex[1], 16);
+          const lo = parseInt(mappedHex[2], 16);
+          return isPrivateIpv42([hi >> 8, hi & 255, lo >> 8, lo & 255]);
+        }
+        return host === "::1" || host === "::" || /^fe[89ab]/.test(host) || /^f[cd]/.test(host) || host.startsWith("ff") || host.startsWith("2001:db8");
+      }
+      if (!host.includes(".")) return true;
+      return false;
+    }
+    var isLoopbackHost = (h) => ["localhost", "127.0.0.1", "::1", "[::1]"].includes(String(h).toLowerCase());
+    function validateApiBaseUrl(value, { allowHttpLocalhost = false } = {}) {
+      if (value === void 0 || value === null || value === "") return null;
+      if (typeof value !== "string" || value.length > 500) fail2("Invalid apiBaseUrl");
+      let u;
+      try {
+        u = new URL(value);
+      } catch {
+        fail2("Invalid apiBaseUrl");
+      }
+      if (u.username || u.password) fail2("apiBaseUrl must not contain credentials");
+      if (u.search || u.hash) fail2("apiBaseUrl must not contain query or fragment");
+      const loopback = isLoopbackHost(u.hostname);
+      if (u.protocol === "http:") {
+        if (!(allowHttpLocalhost && loopback)) fail2("apiBaseUrl must use https");
+      } else if (u.protocol !== "https:") {
+        fail2("apiBaseUrl must use https");
+      }
+      const localTestDouble = allowHttpLocalhost && loopback && u.protocol === "http:";
+      if (!localTestDouble && isPrivateOrReservedHost(u.hostname)) {
+        fail2("apiBaseUrl host is private, loopback, link-local, or reserved", { code: "SSRF_BLOCKED", classification: "validation" });
+      }
+      return u.toString().replace(/\/$/, "");
+    }
+    function validateCredentialRef(value, authType = "NONE") {
+      if (value === void 0 || value === null || value === "") {
+        if (authType && authType !== "NONE") fail2("credentialRef is required when authType is not NONE");
+        return null;
+      }
+      if (typeof value !== "string" || !/^SUPPLIER_[A-Z0-9_]{1,64}$/.test(value)) {
+        fail2("credentialRef must be an env var name like SUPPLIER_ACME (never the secret value)");
+      }
+      return value;
+    }
+    var intInRange = (v, label, min, max, fallback, errors) => {
+      if (v === void 0 || v === null) return fallback;
+      if (!Number.isInteger(v) || v < min || v > max) {
+        errors.push(`${label} must be an integer ${min}-${max}`);
+        return fallback;
+      }
+      return v;
+    };
+    function checkSupplierConfig(config2, opts = {}) {
+      const errors = [];
+      if (!config2 || typeof config2 !== "object" || Array.isArray(config2)) {
+        return { valid: false, errors: ["supplier config must be an object"], config: null };
+      }
+      for (const k of Object.keys(config2)) {
+        if (k !== "credentialRef" && SECRET_KEY_RE.test(k)) errors.push(`Secrets are not accepted here (field "${k}"). Use credentialRef.`);
+      }
+      const code = typeof config2.code === "string" ? config2.code.trim().toLowerCase() : "";
+      if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)) errors.push("code must be 2-40 chars of a-z, 0-9, _ or -");
+      const name = typeof config2.name === "string" ? config2.name.trim() : "";
+      if (!name || name.length > 120) errors.push("name is required (max 120 chars)");
+      const supplierType = config2.supplierType ?? config2.type;
+      if (!SUPPLIER_TYPES_LIST.includes(supplierType)) errors.push(`supplierType must be one of ${SUPPLIER_TYPES_LIST.join("/")}`);
+      const status = config2.status ?? "INACTIVE";
+      if (!SUPPLIER_STATUSES_LIST.includes(status)) errors.push(`status must be one of ${SUPPLIER_STATUSES_LIST.join("/")}`);
+      const currencies = config2.supportedCurrencies ?? config2.currencies ?? ["MMK"];
+      if (!Array.isArray(currencies) || !currencies.length || currencies.some((c) => !SUPPLIER_CURRENCIES.includes(c))) {
+        errors.push(`supportedCurrencies must be a non-empty subset of ${SUPPLIER_CURRENCIES.join("/")}`);
+      }
+      const capabilities = config2.supportedCapabilities ?? config2.capabilities ?? [];
+      if (!Array.isArray(capabilities) || capabilities.some((c) => !SUPPLIER_CAPABILITIES.includes(c))) {
+        errors.push(`supportedCapabilities must be a subset of ${SUPPLIER_CAPABILITIES.join("/")}`);
+      }
+      const authType = config2.authType ?? "NONE";
+      if (!SUPPLIER_AUTH_TYPES.includes(authType)) errors.push(`authType must be one of ${SUPPLIER_AUTH_TYPES.join("/")}`);
+      let apiBaseUrl = null;
+      try {
+        apiBaseUrl = validateApiBaseUrl(config2.apiBaseUrl, opts);
+      } catch (e) {
+        errors.push(e.message);
+      }
+      if (supplierType === "API" && status === "ACTIVE" && !apiBaseUrl && !errors.some((e) => e.includes("apiBaseUrl"))) {
+        errors.push("apiBaseUrl is required for an ACTIVE API supplier");
+      }
+      let credentialRef = null;
+      try {
+        credentialRef = validateCredentialRef(config2.credentialRef, supplierType === "API" ? authType : "NONE");
+      } catch (e) {
+        errors.push(e.message);
+      }
+      const timeoutMs = intInRange(config2.timeoutMs, "timeoutMs", 100, 6e4, DEFAULT_TIMEOUT_MS, errors);
+      const maxRetries = intInRange(config2.maxRetries ?? config2.retryMaxAttempts, "maxRetries", 0, 5, 2, errors);
+      const retryBaseDelayMs = intInRange(config2.retryBaseDelayMs, "retryBaseDelayMs", 10, 1e4, 250, errors);
+      const retryMaxDelayMs = intInRange(config2.retryMaxDelayMs, "retryMaxDelayMs", 10, 6e4, 5e3, errors);
+      if (retryMaxDelayMs < retryBaseDelayMs) errors.push("retryMaxDelayMs must be >= retryBaseDelayMs");
+      if (errors.length) return { valid: false, errors, config: null };
+      return {
+        valid: true,
+        errors: [],
+        config: {
+          code,
+          name,
+          supplierType,
+          status,
+          supportedCurrencies: [...new Set(currencies)],
+          supportedCapabilities: [...new Set(capabilities)],
+          apiBaseUrl,
+          authType,
+          credentialRef,
+          timeoutMs,
+          maxRetries,
+          retryBaseDelayMs,
+          retryMaxDelayMs
+        }
+      };
+    }
+    function validateSupplierConfig2(config2, opts = {}) {
+      const { valid, errors, config: normalized } = checkSupplierConfig(config2, opts);
+      if (!valid) fail2(`Invalid supplier config: ${errors.join("; ")}`, { code: "INVALID_SUPPLIER_CONFIG", errors });
+      return normalized;
+    }
+    function buildAuthHeaders(authType, secret, opts = {}) {
+      if (!SUPPLIER_AUTH_TYPES.includes(authType)) fail2(`Invalid authType: ${authType}`);
+      if (authType === "NONE") return {};
+      if (typeof secret !== "string" || !secret) {
+        fail2("Supplier credential is not configured", { status: 503, code: "AUTH_NOT_CONFIGURED", classification: "auth" });
+      }
+      if (authType === "API_KEY") {
+        const header = opts.apiKeyHeader || "X-API-Key";
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(header)) fail2("Invalid apiKeyHeader");
+        return { [header]: secret };
+      }
+      if (authType === "BEARER") return { Authorization: `Bearer ${secret}` };
+      if (authType === "BASIC") {
+        const pair = opts.username ? `${opts.username}:${secret}` : secret;
+        if (!pair.includes(":")) fail2('BASIC auth needs username (opts.username or "user:pass" secret)', { code: "AUTH_NOT_CONFIGURED", classification: "auth" });
+        return { Authorization: `Basic ${Buffer.from(pair, "utf8").toString("base64")}` };
+      }
+      const timestamp = String(opts.timestamp ?? Math.floor(Date.now() / 1e3));
+      const body2 = opts.body === void 0 || opts.body === null ? "" : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
+      const signature = crypto8.createHmac("sha256", secret).update(`${timestamp}.${body2}`).digest("hex");
+      return { "X-Timestamp": timestamp, "X-Signature": signature };
+    }
+    function verifyHmacSignature(secret, timestamp, body2, signature) {
+      if (!secret || !timestamp || !signature) return false;
+      const expected = crypto8.createHmac("sha256", secret).update(`${timestamp}.${typeof body2 === "string" ? body2 : JSON.stringify(body2 ?? "")}`).digest();
+      let given;
+      try {
+        given = Buffer.from(String(signature), "hex");
+      } catch {
+        return false;
+      }
+      return given.length === expected.length && crypto8.timingSafeEqual(given, expected);
+    }
+    function generateCorrelationId(prefix = "sup") {
+      const clean = String(prefix).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16) || "sup";
+      return `${clean}_${crypto8.randomUUID()}`;
+    }
+    function classifySupplierFailure(err) {
+      const status = err && (err.httpStatus ?? err.statusCode ?? (Number.isInteger(err.status) && err.status >= 100 ? err.status : null));
+      const code = err && err.code || null;
+      const message = sanitizeMessage(err && err.message || err || "Unknown supplier failure");
+      let classification = err && err.classification || null;
+      if (!classification) {
+        if (code === "UNSUPPORTED") classification = "unsupported";
+        else if (code === "CIRCUIT_OPEN") classification = "circuit_open";
+        else if (code === "ETIMEDOUT" || code === "ECONNABORTED" || code === "SUPPLIER_TIMEOUT" || /timed?\s?out/i.test(message)) classification = "timeout";
+        else if (["ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EPIPE"].includes(code)) classification = "network";
+        else if (status === 401 || status === 403) classification = "auth";
+        else if (status === 408) classification = "timeout";
+        else if (status === 429) classification = "rate_limit";
+        else if (status === 503 && /maint/i.test(message)) classification = "maintenance";
+        else if (status >= 500) classification = "server";
+        else if (status >= 400) classification = "client";
+        else classification = "unknown";
+      }
+      const retryable = err && typeof err.retryable === "boolean" ? err.retryable : ["timeout", "rate_limit", "server", "network"].includes(classification);
+      return { classification, retryable, httpStatus: status ?? null, code, message };
+    }
+    function withTimeout2(fn, timeoutMs = DEFAULT_TIMEOUT_MS, { operation = "supplier call" } = {}) {
+      if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) fail2("timeoutMs must be positive");
+      const controller = new AbortController();
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new SupplierError(`${operation} timed out after ${timeoutMs}ms`, {
+            status: 504,
+            code: "SUPPLIER_TIMEOUT",
+            classification: "timeout",
+            retryable: true
+          }));
+        }, timeoutMs);
+        if (timer.unref) timer.unref();
+      });
+      const work = Promise.resolve().then(() => typeof fn === "function" ? fn(controller.signal) : fn);
+      return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+    }
+    function computeBackoffDelay(attempt, { baseDelayMs = 250, maxDelayMs = 5e3, random = Math.random } = {}) {
+      const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** Math.max(0, attempt - 1));
+      return Math.round(exp / 2 + random() * (exp / 2));
+    }
+    var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function withRetry(fn, opts = {}) {
+      const {
+        operation = null,
+        maxRetries = 2,
+        baseDelayMs = 250,
+        maxDelayMs = 5e3,
+        sleep = defaultSleep,
+        random = Math.random,
+        onRetry = null
+      } = opts;
+      const idempotent = opts.idempotent !== void 0 ? Boolean(opts.idempotent) : operation !== null && IDEMPOTENT_OPERATIONS.includes(operation);
+      const attempts = idempotent ? Math.max(1, Math.min(6, maxRetries + 1)) : 1;
+      let lastError;
+      for (let attempt = 1; attempt <= attempts; attempt += 1) {
+        try {
+          return await fn(attempt);
+        } catch (err) {
+          lastError = err;
+          const { retryable } = classifySupplierFailure(err);
+          if (attempt >= attempts || !retryable) throw err;
+          const delayMs = computeBackoffDelay(attempt, { baseDelayMs, maxDelayMs, random });
+          if (onRetry) onRetry({ attempt, delayMs, operation, error: classifySupplierFailure(err) });
+          await sleep(delayMs);
+        }
+      }
+      throw lastError;
+    }
+    function createCircuitBreaker({ failureThreshold = 5, resetTimeoutMs = 3e4, now = Date.now } = {}) {
+      let state = "CLOSED";
+      let failures = 0;
+      let openedAt = null;
+      const snapshot = () => ({ state, failures, failureThreshold, resetTimeoutMs, openedAt });
+      return {
+        snapshot,
+        state: () => snapshot().state,
+        reset() {
+          state = "CLOSED";
+          failures = 0;
+          openedAt = null;
+        },
+        async execute(fn) {
+          if (state === "OPEN") {
+            if (now() - openedAt >= resetTimeoutMs) state = "HALF_OPEN";
+            else fail2("Supplier circuit breaker is open", { status: 503, code: "CIRCUIT_OPEN", classification: "circuit_open" });
+          }
+          try {
+            const result = await fn();
+            state = "CLOSED";
+            failures = 0;
+            openedAt = null;
+            return result;
+          } catch (err) {
+            failures += 1;
+            if (state === "HALF_OPEN" || failures >= failureThreshold) {
+              state = "OPEN";
+              openedAt = now();
+            }
+            throw err;
+          }
+        }
+      };
+    }
+    function createRateLimiter({ capacity = 60, refillPerSecond = 1, now = Date.now } = {}) {
+      if (!(capacity >= 1) || !(refillPerSecond > 0)) fail2("Invalid rate limiter config");
+      let tokens = capacity;
+      let last = now();
+      const refill = () => {
+        const t = now();
+        tokens = Math.min(capacity, tokens + (t - last) / 1e3 * refillPerSecond);
+        last = t;
+      };
+      return {
+        tryAcquire(n = 1) {
+          refill();
+          if (tokens >= n) {
+            tokens -= n;
+            return { allowed: true, remaining: Math.floor(tokens), retryAfterMs: 0 };
+          }
+          return { allowed: false, remaining: Math.floor(tokens), retryAfterMs: Math.ceil((n - tokens) / refillPerSecond * 1e3) };
+        },
+        snapshot() {
+          refill();
+          return { capacity, refillPerSecond, tokens: Math.floor(tokens) };
+        }
+      };
+    }
+    function validateConnector(adapter) {
+      const errors = [];
+      if (!adapter || typeof adapter !== "object") return { valid: false, errors: ["adapter must be an object"], capabilities: [] };
+      const capabilities = adapter.capabilities;
+      if (!Array.isArray(capabilities) || !capabilities.length) errors.push("adapter.capabilities must be a non-empty array");
+      else {
+        for (const cap of capabilities) {
+          if (!SUPPLIER_CAPABILITIES.includes(cap)) errors.push(`unknown capability: ${cap}`);
+          else if (typeof adapter[CONNECTOR_METHODS[cap]] !== "function") {
+            errors.push(`capability ${cap} declared but method ${CONNECTOR_METHODS[cap]}() is missing`);
+          }
+        }
+      }
+      return { valid: !errors.length, errors, capabilities: Array.isArray(capabilities) ? [...capabilities] : [] };
+    }
+    function assertCapability(adapter, capability) {
+      if (!SUPPLIER_CAPABILITIES.includes(capability)) fail2(`Unknown capability: ${capability}`);
+      if (!adapter || !Array.isArray(adapter.capabilities) || !adapter.capabilities.includes(capability) || typeof adapter[CONNECTOR_METHODS[capability]] !== "function") unsupported(capability);
+      return true;
+    }
+    async function callConnector(adapter, capability, ...args) {
+      assertCapability(adapter, capability);
+      return adapter[CONNECTOR_METHODS[capability]](...args);
+    }
+    function buildSupplierApiLogEntry(input = {}) {
+      const type = SUPPLIER_LOG_TYPES.includes(input.type) ? input.type : "OTHER";
+      const at = input.time ? new Date(input.time) : /* @__PURE__ */ new Date();
+      const failure2 = input.error ? classifySupplierFailure(input.error) : null;
+      const httpStatus = Number.isInteger(input.httpStatus) && input.httpStatus >= 100 && input.httpStatus <= 599 ? input.httpStatus : failure2 ? failure2.httpStatus : null;
+      const success = input.success !== void 0 ? Boolean(input.success) : !failure2 && (httpStatus === null || httpStatus < 400);
+      return {
+        supplierId: input.supplierId ? String(input.supplierId) : null,
+        supplierCode: input.supplierCode ? String(input.supplierCode).slice(0, 40) : null,
+        type,
+        time: Number.isNaN(at.getTime()) ? (/* @__PURE__ */ new Date()).toISOString() : at.toISOString(),
+        durationMs: Number.isFinite(input.durationMs) && input.durationMs >= 0 ? Math.round(input.durationMs) : null,
+        httpStatus,
+        success,
+        errorCode: success ? null : input.errorCode || failure2 && failure2.code || "SUPPLIER_ERROR",
+        classification: success ? null : input.classification || failure2 && failure2.classification || "unknown",
+        message: sanitizeMessage(input.message || failure2 && failure2.message || (success ? "ok" : "supplier call failed"), input.knownSecrets || []),
+        correlationId: input.correlationId ? String(input.correlationId).slice(0, 80) : generateCorrelationId(),
+        mock: Boolean(input.mock)
+      };
+    }
+    function matchesSupplierLogFilter(entry, filter = {}) {
+      if (!entry) return false;
+      if (filter.supplierId && String(entry.supplierId) !== String(filter.supplierId)) return false;
+      if (filter.supplierCode && entry.supplierCode !== filter.supplierCode) return false;
+      if (filter.type && entry.type !== filter.type) return false;
+      if (filter.status === "success" && !entry.success) return false;
+      if (filter.status === "failure" && entry.success) return false;
+      if (filter.success !== void 0 && entry.success !== Boolean(filter.success)) return false;
+      if (filter.errorCode && entry.errorCode !== filter.errorCode) return false;
+      if (filter.classification && entry.classification !== filter.classification) return false;
+      const t = new Date(entry.time).getTime();
+      if (filter.from && t < new Date(filter.from).getTime()) return false;
+      if (filter.to && t > new Date(filter.to).getTime()) return false;
+      return true;
+    }
+    var filterSupplierApiLogs = (entries, filter) => (entries || []).filter((e) => matchesSupplierLogFilter(e, filter));
+    function normalizeAvailability2(value) {
+      if (value === true || value === 1) return "AVAILABLE";
+      if (value === false || value === 0) return "UNAVAILABLE";
+      if (typeof value !== "string") return "UNKNOWN";
+      const v = value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+      if (["AVAILABLE", "IN_STOCK", "INSTOCK", "ACTIVE", "ONLINE", "YES"].includes(v)) return "AVAILABLE";
+      if (["UNAVAILABLE", "OUT_OF_STOCK", "OUTOFSTOCK", "SOLD_OUT", "INACTIVE", "OFFLINE", "NO"].includes(v)) return "UNAVAILABLE";
+      if (["MAINTENANCE", "MAINT", "DOWN_FOR_MAINTENANCE"].includes(v)) return "MAINTENANCE";
+      return "UNKNOWN";
+    }
+    function isStale(lastSyncedAt, staleAfterMs = DEFAULT_STALE_AFTER_MS, now = /* @__PURE__ */ new Date()) {
+      if (!lastSyncedAt) return true;
+      const t = new Date(lastSyncedAt).getTime();
+      if (Number.isNaN(t)) return true;
+      return new Date(now).getTime() - t > staleAfterMs;
+    }
+    function assessAvailability({ availability, lastSyncedAt, staleAfterMs = DEFAULT_STALE_AFTER_MS, now = /* @__PURE__ */ new Date() } = {}) {
+      const normalized = normalizeAvailability2(availability);
+      const stale = isStale(lastSyncedAt, staleAfterMs, now);
+      const inStock = normalized === "AVAILABLE" && !stale;
+      const customerState = inStock ? "AVAILABLE" : normalized === "UNAVAILABLE" || normalized === "MAINTENANCE" ? "UNAVAILABLE" : "UNKNOWN";
+      return { availability: normalized, stale, inStock, customerState, lastSyncedAt: lastSyncedAt || null };
+    }
+    function buildBalanceRecord(input = {}) {
+      const now = input.now ? new Date(input.now) : /* @__PURE__ */ new Date();
+      const staleAfterMs = input.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
+      if (input.supported === false) {
+        return {
+          supplierId: input.supplierId ? String(input.supplierId) : null,
+          supported: false,
+          status: "UNSUPPORTED",
+          balance: null,
+          currency: null,
+          fetchedAt: null,
+          stale: true,
+          mock: Boolean(input.mock)
+        };
+      }
+      const balance = input.balance === void 0 || input.balance === null ? null : normalizeDecimal(input.balance);
+      if (input.balance !== void 0 && input.balance !== null && balance === null) fail2("Invalid balance");
+      if (balance !== null && !SUPPLIER_CURRENCIES.includes(input.currency)) fail2("Invalid balance currency");
+      const fetchedAt = input.fetchedAt ? new Date(input.fetchedAt) : balance !== null ? now : null;
+      const stale = balance === null || isStale(fetchedAt, staleAfterMs, now);
+      return {
+        supplierId: input.supplierId ? String(input.supplierId) : null,
+        supported: true,
+        status: balance === null ? "UNKNOWN" : stale ? "STALE" : "OK",
+        balance,
+        currency: balance === null ? null : input.currency,
+        fetchedAt: fetchedAt && !Number.isNaN(fetchedAt.getTime()) ? fetchedAt.toISOString() : null,
+        stale,
+        mock: Boolean(input.mock)
+      };
+    }
+    function markBalanceStale(record, { now = /* @__PURE__ */ new Date(), staleAfterMs = DEFAULT_STALE_AFTER_MS } = {}) {
+      if (!record || record.supported === false || record.balance === null) return { ...record };
+      const stale = isStale(record.fetchedAt, staleAfterMs, now);
+      return { ...record, stale, status: stale ? "STALE" : "OK" };
+    }
+    function summarizeBalances(records = [], opts = {}) {
+      return {
+        balances: records.map((r) => markBalanceStale(r, opts)),
+        combined: null,
+        note: "Balances are per supplier and are never combined."
+      };
+    }
+    var cleanId = (v, max = 120) => typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, max) || null : null;
+    function normalizeExternalVariant(raw, { supportedCurrencies } = {}) {
+      const errors = [];
+      const flags = [];
+      if (!raw || typeof raw !== "object") return { valid: false, errors: ["variant must be an object"], flags, variant: null };
+      const externalVariantId = cleanId(raw.externalVariantId ?? raw.id ?? raw.variantId);
+      const externalSku = cleanId(raw.externalSku ?? raw.sku) || "";
+      if (!externalVariantId && !externalSku) errors.push("variant needs externalVariantId or sku");
+      let cost = null;
+      if (raw.cost === void 0 || raw.cost === null || raw.cost === "") flags.push("MISSING_PRICE");
+      else {
+        cost = normalizeDecimal(raw.cost);
+        if (cost === null) errors.push("invalid variant cost");
+      }
+      const currency = raw.currency ? String(raw.currency).toUpperCase() : null;
+      if (cost !== null && !currency) flags.push("MISSING_CURRENCY");
+      if (currency && supportedCurrencies && !supportedCurrencies.includes(currency)) errors.push(`unsupported currency ${currency}`);
+      return {
+        valid: !errors.length,
+        errors,
+        flags,
+        variant: errors.length ? null : {
+          externalVariantId,
+          externalSku,
+          name: cleanId(raw.name, 200),
+          cost,
+          currency,
+          availability: normalizeAvailability2(raw.availability ?? raw.stockStatus)
+        }
+      };
+    }
+    function normalizeExternalProduct(raw, { supportedCurrencies } = {}) {
+      const errors = [];
+      const flags = [];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { valid: false, errors: ["external product must be an object"], flags, product: null };
+      }
+      const externalProductId = cleanId(raw.externalProductId ?? raw.id);
+      const externalSku = cleanId(raw.externalSku ?? raw.sku) || "";
+      const name = cleanId(raw.name ?? raw.supplierProductName, 200);
+      if (!externalProductId) errors.push("externalProductId is required");
+      if (!name) errors.push("name is required");
+      let cost = null;
+      const rawCost = raw.cost ?? raw.price ?? raw.supplierCost;
+      if (rawCost === void 0 || rawCost === null || rawCost === "") flags.push("MISSING_PRICE");
+      else {
+        cost = normalizeDecimal(rawCost);
+        if (cost === null) errors.push("invalid cost (decimal string expected)");
+      }
+      const currency = raw.currency ?? raw.supplierCurrency ? String(raw.currency ?? raw.supplierCurrency).toUpperCase() : null;
+      if (cost !== null && !currency) flags.push("MISSING_CURRENCY");
+      if (currency && !SUPPLIER_CURRENCIES.includes(currency)) errors.push(`unsupported currency ${currency}`);
+      if (currency && supportedCurrencies && !supportedCurrencies.includes(currency)) errors.push(`currency ${currency} not supported by this supplier`);
+      const variants = [];
+      if (raw.variants !== void 0) {
+        if (!Array.isArray(raw.variants)) errors.push("variants must be an array");
+        else {
+          const seen = /* @__PURE__ */ new Set();
+          for (const v of raw.variants) {
+            const r = normalizeExternalVariant(v, { supportedCurrencies });
+            errors.push(...r.errors);
+            flags.push(...r.flags);
+            if (r.variant) {
+              const key = `${r.variant.externalVariantId || ""}|${r.variant.externalSku}`;
+              if (seen.has(key)) flags.push("DUPLICATE_VARIANT");
+              seen.add(key);
+              variants.push(r.variant);
+            }
+          }
+        }
+      }
+      return {
+        valid: !errors.length,
+        errors,
+        flags: [...new Set(flags)],
+        product: errors.length ? null : {
+          externalProductId,
+          externalSku,
+          name,
+          cost,
+          currency,
+          availability: normalizeAvailability2(raw.availability ?? raw.stockStatus),
+          variants
+        }
+      };
+    }
+    var mappingKey = (m) => `${String(m.supplierId ?? "")}|${m.externalProductId ?? ""}|${m.externalSku ?? ""}`;
+    function findDuplicateMappings(mappings = []) {
+      const byKey = /* @__PURE__ */ new Map();
+      for (const m of mappings) {
+        const key = mappingKey(m);
+        if (!byKey.has(key)) byKey.set(key, []);
+        byKey.get(key).push(m);
+      }
+      return [...byKey.entries()].filter(([, rows]) => rows.length > 1).map(([key, rows]) => ({ key, count: rows.length, ids: rows.map((r) => String(r._id ?? r.id ?? "")) }));
+    }
+    function buildSyncPreview({ supplierId, externalProducts = [], existingMappings = [], supportedCurrencies, now = /* @__PURE__ */ new Date() } = {}) {
+      if (!Array.isArray(externalProducts)) fail2("externalProducts must be an array");
+      const existingByKey = /* @__PURE__ */ new Map();
+      for (const m of existingMappings) {
+        const key = `${m.externalProductId ?? ""}|${m.externalSku ?? ""}`;
+        if (!existingByKey.has(key)) existingByKey.set(key, []);
+        existingByKey.get(key).push(m);
+      }
+      const seenInBatch = /* @__PURE__ */ new Set();
+      const items = externalProducts.map((raw) => {
+        const { valid, errors, flags, product } = normalizeExternalProduct(raw, { supportedCurrencies });
+        if (!valid || !product) {
+          return {
+            externalProductId: cleanId(raw && (raw.externalProductId ?? raw.id)),
+            externalSku: cleanId(raw && (raw.externalSku ?? raw.sku)) || "",
+            status: "INVALID",
+            flags,
+            errors,
+            product: null,
+            existingMappingId: null,
+            changes: null
+          };
+        }
+        const key = `${product.externalProductId}|${product.externalSku}`;
+        const itemFlags = [...flags];
+        if (seenInBatch.has(key)) itemFlags.push("DUPLICATE_IN_BATCH");
+        seenInBatch.add(key);
+        const existing = existingByKey.get(key) || [];
+        if (existing.length > 1) itemFlags.push("DUPLICATE_EXISTING_MAPPING");
+        const current = existing[0] || null;
+        let changes = null;
+        let status = "NEW";
+        if (itemFlags.includes("DUPLICATE_IN_BATCH")) status = "DUPLICATE";
+        else if (current) {
+          let price = null;
+          if (product.cost !== null && current.supplierCost !== void 0 && current.supplierCost !== null) {
+            try {
+              price = buildCostChange({
+                previousCost: current.supplierCost,
+                currentCost: product.cost,
+                previousCurrency: current.supplierCurrency,
+                currentCurrency: product.currency || current.supplierCurrency
+              });
+            } catch (e) {
+              itemFlags.push(e.code === "CURRENCY_CHANGED" ? "CURRENCY_CHANGED" : "INVALID_EXISTING_COST");
+            }
+          } else if (product.cost === null) itemFlags.push("MISSING_PRICE");
+          const prevAvailability = normalizeAvailability2(current.availability);
+          const availability = { previous: prevAvailability, current: product.availability, changed: prevAvailability !== product.availability };
+          changes = { price, availability };
+          status = price && price.direction !== "UNCHANGED" || availability.changed ? "CHANGED" : "UNCHANGED";
+        }
+        return {
+          externalProductId: product.externalProductId,
+          externalSku: product.externalSku,
+          status,
+          flags: [...new Set(itemFlags)],
+          errors: [],
+          product,
+          existingMappingId: current ? String(current._id ?? current.id ?? "") || null : null,
+          changes
+        };
+      });
+      const summary = { total: items.length, new: 0, changed: 0, unchanged: 0, duplicate: 0, invalid: 0, missingPrice: 0 };
+      for (const item of items) {
+        if (item.status === "NEW") summary.new += 1;
+        else if (item.status === "CHANGED") summary.changed += 1;
+        else if (item.status === "UNCHANGED") summary.unchanged += 1;
+        else if (item.status === "DUPLICATE") summary.duplicate += 1;
+        else if (item.status === "INVALID") summary.invalid += 1;
+        if (item.flags.includes("MISSING_PRICE")) summary.missingPrice += 1;
+      }
+      return {
+        supplierId: supplierId ? String(supplierId) : null,
+        generatedAt: new Date(now).toISOString(),
+        items,
+        summary,
+        plan: {
+          autoActivate: false,
+          autoOverwrite: false,
+          sellingPriceChange: false,
+          note: "Preview only. An admin must approve mapping/cost changes; selling prices never change automatically."
+        }
+      };
+    }
+    var MAPPING_STATUSES_LIST = ["ACTIVE", "INACTIVE", "DISABLED"];
+    function isMappingUsable(mapping, supplier2) {
+      if (!mapping || mapping.status !== "ACTIVE") return false;
+      if (supplier2 && supplier2.status !== "ACTIVE") return false;
+      return true;
+    }
+    function validateMapping(mapping, { supplier: supplier2, existingMappings = [] } = {}) {
+      const errors = [];
+      const flags = [];
+      if (!mapping || typeof mapping !== "object") return { valid: false, usable: false, errors: ["mapping must be an object"], flags };
+      if (!cleanId(mapping.productId)) errors.push("productId is required");
+      if (!cleanId(mapping.supplierId)) errors.push("supplierId is required");
+      if (!cleanId(mapping.externalProductId)) errors.push("externalProductId is required");
+      if (mapping.externalSku !== void 0 && mapping.externalSku !== null && typeof mapping.externalSku !== "string") errors.push("externalSku must be a string");
+      const hasInternalVariant = Boolean(cleanId(mapping.variantId ?? mapping.internalVariantId));
+      const hasExternalVariant = Boolean(cleanId(mapping.externalVariantId));
+      if (hasInternalVariant !== hasExternalVariant) flags.push("PARTIAL_VARIANT_MAPPING");
+      if (mapping.supplierCost === void 0 || mapping.supplierCost === null || mapping.supplierCost === "") flags.push("MISSING_PRICE");
+      else if (normalizeDecimal(mapping.supplierCost) === null) errors.push("supplierCost must be a decimal string");
+      if (mapping.supplierCurrency && !SUPPLIER_CURRENCIES.includes(mapping.supplierCurrency)) errors.push("invalid supplierCurrency");
+      if (supplier2 && mapping.supplierCurrency && Array.isArray(supplier2.supportedCurrencies) && !supplier2.supportedCurrencies.includes(mapping.supplierCurrency)) errors.push("supplierCurrency not supported by supplier");
+      const status = mapping.status ?? "ACTIVE";
+      if (!MAPPING_STATUSES_LIST.includes(status)) errors.push(`status must be one of ${MAPPING_STATUSES_LIST.join("/")}`);
+      if (status !== "ACTIVE") flags.push("MAPPING_DISABLED");
+      const dupes = existingMappings.filter((m) => mappingKey(m) === mappingKey(mapping) && String(m._id ?? m.id ?? "") !== String(mapping._id ?? mapping.id ?? ""));
+      if (dupes.length) errors.push("duplicate mapping for supplier + externalProductId + externalSku");
+      const usable = !errors.length && isMappingUsable({ ...mapping, status }, supplier2);
+      return { valid: !errors.length, usable, errors, flags };
+    }
+    function buildMappingHistoryEntry({ mappingId, supplierId, action, actor: actor2, changes, reason, now = /* @__PURE__ */ new Date() } = {}) {
+      if (!action || typeof action !== "string") fail2("history action is required");
+      return {
+        mappingId: mappingId ? String(mappingId) : null,
+        supplierId: supplierId ? String(supplierId) : null,
+        action: action.slice(0, 60),
+        actor: actor2 ? String(actor2).slice(0, 80) : null,
+        changes: changes ? redactSecrets2(changes) : null,
+        reason: reason ? sanitizeMessage(reason) : null,
+        at: new Date(now).toISOString()
+      };
+    }
+    function duplicateGuardKey({ supplierId, internalOrderId, externalProductId, externalVariantId } = {}) {
+      return crypto8.createHash("sha256").update([supplierId, internalOrderId, externalProductId, externalVariantId || ""].map((v) => String(v ?? "")).join("|")).digest("hex");
+    }
+    function buildSupplierOrderDraft(input = {}) {
+      const internalOrderId = cleanId(input.internalOrderId ?? input.orderId, 80);
+      const supplierId = cleanId(input.supplierId, 80);
+      const externalProductId = cleanId(input.externalProductId);
+      if (!internalOrderId) fail2("internalOrderId is required");
+      if (!supplierId) fail2("supplierId is required");
+      if (!externalProductId) fail2("externalProductId is required");
+      const costSnapshot = normalizeDecimal(input.costSnapshot ?? input.supplierCost);
+      if (costSnapshot === null) fail2("costSnapshot must be a decimal string");
+      const currency = input.currency ?? input.supplierCurrency;
+      if (!SUPPLIER_CURRENCIES.includes(currency)) fail2("invalid currency");
+      const quantity = input.quantity ?? 1;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1e3) fail2("quantity must be an integer 1-1000");
+      const externalVariantId = cleanId(input.externalVariantId);
+      const guardKey = duplicateGuardKey({ supplierId, internalOrderId, externalProductId, externalVariantId });
+      return {
+        internalOrderId,
+        supplierId,
+        mappingId: cleanId(input.mappingId, 80),
+        externalProductId,
+        externalSku: cleanId(input.externalSku) || "",
+        externalVariantId,
+        variantId: cleanId(input.variantId ?? input.internalVariantId, 80),
+        quantity,
+        costSnapshot,
+        currency,
+        correlationId: input.correlationId ? String(input.correlationId).slice(0, 80) : generateCorrelationId(),
+        idempotencyKey: guardKey,
+        duplicateGuardKey: guardKey,
+        status: "PREPARED",
+        submissionStatus: "NOT_SUBMITTED",
+        submitted: false,
+        supplierOrderId: null,
+        mock: Boolean(input.mock),
+        preparedAt: new Date(input.now || Date.now()).toISOString()
+      };
+    }
+    function checkDuplicateSubmission(draft, existing = []) {
+      const key = draft && (draft.duplicateGuardKey || draft.idempotencyKey);
+      if (!key) fail2("draft has no duplicateGuardKey");
+      const found = (existing || []).find((d) => d && (d.duplicateGuardKey === key || d.idempotencyKey === key));
+      return { duplicate: Boolean(found), duplicateGuardKey: key, existing: found || null };
+    }
+    function assertNoDuplicateSubmission(draft, existing = []) {
+      const { duplicate } = checkDuplicateSubmission(draft, existing);
+      if (duplicate) {
+        fail2("Duplicate supplier order submission blocked", {
+          status: 409,
+          code: "DUPLICATE_SUBMISSION",
+          classification: "client"
+        });
+      }
+      return true;
+    }
+    var MOCK_PRODUCTS2 = [
+      { externalProductId: "MOCK-1", externalSku: "MOCK-SKU-1", name: "Mock Product One", cost: "1.25", currency: "USD", availability: "AVAILABLE", variants: [{ externalVariantId: "MOCK-1-A", externalSku: "MOCK-SKU-1A", name: "Mock Variant A", cost: "1.50", currency: "USD", availability: "AVAILABLE" }] },
+      { externalProductId: "MOCK-2", externalSku: "MOCK-SKU-2", name: "Mock Product Two", cost: "2.00", currency: "USD", availability: "UNAVAILABLE", variants: [] },
+      { externalProductId: "MOCK-3", externalSku: "MOCK-SKU-3", name: "Mock Product Three", cost: null, currency: "USD", availability: "UNKNOWN", variants: [] }
+    ];
+    var MockSupplierAdapter = class {
+      constructor(opts = {}) {
+        this.mock = true;
+        this.label = "MOCK";
+        this.supplierCode = opts.supplierCode || "mock-supplier";
+        this.capabilities = opts.capabilities || [...SUPPLIER_CAPABILITIES];
+        this.products = opts.products || MOCK_PRODUCTS2;
+        this.balance = opts.balance ?? "100.00";
+        this.currency = opts.currency || "USD";
+        this.scenario = opts.scenario || "success";
+        this.now = opts.now || (() => /* @__PURE__ */ new Date());
+        this.submittedKeys = /* @__PURE__ */ new Set();
+        this.calls = [];
+      }
+      _scenario(opts) {
+        return opts && opts.scenario || this.scenario;
+      }
+      _record(method, scenario) {
+        this.calls.push({ method, scenario, mock: true, at: new Date(this.now()).toISOString() });
+      }
+      _maybeFail(scenario) {
+        if (scenario === "auth_fail") fail2("MOCK authentication failed", { status: 401, code: "MOCK_AUTH_FAILED", classification: "auth" });
+        if (scenario === "maintenance") fail2("MOCK supplier under maintenance", { status: 503, code: "MOCK_MAINTENANCE", classification: "maintenance" });
+        if (scenario === "timeout") fail2("MOCK supplier call timed out", { status: 504, code: "SUPPLIER_TIMEOUT", classification: "timeout", retryable: true });
+        if (scenario === "server_error") fail2("MOCK supplier server error", { status: 500, code: "MOCK_SERVER_ERROR", classification: "server", retryable: true });
+        if (scenario === "rate_limit") fail2("MOCK rate limited", { status: 429, code: "MOCK_RATE_LIMIT", classification: "rate_limit", retryable: true });
+      }
+      async testAuth(opts = {}) {
+        assertCapability(this, "AUTH_TEST");
+        const scenario = this._scenario(opts);
+        this._record("testAuth", scenario);
+        this._maybeFail(scenario === "fail" ? "auth_fail" : scenario);
+        return { mock: true, label: "MOCK", ok: true, supplierCode: this.supplierCode, checkedAt: new Date(this.now()).toISOString() };
+      }
+      async getBalance(opts = {}) {
+        assertCapability(this, "BALANCE");
+        const scenario = this._scenario(opts);
+        this._record("getBalance", scenario);
+        this._maybeFail(scenario);
+        return buildBalanceRecord({
+          supplierId: opts.supplierId || this.supplierCode,
+          balance: this.balance,
+          currency: this.currency,
+          fetchedAt: this.now(),
+          now: this.now(),
+          mock: true
+        });
+      }
+      async listProducts(opts = {}) {
+        assertCapability(this, "PRODUCT_LIST");
+        const scenario = this._scenario(opts);
+        this._record("listProducts", scenario);
+        this._maybeFail(scenario);
+        let products = this.products.map((p) => ({ ...p, variants: (p.variants || []).map((v) => ({ ...v })) }));
+        if (scenario === "price_change") {
+          products = products.map((p, i) => i === 0 && p.cost ? { ...p, cost: "1.75", availability: "UNAVAILABLE" } : p);
+        }
+        return { mock: true, label: "MOCK", supplierCode: this.supplierCode, products, fetchedAt: new Date(this.now()).toISOString() };
+      }
+      async getAvailability(externalProductId, opts = {}) {
+        assertCapability(this, "AVAILABILITY");
+        const scenario = this._scenario(opts);
+        this._record("getAvailability", scenario);
+        this._maybeFail(scenario);
+        const product = this.products.find((p) => p.externalProductId === externalProductId);
+        const assessed = assessAvailability({
+          availability: product ? product.availability : "UNKNOWN",
+          lastSyncedAt: this.now(),
+          now: this.now()
+        });
+        return { mock: true, label: "MOCK", externalProductId, ...assessed };
+      }
+      // Mock submission only: records the idempotency key in memory so the
+      // duplicate path can be exercised. Nothing leaves this process.
+      async createOrder(draft, opts = {}) {
+        assertCapability(this, "CREATE_ORDER");
+        const scenario = this._scenario(opts);
+        this._record("createOrder", scenario);
+        if (!draft || !draft.duplicateGuardKey) fail2("MOCK createOrder needs a prepared draft with duplicateGuardKey");
+        if (scenario === "duplicate" || this.submittedKeys.has(draft.duplicateGuardKey)) {
+          fail2("MOCK duplicate supplier order", { status: 409, code: "DUPLICATE_SUBMISSION", classification: "client" });
+        }
+        this._maybeFail(scenario === "fail" ? "server_error" : scenario);
+        this.submittedKeys.add(draft.duplicateGuardKey);
+        return {
+          mock: true,
+          label: "MOCK",
+          ok: true,
+          supplierOrderId: `MOCK-ORDER-${draft.duplicateGuardKey.slice(0, 12)}`,
+          internalOrderId: draft.internalOrderId,
+          correlationId: draft.correlationId,
+          status: "MOCK_SUBMITTED"
+        };
+      }
+      async getOrderStatus(supplierOrderId, opts = {}) {
+        assertCapability(this, "ORDER_STATUS");
+        const scenario = this._scenario(opts);
+        this._record("getOrderStatus", scenario);
+        this._maybeFail(scenario);
+        return { mock: true, label: "MOCK", supplierOrderId, status: "MOCK_COMPLETED" };
+      }
+      async verifyPlayer(playerId, opts = {}) {
+        assertCapability(this, "VERIFY_PLAYER");
+        const scenario = this._scenario(opts);
+        this._record("verifyPlayer", scenario);
+        this._maybeFail(scenario);
+        return { mock: true, label: "MOCK", playerId: String(playerId ?? ""), verified: scenario !== "fail" };
+      }
+    };
+    var createMockSupplierAdapter = (opts) => new MockSupplierAdapter(opts);
+    module.exports = {
+      SupplierError,
+      SUPPLIER_CAPABILITIES,
+      CAPABILITIES: SUPPLIER_CAPABILITIES,
+      SUPPLIER_AUTH_TYPES,
+      SUPPLIER_AVAILABILITY_STATES,
+      SUPPLIER_CURRENCIES,
+      SUPPLIER_LOG_TYPES,
+      SUPPLIER_ERROR_CLASSIFICATIONS,
+      IDEMPOTENT_OPERATIONS,
+      NON_IDEMPOTENT_OPERATIONS,
+      CONNECTOR_METHODS,
+      DEFAULT_TIMEOUT_MS,
+      DEFAULT_STALE_AFTER_MS,
+      checkSupplierConfig,
+      validateSupplierConfig: validateSupplierConfig2,
+      validateApiBaseUrl,
+      isPrivateOrReservedHost,
+      validateCredentialRef,
+      buildAuthHeaders,
+      verifyHmacSignature,
+      maskSecret: maskSecret2,
+      redactSecrets: redactSecrets2,
+      sanitizeMessage,
+      generateCorrelationId,
+      classifySupplierFailure,
+      withTimeout: withTimeout2,
+      withRetry,
+      computeBackoffDelay,
+      createCircuitBreaker,
+      createRateLimiter,
+      validateConnector,
+      assertCapability,
+      callConnector,
+      buildSupplierApiLogEntry,
+      matchesSupplierLogFilter,
+      filterSupplierApiLogs,
+      normalizeAvailability: normalizeAvailability2,
+      isStale,
+      assessAvailability,
+      buildBalanceRecord,
+      markBalanceStale,
+      summarizeBalances,
+      normalizeDecimal,
+      parseDecimalToUnits,
+      formatUnits,
+      buildCostChange,
+      normalizeExternalProduct,
+      normalizeExternalVariant,
+      buildSyncPreview,
+      findDuplicateMappings,
+      validateMapping,
+      isMappingUsable,
+      buildMappingHistoryEntry,
+      duplicateGuardKey,
+      buildSupplierOrderDraft,
+      checkDuplicateSubmission,
+      assertNoDuplicateSubmission,
+      MockSupplierAdapter,
+      createMockSupplierAdapter,
+      MOCK_PRODUCTS: MOCK_PRODUCTS2
+    };
+  }
+});
+
 // ../../lib/product-core/index.js
 var require_product_core = __commonJS({
   "../../lib/product-core/index.js"(exports, module) {
@@ -82627,9 +83697,9 @@ var require_product_core = __commonJS({
     var SUPPLIER_TYPES = ["API", "MANUAL"];
     var SUPPLIER_STATUSES = ["ACTIVE", "INACTIVE", "MAINTENANCE", "DISABLED"];
     var CURRENCIES = ["MMK", "USD", "BRL", "PHP"];
-    var CAPABILITIES = ["TOPUP", "DIGITAL_CODE", "BALANCE", "PRICE_SYNC", "STOCK_SYNC", "VERIFY_PLAYER"];
+    var CAPABILITIES = ["AUTH_TEST", "PRODUCT_LIST", "PRICE_SYNC", "STOCK_SYNC", "BALANCE", "CREATE_ORDER", "ORDER_STATUS", "AVAILABILITY", "TOPUP", "DIGITAL_CODE", "VERIFY_PLAYER"];
     var AUTH_TYPES = ["NONE", "API_KEY", "BEARER", "HMAC", "BASIC"];
-    var AVAILABILITY = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN"];
+    var AVAILABILITY2 = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "MAINTENANCE"];
     var MAPPING_STATUSES = ["ACTIVE", "INACTIVE"];
     var PRICING_MODES = ["FIXED", "COST_PLUS", "PERCENTAGE_MARKUP", "FIXED_MARKUP"];
     var ProductCoreError = class extends Error {
@@ -82638,69 +83708,69 @@ var require_product_core = __commonJS({
         this.status = status;
       }
     };
-    var fail = (message, status = 400) => {
+    var fail2 = (message, status = 400) => {
       throw new ProductCoreError(status, message);
     };
     var resolveProductSource3 = (p) => PRODUCT_SOURCES2.includes(p && p.productSource) ? p.productSource : "OWN";
-    var SCALE = 1000000n;
-    function toUnits(value, label = "amount") {
+    var SCALE2 = 1000000n;
+    function toUnits2(value, label = "amount") {
       const s = typeof value === "number" ? String(value) : value;
-      if (typeof s !== "string" || !/^\d{1,12}(\.\d{1,6})?$/.test(s)) fail(`Invalid ${label}`);
+      if (typeof s !== "string" || !/^\d{1,12}(\.\d{1,6})?$/.test(s)) fail2(`Invalid ${label}`);
       const [i, f = ""] = s.split(".");
-      return BigInt(i) * SCALE + BigInt(f.padEnd(6, "0"));
+      return BigInt(i) * SCALE2 + BigInt(f.padEnd(6, "0"));
     }
-    function fromUnits(u) {
-      const f = String(u % SCALE).padStart(6, "0").replace(/0+$/, "");
-      return `${u / SCALE}${f ? `.${f}` : ""}`;
+    function fromUnits2(u) {
+      const f = String(u % SCALE2).padStart(6, "0").replace(/0+$/, "");
+      return `${u / SCALE2}${f ? `.${f}` : ""}`;
     }
     var ceilDiv = (a, b) => (a + b - 1n) / b;
     function calculatePrice3(rule, { cost, currency = "MMK", rateToMMK } = {}) {
-      if (!rule || !PRICING_MODES.includes(rule.mode)) fail("Invalid pricing mode");
-      if (rule.mode === "FIXED") return Number(ceilDiv(toUnits(rule.fixedPrice, "fixedPrice"), SCALE));
-      if (!CURRENCIES.includes(currency)) fail("Invalid currency");
-      let c = toUnits(cost, "cost");
+      if (!rule || !PRICING_MODES.includes(rule.mode)) fail2("Invalid pricing mode");
+      if (rule.mode === "FIXED") return Number(ceilDiv(toUnits2(rule.fixedPrice, "fixedPrice"), SCALE2));
+      if (!CURRENCIES.includes(currency)) fail2("Invalid currency");
+      let c = toUnits2(cost, "cost");
       if (currency !== "MMK") {
-        if (rateToMMK === void 0 || rateToMMK === null) fail(`No MMK rate for ${currency}`, 409);
-        const rate = toUnits(rateToMMK, "rateToMMK");
-        if (rate <= 0n) fail(`No MMK rate for ${currency}`, 409);
-        c = ceilDiv(c * rate, SCALE);
+        if (rateToMMK === void 0 || rateToMMK === null) fail2(`No MMK rate for ${currency}`, 409);
+        const rate = toUnits2(rateToMMK, "rateToMMK");
+        if (rate <= 0n) fail2(`No MMK rate for ${currency}`, 409);
+        c = ceilDiv(c * rate, SCALE2);
       }
-      const pct = () => ceilDiv(c * toUnits(rule.percent, "percent"), 100n * SCALE);
+      const pct = () => ceilDiv(c * toUnits2(rule.percent, "percent"), 100n * SCALE2);
       let total;
       if (rule.mode === "PERCENTAGE_MARKUP") total = c + pct();
-      else if (rule.mode === "FIXED_MARKUP") total = c + toUnits(rule.amount, "amount");
-      else total = c + pct() + toUnits(rule.amount, "amount");
-      return Number(ceilDiv(total, SCALE));
+      else if (rule.mode === "FIXED_MARKUP") total = c + toUnits2(rule.amount, "amount");
+      else total = c + pct() + toUnits2(rule.amount, "amount");
+      return Number(ceilDiv(total, SCALE2));
     }
     function parsePricingRule3(body2) {
       const mode = body2 && body2.mode;
-      if (!PRICING_MODES.includes(mode)) fail("Invalid pricing mode");
+      if (!PRICING_MODES.includes(mode)) fail2("Invalid pricing mode");
       const need = { FIXED: ["fixedPrice"], PERCENTAGE_MARKUP: ["percent"], FIXED_MARKUP: ["amount"], COST_PLUS: ["percent", "amount"] }[mode];
       const rule = { mode };
-      for (const k of need) rule[k] = fromUnits(toUnits(body2[k], k));
+      for (const k of need) rule[k] = fromUnits2(toUnits2(body2[k], k));
       return rule;
     }
-    var SECRET_KEY = /(secret|password|passwd|token|api[-_]?key|authorization|credential|private[-_]?key)/i;
-    function assertNoSecrets(obj, depth = 0) {
+    var SECRET_KEY2 = /(secret|password|passwd|token|api[-_]?key|authorization|credential|private[-_]?key)/i;
+    function assertNoSecrets2(obj, depth = 0) {
       if (!obj || typeof obj !== "object") return;
-      if (depth > 4) fail("Object nested too deeply");
+      if (depth > 4) fail2("Object nested too deeply");
       for (const [k, v] of Object.entries(obj)) {
-        if (k !== "credentialRef" && SECRET_KEY.test(k)) fail(`Secrets are not accepted here (field "${k}"). Use credentialRef.`);
-        if (k.startsWith("$") || k.includes(".")) fail("Invalid field name");
-        assertNoSecrets(v, depth + 1);
+        if (k !== "credentialRef" && SECRET_KEY2.test(k)) fail2(`Secrets are not accepted here (field "${k}"). Use credentialRef.`);
+        if (k.startsWith("$") || k.includes(".")) fail2("Invalid field name");
+        assertNoSecrets2(v, depth + 1);
       }
     }
     var text = (v, label, max, required2 = true) => {
       if (v === void 0 || v === null || v === "") {
-        if (required2) fail(`${label} is required`);
+        if (required2) fail2(`${label} is required`);
         return "";
       }
-      if (typeof v !== "string" || v.trim().length > max || required2 && !v.trim()) fail(`Invalid ${label}`);
+      if (typeof v !== "string" || v.trim().length > max || required2 && !v.trim()) fail2(`Invalid ${label}`);
       return v.trim();
     };
-    var oneOf = (v, list, label) => list.includes(v) ? v : fail(`Invalid ${label}`);
+    var oneOf = (v, list, label) => list.includes(v) ? v : fail2(`Invalid ${label}`);
     var subset = (v, list, label) => {
-      if (!Array.isArray(v) || v.some((x) => !list.includes(x))) fail(`Invalid ${label}`);
+      if (!Array.isArray(v) || v.some((x) => !list.includes(x))) fail2(`Invalid ${label}`);
       return [...new Set(v)];
     };
     function baseUrl(v) {
@@ -82709,25 +83779,25 @@ var require_product_core = __commonJS({
       try {
         u = new URL(v);
       } catch {
-        fail("Invalid apiBaseUrl");
+        fail2("Invalid apiBaseUrl");
       }
-      if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) fail("apiBaseUrl must be plain https without credentials or query");
+      if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) fail2("apiBaseUrl must be plain https without credentials or query");
       return u.toString();
     }
     function credentialRef(v) {
       if (v === void 0 || v === null || v === "") return null;
-      if (typeof v !== "string" || !/^SUPPLIER_[A-Z0-9_]{1,64}$/.test(v)) fail("credentialRef must be an env var name like SUPPLIER_ACME");
+      if (typeof v !== "string" || !/^SUPPLIER_[A-Z0-9_]{1,64}$/.test(v)) fail2("credentialRef must be an env var name like SUPPLIER_ACME");
       return v;
     }
     function parseSupplier(body2, partial2 = false) {
-      assertNoSecrets(body2);
+      assertNoSecrets2(body2);
       const out = {};
       const has = (k) => !partial2 || body2[k] !== void 0;
       if (!partial2) {
         out.code = text(body2.code, "code", 40).toLowerCase();
-        if (!/^[a-z0-9_-]+$/.test(out.code)) fail("Invalid code");
+        if (!/^[a-z0-9_-]+$/.test(out.code)) fail2("Invalid code");
         out.supplierType = oneOf(body2.supplierType, SUPPLIER_TYPES, "supplierType");
-      } else if (body2.code !== void 0 || body2.supplierType !== void 0) fail("code and supplierType cannot be changed");
+      } else if (body2.code !== void 0 || body2.supplierType !== void 0) fail2("code and supplierType cannot be changed");
       if (has("name")) out.name = text(body2.name, "name", 120);
       if (has("status")) out.status = oneOf(body2.status ?? "INACTIVE", SUPPLIER_STATUSES, "status");
       if (has("supportedCurrencies")) out.supportedCurrencies = subset(body2.supportedCurrencies ?? ["MMK"], CURRENCIES, "supportedCurrencies");
@@ -82776,63 +83846,63 @@ var require_product_core = __commonJS({
       ])
     });
     var dup = (message) => (err) => {
-      if (err && err.code === 11e3) fail(message, 409);
+      if (err && err.code === 11e3) fail2(message, 409);
       throw err;
     };
     async function createSupplier2(suppliers, body2, now = /* @__PURE__ */ new Date()) {
       const doc = { ...parseSupplier(body2), connectionStatus: "NOT_TESTED", lastSuccessfulConnectionAt: null, lastError: null, createdAt: now, updatedAt: now };
-      if (await suppliers.findOne({ code: doc.code })) fail("Supplier code already exists", 409);
+      if (await suppliers.findOne({ code: doc.code })) fail2("Supplier code already exists", 409);
       const r = await suppliers.insertOne(doc).catch(dup("Supplier code already exists"));
       return supplierView2({ ...doc, _id: r.insertedId });
     }
     async function updateSupplier2(suppliers, _id, body2, now = /* @__PURE__ */ new Date()) {
       const set = parseSupplier(body2, true);
-      if (!Object.keys(set).length) fail("No fields to update");
+      if (!Object.keys(set).length) fail2("No fields to update");
       const r = await suppliers.updateOne({ _id }, { $set: { ...set, updatedAt: now } });
-      if (!r.matchedCount) fail("Supplier not found", 404);
+      if (!r.matchedCount) fail2("Supplier not found", 404);
       return supplierView2(await suppliers.findOne({ _id }));
     }
-    function parseMappingFields(body2, supplier, partial2) {
-      assertNoSecrets(body2);
+    function parseMappingFields(body2, supplier2, partial2) {
+      assertNoSecrets2(body2);
       const out = {};
       const has = (k) => !partial2 || body2[k] !== void 0;
       if (has("supplierProductName")) out.supplierProductName = text(body2.supplierProductName, "supplierProductName", 200);
-      if (has("supplierCost")) out.supplierCost = fromUnits(toUnits(body2.supplierCost, "supplierCost"));
-      if (has("supplierCurrency")) out.supplierCurrency = oneOf(body2.supplierCurrency, supplier.supportedCurrencies || [], "supplierCurrency");
-      if (has("availability")) out.availability = oneOf(body2.availability ?? "UNKNOWN", AVAILABILITY, "availability");
+      if (has("supplierCost")) out.supplierCost = fromUnits2(toUnits2(body2.supplierCost, "supplierCost"));
+      if (has("supplierCurrency")) out.supplierCurrency = oneOf(body2.supplierCurrency, supplier2.supportedCurrencies || [], "supplierCurrency");
+      if (has("availability")) out.availability = oneOf(body2.availability ?? "UNKNOWN", AVAILABILITY2, "availability");
       if (has("status")) out.status = oneOf(body2.status ?? "ACTIVE", MAPPING_STATUSES, "mapping status");
       if (has("metadata")) {
         const m = body2.metadata ?? {};
-        if (typeof m !== "object" || Array.isArray(m) || JSON.stringify(m).length > 4e3) fail("Invalid metadata");
+        if (typeof m !== "object" || Array.isArray(m) || JSON.stringify(m).length > 4e3) fail2("Invalid metadata");
         out.metadata = m;
       }
       return out;
     }
     async function createMapping3({ products, suppliers, mappings }, body2, toId3, now = /* @__PURE__ */ new Date()) {
-      const hex = (v, l) => typeof v === "string" && /^[a-f0-9]{24}$/i.test(v) ? toId3(v) : fail(`Invalid ${l}`);
+      const hex = (v, l) => typeof v === "string" && /^[a-f0-9]{24}$/i.test(v) ? toId3(v) : fail2(`Invalid ${l}`);
       const productId = hex(body2.productId, "productId");
       const supplierId = hex(body2.supplierId, "supplierId");
       const externalProductId = text(body2.externalProductId, "externalProductId", 120);
       const externalSku = text(body2.externalSku, "externalSku", 120, false);
-      if (!await products.findOne({ _id: productId })) fail("Product not found", 404);
-      const supplier = await suppliers.findOne({ _id: supplierId });
-      if (!supplier) fail("Supplier not found", 404);
-      if (supplier.status === "DISABLED") fail("Supplier is disabled", 409);
+      if (!await products.findOne({ _id: productId })) fail2("Product not found", 404);
+      const supplier2 = await suppliers.findOne({ _id: supplierId });
+      if (!supplier2) fail2("Supplier not found", 404);
+      if (supplier2.status === "DISABLED") fail2("Supplier is disabled", 409);
       const key = { supplierId, externalProductId, externalSku };
-      if (await mappings.findOne(key)) fail("This supplier product is already mapped", 409);
-      const doc = { productId, ...key, ...parseMappingFields(body2, supplier, false), lastSyncedAt: null, createdAt: now, updatedAt: now };
+      if (await mappings.findOne(key)) fail2("This supplier product is already mapped", 409);
+      const doc = { productId, ...key, ...parseMappingFields(body2, supplier2, false), lastSyncedAt: null, createdAt: now, updatedAt: now };
       const r = await mappings.insertOne(doc).catch(dup("This supplier product is already mapped"));
       return mappingView3({ ...doc, _id: r.insertedId });
     }
     async function updateMapping2({ suppliers, mappings }, _id, body2, now = /* @__PURE__ */ new Date()) {
       const current = await mappings.findOne({ _id });
-      if (!current) fail("Mapping not found", 404);
-      if (["productId", "supplierId", "externalProductId", "externalSku"].some((k) => body2[k] !== void 0)) fail("Mapping identity cannot be changed");
-      const supplier = await suppliers.findOne({ _id: current.supplierId });
-      if (!supplier) fail("Supplier not found", 404);
-      if (supplier.status === "DISABLED" && body2.status === "ACTIVE") fail("Supplier is disabled", 409);
-      const set = parseMappingFields(body2, supplier, true);
-      if (!Object.keys(set).length) fail("No fields to update");
+      if (!current) fail2("Mapping not found", 404);
+      if (["productId", "supplierId", "externalProductId", "externalSku"].some((k) => body2[k] !== void 0)) fail2("Mapping identity cannot be changed");
+      const supplier2 = await suppliers.findOne({ _id: current.supplierId });
+      if (!supplier2) fail2("Supplier not found", 404);
+      if (supplier2.status === "DISABLED" && body2.status === "ACTIVE") fail2("Supplier is disabled", 409);
+      const set = parseMappingFields(body2, supplier2, true);
+      if (!Object.keys(set).length) fail2("No fields to update");
       await mappings.updateOne({ _id }, { $set: { ...set, updatedAt: now } });
       return mappingView3(await mappings.findOne({ _id }));
     }
@@ -82872,13 +83942,15 @@ var require_product_core = __commonJS({
       updateMapping: updateMapping2,
       supplierView: supplierView2,
       mappingView: mappingView3,
-      assertNoSecrets,
+      assertNoSecrets: assertNoSecrets2,
       // Phase 3 admin product management (pure logic in ./admin.js)
       ...require_admin2(),
       // Phase 4 public shop shaping/query logic (pure logic in ./public.js)
       ...require_public(),
       // Phase 5 variant checkout rules (pure logic in ./variant.js)
-      ...require_variant()
+      ...require_variant(),
+      // Phase 7 supplier connector core: framework + mock only (./supplier.js)
+      ...require_supplier()
     };
   }
 });
@@ -91074,7 +92146,7 @@ router3.post("/orders", async (req, res) => {
       });
     }
   }
-  const fail = (status, body3) => Object.assign(new Error(String(body3["error"] ?? "Order failed")), { status, body: body3 });
+  const fail2 = (status, body3) => Object.assign(new Error(String(body3["error"] ?? "Order failed")), { status, body: body3 });
   let placed = null;
   const client = await getClient();
   const session = client.startSession();
@@ -91154,7 +92226,7 @@ router3.post("/orders", async (req, res) => {
           { returnDocument: "after", session }
         );
         if (!consumed) {
-          throw fail(409, { error: "Promo code is no longer available" });
+          throw fail2(409, { error: "Promo code is no longer available" });
         }
         promoDiscount2 = Math.max(
           0,
@@ -91196,13 +92268,13 @@ router3.post("/orders", async (req, res) => {
           { session }
         );
         if (reserved.modifiedCount !== 1) {
-          throw fail(409, { error: "Not enough stock for the requested quantity" });
+          throw fail2(409, { error: "Not enough stock for the requested quantity" });
         }
       }
       const freshUser = await users.findOne({ _id: u._id }, { session });
       const freshBalance = freshUser?.balanceKS ?? u.balanceKS;
       if (freshBalance < payableAmount2) {
-        throw fail(402, {
+        throw fail2(402, {
           error: "Not enough wallet balance",
           needed: payableAmount2,
           balance: freshBalance
@@ -91214,7 +92286,7 @@ router3.post("/orders", async (req, res) => {
         { returnDocument: "after", session }
       );
       if (!debited) {
-        throw fail(402, { error: "Balance changed, please retry" });
+        throw fail2(402, { error: "Balance changed, please retry" });
       }
       const balanceAfter2 = debited.balanceKS;
       const balanceBefore = balanceAfter2 + payableAmount2;
@@ -92646,6 +93718,102 @@ var paramId = (req) => {
   if (!/^[a-f0-9]{24}$/i.test(v)) throw Object.assign(new Error("Invalid id"), { status: 400 });
   return new import_mongodb13.ObjectId(v);
 };
+var fail = (status, message) => {
+  throw Object.assign(new Error(message), { status });
+};
+var supplierCoreCache = void 0;
+async function loadSupplierCore() {
+  if (supplierCoreCache !== void 0) return supplierCoreCache;
+  const fromIndex = core2.supplierCore ?? core2.supplier ?? null;
+  if (fromIndex && typeof fromIndex === "object") {
+    supplierCoreCache = fromIndex;
+    return supplierCoreCache;
+  }
+  try {
+    const spec = "../../../../lib/product-core/supplier.js";
+    supplierCoreCache = await import(
+      /* @vite-ignore */
+      spec
+    );
+  } catch {
+    supplierCoreCache = null;
+  }
+  return supplierCoreCache;
+}
+var SECRET_KEY = /(secret|password|passwd|token|api[-_]?key|authorization|private[-_]?key|credential)/i;
+function maskSecret(_v) {
+  return "\u2022\u2022\u2022\u2022";
+}
+function redactSecrets(value, depth = 0) {
+  if (depth > 4) return "[TRUNCATED]";
+  if (typeof value === "string") {
+    return value.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]").replace(/((?:api[-_]?key|secret|password|token)\s*[:=]\s*)\S+/gi, "$1[REDACTED]").slice(0, 500);
+  }
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => redactSecrets(v, depth + 1));
+  if (value && typeof value === "object") {
+    if (value instanceof Date) return value;
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = SECRET_KEY.test(k) ? "[REDACTED]" : redactSecrets(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+var sanitizeError = (err) => String(redactSecrets(err instanceof Error ? err.message : String(err ?? "Unknown error"))).slice(0, 300);
+function withTimeout(p, ms) {
+  return Promise.race([
+    p,
+    new Promise((_resolve, reject) => setTimeout(() => reject(Object.assign(new Error(`Timed out after ${ms}ms`), { code: "TIMEOUT" })), ms))
+  ]);
+}
+function isPrivateIpv4(host) {
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if ([a, b, Number(m[3]), Number(m[4])].some((n) => n > 255)) return true;
+  return a === 0 || a === 10 || a === 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 100 && b >= 64 && b <= 127 || a === 192 && b === 0 || a === 198 && (b === 18 || b === 19) || a >= 240;
+}
+function validateSupplierConfig(body2) {
+  const raw = body2["apiBaseUrl"];
+  if (raw === void 0 || raw === null || raw === "") return;
+  let u;
+  try {
+    u = new URL(String(raw));
+  } catch {
+    return fail(400, "Invalid apiBaseUrl");
+  }
+  if (u.protocol !== "https:") fail(400, "apiBaseUrl must use https");
+  if (u.username || u.password || u.search || u.hash) fail(400, "apiBaseUrl must not contain credentials, query or fragment");
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".")) {
+    if (!host.includes(":")) fail(400, "apiBaseUrl host must be a public hostname");
+  }
+  const v4 = isPrivateIpv4(host);
+  if (v4 === true) fail(400, "apiBaseUrl must not point to a private/reserved IP");
+  if (host.includes(":")) {
+    const mappedHex = host.match(/::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    const mapped = host.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/) ?? (mappedHex ? [null, `${parseInt(mappedHex[1], 16) >> 8}.${parseInt(mappedHex[1], 16) & 255}.${parseInt(mappedHex[2], 16) >> 8}.${parseInt(mappedHex[2], 16) & 255}`] : null);
+    if (host === "::1" || host === "::" || host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb") || host.startsWith("fc") || host.startsWith("fd") || mapped && isPrivateIpv4(mapped[1]) !== false) {
+      fail(400, "apiBaseUrl must not point to a private/reserved IP");
+    }
+  }
+}
+var SCALE = 1000000n;
+function toUnits(value, label = "amount") {
+  const s = typeof value === "number" ? String(value) : value;
+  if (typeof s !== "string" || !/^\d{1,12}(\.\d{1,6})?$/.test(s.trim())) fail(400, `Invalid ${label}`);
+  const [i, f = ""] = s.trim().split(".");
+  return BigInt(i) * SCALE + BigInt(f.padEnd(6, "0"));
+}
+function fromUnits(u) {
+  const neg = u < 0n;
+  const abs = neg ? -u : u;
+  const f = String(abs % SCALE).padStart(6, "0").replace(/0+$/, "");
+  return `${neg ? "-" : ""}${abs / SCALE}${f ? `.${f}` : ""}`;
+}
+var AVAILABILITY = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "MAINTENANCE"];
+var normalizeAvailability = (v) => typeof v === "string" && AVAILABILITY.includes(v) ? v : "UNKNOWN";
 var indexes = null;
 function ensureIndexes() {
   indexes ??= (async () => {
@@ -92653,8 +93821,13 @@ function ensureIndexes() {
     await s.createIndex({ code: 1 }, { unique: true });
     const m = await getCollection("supplierproducts");
     await m.createIndex({ supplierId: 1, externalProductId: 1, externalSku: 1 }, { unique: true });
+    await m.createIndex({ supplierId: 1, externalProductId: 1, externalVariantId: 1 });
     await m.createIndex({ productId: 1 });
     await (await getCollection("pricingrules")).createIndex({ productId: 1 }, { unique: true });
+    const logs = await getCollection("supplierapilogs");
+    await logs.createIndex({ supplierId: 1, createdAt: -1 });
+    await logs.createIndex({ type: 1, createdAt: -1 });
+    await logs.createIndex({ status: 1, createdAt: -1 });
   })().catch((err) => {
     indexes = null;
     throw err;
@@ -92664,7 +93837,8 @@ function ensureIndexes() {
 var repos = async () => ({
   products: await getCollection("products"),
   suppliers: await getCollection("suppliers"),
-  mappings: await getCollection("supplierproducts")
+  mappings: await getCollection("supplierproducts"),
+  apiLogs: await getCollection("supplierapilogs")
 });
 function handle(fn) {
   return async (req, res) => {
@@ -92674,7 +93848,7 @@ function handle(fn) {
     } catch (err) {
       const status = err.status;
       if (status) {
-        res.status(status).json({ error: err.message });
+        res.status(status).json({ error: sanitizeError(err) });
         return;
       }
       logger.error({ err }, "supplier admin error");
@@ -92683,47 +93857,786 @@ function handle(fn) {
   };
 }
 var notFound = (what) => Object.assign(new Error(`${what} not found`), { status: 404 });
-async function supplierWithCount(supplier) {
+var isMockSupplier = (s) => s?.isMock === true || s?.supplierType === "MOCK" || /^mock($|[-_])/.test(String(s?.code ?? ""));
+function balanceView(s) {
+  const b = s?.balance ?? {};
+  const updatedAt = b.updatedAt ? new Date(b.updatedAt) : null;
+  const stale = Boolean(updatedAt && Date.now() - updatedAt.getTime() > 15 * 60 * 1e3);
+  return {
+    amount: b.amount ?? null,
+    currency: b.currency ?? null,
+    updatedAt,
+    status: b.status ?? "UNKNOWN",
+    stale,
+    effectiveStatus: stale && (b.status === "OK" || b.status === "MOCK") ? "STALE" : b.status ?? "UNKNOWN",
+    mock: b.status === "MOCK"
+  };
+}
+function supplierViewExt(s) {
+  return {
+    ...core2.supplierView(s),
+    isMock: isMockSupplier(s),
+    adapter: isMockSupplier(s) ? "MOCK" : "NONE",
+    credentialRefMasked: s.credentialRef ? maskSecret(s.credentialRef) : null,
+    apiVersion: s.apiVersion ?? null,
+    accountIdentifier: s.accountIdentifier ?? null,
+    timeoutMs: s.timeoutMs ?? 1e4,
+    retry: {
+      maxAttempts: s.retry?.maxAttempts ?? 2,
+      baseDelayMs: s.retry?.baseDelayMs ?? 500,
+      maxDelayMs: s.retry?.maxDelayMs ?? 5e3
+    },
+    balance: balanceView(s),
+    lastConnectionAttemptAt: s.lastConnectionAttemptAt ?? null
+  };
+}
+function mappingViewExt(m) {
+  return {
+    ...core2.mappingView(m),
+    externalVariantId: m.externalVariantId ?? "",
+    internalVariantId: m.internalVariantId ?? null,
+    previousCost: m.previousCost ?? null,
+    costChange: m.costChange ?? { amount: null, percent: null, changedAt: null },
+    syncStatus: m.syncStatus ?? "NEVER_SYNCED",
+    costHistory: Array.isArray(m.costHistory) ? m.costHistory.slice(-10) : []
+  };
+}
+async function supplierWithCount(supplier2) {
   const { mappings } = await repos();
   const [mappedCount, activeMappingCount] = await Promise.all([
-    mappings.countDocuments({ supplierId: supplier._id }),
-    mappings.countDocuments({ supplierId: supplier._id, status: "ACTIVE" })
+    mappings.countDocuments({ supplierId: supplier2._id }),
+    mappings.countDocuments({ supplierId: supplier2._id, status: "ACTIVE" })
   ]);
-  return { ...core2.supplierView(supplier), mappedCount, activeMappingCount };
+  return { ...supplierViewExt(supplier2), mappedCount, activeMappingCount };
 }
+async function writeApiLog(entry) {
+  try {
+    const { apiLogs } = await repos();
+    await apiLogs.insertOne({
+      supplierCode: null,
+      httpStatus: null,
+      attempt: 1,
+      errorCode: null,
+      actorId: null,
+      isMock: false,
+      durationMs: null,
+      ...entry,
+      requestSummary: redactSecrets(entry["requestSummary"] ?? {}),
+      responseSummary: redactSecrets(entry["responseSummary"] ?? {}),
+      errorMessage: entry["errorMessage"] ? sanitizeError(entry["errorMessage"]) : null,
+      createdAt: /* @__PURE__ */ new Date(),
+      updatedAt: /* @__PURE__ */ new Date()
+    });
+  } catch (err) {
+    logger.error({ err }, "supplier api log write failed");
+  }
+}
+var rateBuckets = /* @__PURE__ */ new Map();
+function checkRateLimit(key, max, windowMs, minIntervalMs = 0) {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  const last = hits[hits.length - 1];
+  if (minIntervalMs && last && now - last < minIntervalMs || hits.length >= max) {
+    const retryAfterSec = Math.max(1, Math.ceil(((minIntervalMs && last ? last + minIntervalMs : (hits[0] ?? now) + windowMs) - now) / 1e3));
+    fail(429, `Rate limited \u2014 retry in ${retryAfterSec}s`);
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  if (rateBuckets.size > 1e3) rateBuckets.clear();
+}
+var MOCK_PRODUCTS = [
+  { externalProductId: "MOCK-001", externalSku: "MOCK-001-A", externalVariantId: "", name: "[MOCK] Sample Top-Up 100", cost: "9500", currency: "MMK", availability: "AVAILABLE" },
+  { externalProductId: "MOCK-002", externalSku: "MOCK-002-A", externalVariantId: "v1", name: "[MOCK] Sample Digital Code", cost: "12.50", currency: "USD", availability: "AVAILABLE" },
+  { externalProductId: "MOCK-003", externalSku: "", externalVariantId: "", name: "[MOCK] Sample Maintenance Item", cost: "5000", currency: "MMK", availability: "MAINTENANCE" }
+];
+async function mockCall(supplier2, method) {
+  const sc = await loadSupplierCore();
+  const Adapter = sc?.MockSupplierAdapter;
+  if (typeof Adapter === "function") {
+    try {
+      let adapter;
+      try {
+        adapter = new Adapter(supplier2);
+      } catch {
+        adapter = new Adapter();
+      }
+      const fn = adapter[method] ?? (method === "listProducts" ? adapter.fetchProducts ?? adapter.getProducts : void 0);
+      if (typeof fn === "function") {
+        const data = await withTimeout(Promise.resolve(fn.call(adapter, supplier2)), supplier2.timeoutMs ?? 1e4);
+        return { data, source: "product-core-mock" };
+      }
+    } catch (err) {
+      logger.warn({ err }, "core MockSupplierAdapter failed; using local mock fallback");
+    }
+  }
+  if (method === "testConnection") {
+    return { source: "local-mock", data: { ok: true, capabilities: supplier2.supportedCapabilities?.length ? supplier2.supportedCapabilities : ["BALANCE", "PRICE_SYNC", "STOCK_SYNC"] } };
+  }
+  if (method === "getBalance") {
+    return { source: "local-mock", data: { amount: "100000", currency: (supplier2.supportedCurrencies ?? ["MMK"])[0] ?? "MMK" } };
+  }
+  return { source: "local-mock", data: MOCK_PRODUCTS.map((p) => ({ ...p })) };
+}
+function notCallable(supplier2) {
+  if (isMockSupplier(supplier2)) return null;
+  if (supplier2.supplierType === "MANUAL") {
+    return { status: "UNSUPPORTED", errorCode: "MANUAL_SUPPLIER", message: "Manual supplier \u2014 no API to call. Update mappings manually." };
+  }
+  if (!supplier2.apiBaseUrl || supplier2.authType && supplier2.authType !== "NONE" && !supplier2.credentialRef) {
+    return { status: "NOT_CONFIGURED", errorCode: "NOT_CONFIGURED", message: "Supplier API is not configured (apiBaseUrl and/or credentialRef missing). No call was made." };
+  }
+  return { status: "UNSUPPORTED", errorCode: "NO_ADAPTER", message: "No real supplier adapter is installed yet (framework + mock only). No call was made." };
+}
+async function getSupplierOr404(id) {
+  const { suppliers } = await repos();
+  const supplier2 = await suppliers.findOne({ _id: id });
+  if (!supplier2) throw notFound("Supplier");
+  return { suppliers, supplier: supplier2 };
+}
+var SERVER_OWNED = ["balance", "connectionStatus", "lastError", "lastSuccessfulConnectionAt", "lastConnectionAttemptAt", "mappedCount", "activeMappingCount"];
+function parseExtraSupplierFields(body2) {
+  for (const k of SERVER_OWNED) if (body2[k] !== void 0) fail(400, `${k} is server-owned and cannot be set`);
+  validateSupplierConfig(body2);
+  const out = {};
+  if (body2["isMock"] !== void 0) {
+    if (typeof body2["isMock"] !== "boolean") fail(400, "isMock must be a boolean");
+    out["isMock"] = body2["isMock"];
+  }
+  if (body2["apiVersion"] !== void 0) {
+    const v = body2["apiVersion"];
+    if (v !== null && v !== "" && (typeof v !== "string" || !/^[A-Za-z0-9._-]{1,32}$/.test(v))) fail(400, "Invalid apiVersion");
+    out["apiVersion"] = v ? String(v) : null;
+  }
+  if (body2["accountIdentifier"] !== void 0) {
+    const v = body2["accountIdentifier"];
+    if (v !== null && v !== "" && (typeof v !== "string" || v.trim().length > 120 || /\s/.test(v.trim()))) {
+      fail(400, "Invalid accountIdentifier (non-secret id, no spaces, max 120 chars)");
+    }
+    out["accountIdentifier"] = v ? String(v).trim() : null;
+  }
+  if (body2["timeoutMs"] !== void 0) {
+    const v = Number(body2["timeoutMs"]);
+    if (!Number.isInteger(v) || v < 1e3 || v > 6e4) fail(400, "timeoutMs must be an integer 1000\u201360000");
+    out["timeoutMs"] = v;
+  }
+  if (body2["retry"] !== void 0) {
+    const r = body2["retry"] ?? {};
+    if (typeof r !== "object" || Array.isArray(r)) fail(400, "Invalid retry config");
+    const retry = {
+      maxAttempts: r["maxAttempts"] === void 0 ? 2 : Number(r["maxAttempts"]),
+      baseDelayMs: r["baseDelayMs"] === void 0 ? 500 : Number(r["baseDelayMs"]),
+      maxDelayMs: r["maxDelayMs"] === void 0 ? 5e3 : Number(r["maxDelayMs"])
+    };
+    if (!Number.isInteger(retry.maxAttempts) || retry.maxAttempts < 0 || retry.maxAttempts > 5) fail(400, "retry.maxAttempts must be 0\u20135");
+    if (!Number.isInteger(retry.baseDelayMs) || retry.baseDelayMs < 0 || retry.baseDelayMs > 1e4) fail(400, "retry.baseDelayMs must be 0\u201310000");
+    if (!Number.isInteger(retry.maxDelayMs) || retry.maxDelayMs < retry.baseDelayMs || retry.maxDelayMs > 3e4) fail(400, "retry.maxDelayMs must be >= baseDelayMs and <= 30000");
+    out["retry"] = retry;
+  }
+  return out;
+}
+var CORE_SUPPLIER_FIELDS = ["name", "status", "supportedCurrencies", "supportedCapabilities", "apiBaseUrl", "authType", "credentialRef"];
 router6.get("/suppliers", handle(async () => {
   const { suppliers } = await repos();
   const docs = await suppliers.find({}).sort({ name: 1 }).limit(200).toArray();
   return { items: await Promise.all(docs.map(supplierWithCount)) };
 }));
 router6.get("/suppliers/:id", handle(async (req) => {
-  const { suppliers } = await repos();
-  const supplier = await suppliers.findOne({ _id: paramId(req) });
-  if (!supplier) throw notFound("Supplier");
-  return supplierWithCount(supplier);
+  const { supplier: supplier2 } = await getSupplierOr404(paramId(req));
+  return supplierWithCount(supplier2);
 }));
 router6.post("/suppliers", handle(async (req) => {
-  const created = await core2.createSupplier((await repos()).suppliers, req.body ?? {});
-  await writeAdminAudit(req.tgUser.id, "CREATE_SUPPLIER", created.supplierId, "Supplier", { code: created.code, supplierType: created.supplierType });
-  return created;
+  const body2 = req.body ?? {};
+  const extra = parseExtraSupplierFields(body2);
+  const created = await core2.createSupplier((await repos()).suppliers, body2);
+  const { suppliers } = await repos();
+  if (Object.keys(extra).length) {
+    await suppliers.updateOne({ _id: toId(created.supplierId) }, { $set: { ...extra, updatedAt: /* @__PURE__ */ new Date() } });
+  }
+  const doc = await suppliers.findOne({ _id: toId(created.supplierId) });
+  await writeAdminAudit(
+    req.tgUser.id,
+    "CREATE_SUPPLIER",
+    created.supplierId,
+    "Supplier",
+    { code: created.code, supplierType: created.supplierType, isMock: isMockSupplier(doc) }
+  );
+  return supplierViewExt(doc);
 }));
 router6.patch("/suppliers/:id", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core2.updateSupplier((await repos()).suppliers, id, req.body ?? {});
-  await writeAdminAudit(req.tgUser.id, "UPDATE_SUPPLIER", String(id), "Supplier", { fields: Object.keys(req.body ?? {}) });
-  return updated;
+  const body2 = req.body ?? {};
+  const extra = parseExtraSupplierFields(body2);
+  const { suppliers } = await repos();
+  if (CORE_SUPPLIER_FIELDS.some((k) => body2[k] !== void 0)) {
+    await core2.updateSupplier(suppliers, id, body2);
+  } else if (!Object.keys(extra).length) {
+    fail(400, "No fields to update");
+  } else if (!await suppliers.findOne({ _id: id })) {
+    throw notFound("Supplier");
+  }
+  if (Object.keys(extra).length) {
+    await suppliers.updateOne({ _id: id }, { $set: { ...extra, updatedAt: /* @__PURE__ */ new Date() } });
+  }
+  await writeAdminAudit(req.tgUser.id, "UPDATE_SUPPLIER", String(id), "Supplier", { fields: Object.keys(body2) });
+  return supplierViewExt(await suppliers.findOne({ _id: id }));
 }));
 for (const [path, status, action] of [["activate", "ACTIVE", "ACTIVATE_SUPPLIER"], ["disable", "DISABLED", "DISABLE_SUPPLIER"]]) {
   router6.post(`/suppliers/:id/${path}`, handle(async (req) => {
     const id = paramId(req);
-    const updated = await core2.updateSupplier((await repos()).suppliers, id, { status });
+    const { suppliers } = await repos();
+    await core2.updateSupplier(suppliers, id, { status });
     await writeAdminAudit(req.tgUser.id, action, String(id), "Supplier", { status });
-    return updated;
+    return supplierViewExt(await suppliers.findOne({ _id: id }));
   }));
+}
+router6.post("/suppliers/:id/test-connection", handle(async (req) => {
+  const id = paramId(req);
+  const { suppliers, supplier: supplier2 } = await getSupplierOr404(id);
+  if (supplier2.status === "DISABLED") fail(409, "Supplier is disabled");
+  checkRateLimit(`test:${id}:${req.tgUser.id}`, 5, 6e4, 5e3);
+  const started = Date.now();
+  const blocked = notCallable(supplier2);
+  const now = /* @__PURE__ */ new Date();
+  if (blocked) {
+    await suppliers.updateOne({ _id: id }, { $set: {
+      connectionStatus: blocked.status,
+      lastError: blocked.message,
+      lastConnectionAttemptAt: now,
+      updatedAt: now
+    } });
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type: "TEST_CONNECTION",
+      status: blocked.status,
+      errorCode: blocked.errorCode,
+      errorMessage: blocked.message,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id
+    });
+    await writeAdminAudit(req.tgUser.id, "SUPPLIER_TEST_CONNECTION", String(id), "Supplier", { result: blocked.status });
+    return {
+      ok: false,
+      mock: false,
+      status: blocked.status,
+      errorCode: blocked.errorCode,
+      message: blocked.message,
+      capabilities: supplier2.supportedCapabilities ?? [],
+      lastSuccessfulConnectionAt: supplier2.lastSuccessfulConnectionAt ?? null,
+      checkedAt: now
+    };
+  }
+  try {
+    const { data, source } = await mockCall(supplier2, "testConnection");
+    await suppliers.updateOne({ _id: id }, { $set: {
+      connectionStatus: "CONNECTED_MOCK",
+      lastError: null,
+      lastSuccessfulConnectionAt: now,
+      lastConnectionAttemptAt: now,
+      updatedAt: now
+    } });
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type: "TEST_CONNECTION",
+      status: "MOCK_SUCCESS",
+      isMock: true,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id,
+      responseSummary: { source, capabilities: data?.capabilities ?? [] }
+    });
+    await writeAdminAudit(req.tgUser.id, "SUPPLIER_TEST_CONNECTION", String(id), "Supplier", { result: "MOCK_SUCCESS" });
+    return {
+      ok: true,
+      mock: true,
+      status: "CONNECTED_MOCK",
+      source,
+      message: "Mock adapter responded. This is NOT a real supplier connection.",
+      capabilities: data?.capabilities ?? supplier2.supportedCapabilities ?? [],
+      lastSuccessfulConnectionAt: now,
+      checkedAt: now
+    };
+  } catch (err) {
+    const message = sanitizeError(err);
+    const timedOut = err.code === "TIMEOUT";
+    await suppliers.updateOne({ _id: id }, { $set: {
+      connectionStatus: "ERROR",
+      lastError: message,
+      lastConnectionAttemptAt: now,
+      updatedAt: now
+    } });
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type: "TEST_CONNECTION",
+      status: timedOut ? "TIMEOUT" : "ERROR",
+      isMock: true,
+      errorCode: timedOut ? "TIMEOUT" : "MOCK_ERROR",
+      errorMessage: message,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id
+    });
+    return {
+      ok: false,
+      mock: true,
+      status: "ERROR",
+      message,
+      capabilities: supplier2.supportedCapabilities ?? [],
+      lastSuccessfulConnectionAt: supplier2.lastSuccessfulConnectionAt ?? null,
+      checkedAt: now
+    };
+  }
+}));
+router6.get("/suppliers/:id/balance", handle(async (req) => {
+  const { supplier: supplier2 } = await getSupplierOr404(paramId(req));
+  const blocked = notCallable(supplier2);
+  return {
+    supplierId: String(supplier2._id),
+    mock: isMockSupplier(supplier2),
+    adapterStatus: blocked ? blocked.status : "MOCK",
+    balance: balanceView(supplier2)
+  };
+}));
+router6.post("/suppliers/:id/balance/refresh", handle(async (req) => {
+  const id = paramId(req);
+  const { suppliers, supplier: supplier2 } = await getSupplierOr404(id);
+  if (supplier2.status === "DISABLED") fail(409, "Supplier is disabled");
+  checkRateLimit(`balance:${id}:${req.tgUser.id}`, 10, 6e4, 2e3);
+  const started = Date.now();
+  const blocked = notCallable(supplier2);
+  if (blocked) {
+    const balance2 = { ...supplier2.balance ?? {}, status: blocked.status === "NOT_CONFIGURED" ? "UNKNOWN" : "UNSUPPORTED" };
+    await suppliers.updateOne({ _id: id }, { $set: { balance: balance2, updatedAt: /* @__PURE__ */ new Date() } });
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type: "BALANCE",
+      status: blocked.status,
+      errorCode: blocked.errorCode,
+      errorMessage: blocked.message,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id
+    });
+    return {
+      ok: false,
+      mock: false,
+      status: blocked.status,
+      message: blocked.message,
+      balance: balanceView({ ...supplier2, balance: balance2 })
+    };
+  }
+  const { data, source } = await mockCall(supplier2, "getBalance");
+  const amount = fromUnits(toUnits(data?.amount, "balance amount"));
+  const currency = String(data?.currency ?? "MMK");
+  const balance = { amount, currency, updatedAt: /* @__PURE__ */ new Date(), status: "MOCK" };
+  await suppliers.updateOne({ _id: id }, { $set: { balance, updatedAt: /* @__PURE__ */ new Date() } });
+  await writeApiLog({
+    supplierId: id,
+    supplierCode: supplier2.code,
+    type: "BALANCE",
+    status: "MOCK_SUCCESS",
+    isMock: true,
+    durationMs: Date.now() - started,
+    actorId: req.tgUser.id,
+    responseSummary: { source, amount, currency }
+  });
+  await writeAdminAudit(req.tgUser.id, "SUPPLIER_BALANCE_REFRESH", String(id), "Supplier", { result: "MOCK", currency });
+  return {
+    ok: true,
+    mock: true,
+    status: "MOCK",
+    source,
+    message: "Mock balance \u2014 not real money.",
+    balance: balanceView({ balance })
+  };
+}));
+function parseExternalItems(raw, supplier2, opts) {
+  if (!Array.isArray(raw)) return fail(400, "externalProducts/items must be an array");
+  if (raw.length > 200) fail(400, "At most 200 items per request");
+  const items = [];
+  const errors = [];
+  raw.forEach((r, index) => {
+    try {
+      if (!r || typeof r !== "object") fail(400, "Item must be an object");
+      core2.assertNoSecrets(r);
+      const externalProductId = String(r.externalProductId ?? "").trim();
+      if (!externalProductId || externalProductId.length > 120) fail(400, "externalProductId is required (max 120 chars)");
+      const costRaw = r.cost ?? r.supplierCost;
+      let cost = null;
+      if (costRaw !== void 0 && costRaw !== null && costRaw !== "") cost = fromUnits(toUnits(costRaw, "cost"));
+      else if (opts.requireCost) fail(400, "cost is required");
+      const currency = r.currency ?? r.supplierCurrency ?? null;
+      if (currency !== null && !(supplier2.supportedCurrencies ?? []).includes(currency)) {
+        fail(400, `currency ${String(currency)} is not in supplier supportedCurrencies`);
+      }
+      if (cost !== null && !currency) fail(400, "currency is required with cost");
+      items.push({
+        externalProductId,
+        externalSku: String(r.externalSku ?? "").trim().slice(0, 120),
+        externalVariantId: String(r.externalVariantId ?? "").trim().slice(0, 120),
+        name: String(r.name ?? r.supplierProductName ?? "").trim().slice(0, 200),
+        cost,
+        currency: currency ? String(currency) : null,
+        availability: normalizeAvailability(r.availability)
+      });
+    } catch (err) {
+      errors.push({ index, error: sanitizeError(err) });
+    }
+  });
+  return { items, errors };
+}
+var itemKey = (i) => `${i.externalProductId}|${i.externalSku ?? ""}|${i.externalVariantId ?? ""}`;
+async function externalItemsFor(req, supplier2, requireCost) {
+  const body2 = req.body ?? {};
+  const posted = body2["externalProducts"] ?? body2["items"];
+  if (posted !== void 0) return { ...parseExternalItems(posted, supplier2, { requireCost }), source: "posted", mock: false, blocked: null };
+  const blocked = notCallable(supplier2);
+  if (blocked) return { blocked, items: [], errors: [], source: "none", mock: false };
+  const { data, source } = await mockCall(supplier2, "listProducts");
+  const list = Array.isArray(data) ? data : data?.items ?? data?.products ?? [];
+  return { ...parseExternalItems(list, supplier2, { requireCost }), source, mock: true, blocked: null };
+}
+router6.post("/suppliers/:id/sync/preview", handle(async (req) => {
+  const id = paramId(req);
+  const { supplier: supplier2 } = await getSupplierOr404(id);
+  checkRateLimit(`preview:${id}:${req.tgUser.id}`, 10, 6e4);
+  const started = Date.now();
+  const got = await externalItemsFor(req, supplier2, false);
+  if (got.blocked) {
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type: "PRODUCT_SYNC_PREVIEW",
+      status: got.blocked.status,
+      errorCode: got.blocked.errorCode,
+      errorMessage: got.blocked.message,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id
+    });
+    return {
+      ok: false,
+      mock: false,
+      status: got.blocked.status,
+      message: got.blocked.message,
+      summary: { total: 0, new: 0, unchanged: 0, changed: 0, duplicate: 0, invalid: 0 },
+      items: [],
+      errors: []
+    };
+  }
+  const { mappings } = await repos();
+  const existing = await mappings.find({ supplierId: id }).limit(1e3).toArray();
+  const byKey = new Map(existing.map((m) => [itemKey(m), m]));
+  const seen = /* @__PURE__ */ new Set();
+  const rows = got.items.map((item) => {
+    const key = itemKey(item);
+    if (seen.has(key)) return { ...item, action: "DUPLICATE_IN_LIST", mappingId: null, changes: [] };
+    seen.add(key);
+    const m = byKey.get(key);
+    if (!m) return { ...item, action: "NEW", mappingId: null, changes: [] };
+    const changes = [];
+    if (item.cost !== null && item.cost !== m.supplierCost) changes.push(`cost ${m.supplierCost} \u2192 ${item.cost}`);
+    if (item.currency && item.currency !== m.supplierCurrency) changes.push(`currency ${m.supplierCurrency} \u2192 ${item.currency}`);
+    if (item.availability !== m.availability) changes.push(`availability ${m.availability} \u2192 ${item.availability}`);
+    if (item.name && item.name !== m.supplierProductName) changes.push("name changed");
+    return { ...item, action: changes.length ? "CHANGED" : "UNCHANGED", mappingId: String(m._id), changes };
+  });
+  const summary = {
+    total: rows.length + got.errors.length,
+    new: rows.filter((r) => r.action === "NEW").length,
+    unchanged: rows.filter((r) => r.action === "UNCHANGED").length,
+    changed: rows.filter((r) => r.action === "CHANGED").length,
+    duplicate: rows.filter((r) => r.action === "DUPLICATE_IN_LIST").length,
+    invalid: got.errors.length
+  };
+  await writeApiLog({
+    supplierId: id,
+    supplierCode: supplier2.code,
+    type: "PRODUCT_SYNC_PREVIEW",
+    status: got.mock ? "MOCK_SUCCESS" : "SUCCESS",
+    isMock: got.mock,
+    durationMs: Date.now() - started,
+    actorId: req.tgUser.id,
+    responseSummary: { source: got.source, ...summary }
+  });
+  await writeAdminAudit(req.tgUser.id, "SUPPLIER_SYNC_PREVIEW", String(id), "Supplier", { ...summary, mock: got.mock });
+  return {
+    ok: true,
+    mock: got.mock,
+    status: got.mock ? "MOCK" : "PREVIEW",
+    source: got.source,
+    message: "Preview only \u2014 nothing was imported, activated or repriced.",
+    summary,
+    items: rows,
+    errors: got.errors
+  };
+}));
+async function syncMappings(req, kind) {
+  const id = paramId(req);
+  const { supplier: supplier2 } = await getSupplierOr404(id);
+  if (supplier2.status === "DISABLED") fail(409, "Supplier is disabled");
+  checkRateLimit(`sync-${kind}:${id}:${req.tgUser.id}`, 10, 6e4);
+  const started = Date.now();
+  const got = await externalItemsFor(req, supplier2, kind === "cost");
+  const type = kind === "cost" ? "COST_SYNC" : "AVAILABILITY_SYNC";
+  if (got.blocked) {
+    await writeApiLog({
+      supplierId: id,
+      supplierCode: supplier2.code,
+      type,
+      status: got.blocked.status,
+      errorCode: got.blocked.errorCode,
+      errorMessage: got.blocked.message,
+      durationMs: Date.now() - started,
+      actorId: req.tgUser.id
+    });
+    return { ok: false, mock: false, status: got.blocked.status, message: got.blocked.message, results: [], errors: [] };
+  }
+  const { mappings } = await repos();
+  const results = [];
+  for (const item of got.items) {
+    const candidates = await mappings.find({ supplierId: id, externalProductId: item.externalProductId }).limit(20).toArray();
+    const m = candidates.find((c) => (item.externalSku ? c.externalSku === item.externalSku : true) && (item.externalVariantId ? (c.externalVariantId ?? "") === item.externalVariantId : true) && (!item.externalSku && !item.externalVariantId ? candidates.length === 1 : true));
+    if (!m) {
+      results.push({ externalProductId: item.externalProductId, result: candidates.length ? "AMBIGUOUS" : "NOT_MAPPED" });
+      continue;
+    }
+    const now = /* @__PURE__ */ new Date();
+    if (kind === "availability") {
+      await mappings.updateOne({ _id: m._id }, { $set: {
+        availability: item.availability,
+        lastSyncedAt: now,
+        syncStatus: got.mock ? "MOCK" : "OK",
+        updatedAt: now
+      } });
+      results.push({
+        externalProductId: item.externalProductId,
+        mappingId: String(m._id),
+        result: item.availability === m.availability ? "UNCHANGED" : "UPDATED",
+        availability: item.availability
+      });
+      continue;
+    }
+    if (item.currency !== m.supplierCurrency) {
+      results.push({
+        externalProductId: item.externalProductId,
+        mappingId: String(m._id),
+        result: "INVALID",
+        error: `currency ${item.currency} != mapping currency ${m.supplierCurrency}; no FX conversion guessed`
+      });
+      continue;
+    }
+    if (item.cost === m.supplierCost) {
+      await mappings.updateOne({ _id: m._id }, { $set: { lastSyncedAt: now, syncStatus: got.mock ? "MOCK" : "OK", updatedAt: now } });
+      results.push({ externalProductId: item.externalProductId, mappingId: String(m._id), result: "UNCHANGED", cost: item.cost });
+      continue;
+    }
+    const prev = toUnits(m.supplierCost, "supplierCost");
+    const next = toUnits(item.cost, "cost");
+    const percent = prev === 0n ? null : fromUnits((next - prev) * 100n * SCALE / prev);
+    await mappings.updateOne({ _id: m._id }, {
+      $set: {
+        supplierCost: item.cost,
+        previousCost: m.supplierCost,
+        costChange: { amount: fromUnits(next - prev), percent, changedAt: now },
+        lastSyncedAt: now,
+        syncStatus: got.mock ? "MOCK" : "OK",
+        updatedAt: now
+      },
+      $push: { costHistory: { $each: [{
+        cost: item.cost,
+        currency: item.currency,
+        previousCost: m.supplierCost,
+        source: got.mock ? "MOCK_SYNC" : "COST_SYNC",
+        changedBy: req.tgUser.id,
+        changedAt: now
+      }], $slice: -50 } }
+    });
+    results.push({
+      externalProductId: item.externalProductId,
+      mappingId: String(m._id),
+      result: "UPDATED",
+      previousCost: m.supplierCost,
+      cost: item.cost,
+      currency: item.currency
+    });
+  }
+  const updated = results.filter((r) => r["result"] === "UPDATED").length;
+  await writeApiLog({
+    supplierId: id,
+    supplierCode: supplier2.code,
+    type,
+    status: got.mock ? "MOCK_SUCCESS" : "SUCCESS",
+    isMock: got.mock,
+    durationMs: Date.now() - started,
+    actorId: req.tgUser.id,
+    responseSummary: { source: got.source, total: results.length, updated, invalid: got.errors.length }
+  });
+  await writeAdminAudit(
+    req.tgUser.id,
+    kind === "cost" ? "SUPPLIER_COST_SYNC" : "SUPPLIER_AVAILABILITY_SYNC",
+    String(id),
+    "Supplier",
+    { total: results.length, updated, mock: got.mock }
+  );
+  return {
+    ok: true,
+    mock: got.mock,
+    status: got.mock ? "MOCK" : "SYNCED",
+    source: got.source,
+    message: kind === "cost" ? "Mapping costs/history updated only \u2014 selling prices were not changed." : "Mapping availability updated only \u2014 nothing was deactivated.",
+    results,
+    errors: got.errors
+  };
+}
+router6.post("/suppliers/:id/sync/costs", handle((req) => syncMappings(req, "cost")));
+router6.post("/suppliers/:id/sync/availability", handle((req) => syncMappings(req, "availability")));
+router6.post("/suppliers/:id/order-prep", handle(async (req) => {
+  const id = paramId(req);
+  const { supplier: supplier2 } = await getSupplierOr404(id);
+  if (supplier2.status === "DISABLED") fail(409, "Supplier is disabled");
+  checkRateLimit(`order-prep:${id}:${req.tgUser.id}`, 20, 6e4);
+  const body2 = req.body ?? {};
+  core2.assertNoSecrets(body2);
+  const quantity = Number(body2["quantity"] ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) fail(400, "quantity must be an integer 1\u2013100");
+  const accountIdentifier = body2["accountIdentifier"] ?? body2["playerId"] ?? supplier2.accountIdentifier ?? null;
+  if (accountIdentifier !== null && (typeof accountIdentifier !== "string" || accountIdentifier.trim().length > 120)) {
+    fail(400, "Invalid accountIdentifier/playerId");
+  }
+  const { mappings } = await repos();
+  let mapping = null;
+  if (typeof body2["mappingId"] === "string" && /^[a-f0-9]{24}$/i.test(body2["mappingId"])) {
+    mapping = await mappings.findOne({ _id: toId(body2["mappingId"]), supplierId: id });
+  } else if (typeof body2["externalProductId"] === "string" && body2["externalProductId"].trim()) {
+    mapping = await mappings.findOne({
+      supplierId: id,
+      externalProductId: body2["externalProductId"].trim(),
+      ...body2["externalVariantId"] ? { externalVariantId: String(body2["externalVariantId"]) } : {}
+    });
+  } else fail(400, "mappingId or externalProductId is required");
+  if (!mapping) throw notFound("Mapping for this supplier");
+  if (mapping.status !== "ACTIVE") fail(409, "Mapping is not ACTIVE");
+  const warnings = ["Draft only \u2014 NOT submitted to any supplier. No order was created."];
+  if (isMockSupplier(supplier2)) warnings.push("Mock supplier \u2014 this draft can never be submitted.");
+  if (mapping.availability !== "AVAILABLE") warnings.push(`Mapping availability is ${mapping.availability}.`);
+  if (supplier2.status !== "ACTIVE") warnings.push(`Supplier status is ${supplier2.status}.`);
+  const estimatedCost = fromUnits(toUnits(mapping.supplierCost, "supplierCost") * BigInt(quantity));
+  const draft = {
+    status: "PREPARED",
+    submitted: false,
+    mock: isMockSupplier(supplier2),
+    supplierId: String(id),
+    supplierCode: supplier2.code,
+    adapter: isMockSupplier(supplier2) ? "MOCK" : "NONE",
+    mappingId: String(mapping._id),
+    productId: String(mapping.productId),
+    externalProductId: mapping.externalProductId,
+    externalSku: mapping.externalSku ?? "",
+    externalVariantId: mapping.externalVariantId ?? "",
+    internalVariantId: mapping.internalVariantId ?? null,
+    quantity,
+    unitCost: mapping.supplierCost,
+    currency: mapping.supplierCurrency,
+    estimatedCost,
+    accountIdentifier: accountIdentifier ? String(accountIdentifier).trim() : null,
+    preparedAt: /* @__PURE__ */ new Date(),
+    preparedBy: req.tgUser.id,
+    warnings
+  };
+  await writeApiLog({
+    supplierId: id,
+    supplierCode: supplier2.code,
+    type: "ORDER_PREP",
+    status: draft.mock ? "MOCK_SUCCESS" : "SUCCESS",
+    isMock: draft.mock,
+    actorId: req.tgUser.id,
+    requestSummary: { mappingId: draft.mappingId, quantity },
+    responseSummary: { status: "PREPARED", submitted: false, estimatedCost, currency: draft.currency }
+  });
+  await writeAdminAudit(
+    req.tgUser.id,
+    "SUPPLIER_ORDER_PREP",
+    String(id),
+    "Supplier",
+    { mappingId: draft.mappingId, quantity, submitted: false, mock: draft.mock }
+  );
+  return { draft };
+}));
+router6.get("/supplier-api-logs", handle(async (req) => {
+  const { apiLogs } = await repos();
+  const filter = {};
+  const q = (k) => String(req.query[k] ?? "").trim();
+  if (q("supplierId")) {
+    if (!/^[a-f0-9]{24}$/i.test(q("supplierId"))) fail(400, "Invalid supplierId");
+    filter["supplierId"] = toId(q("supplierId"));
+  }
+  const TYPES = ["TEST_CONNECTION", "BALANCE", "PRODUCT_SYNC_PREVIEW", "COST_SYNC", "AVAILABILITY_SYNC", "ORDER_PREP", "MAPPING"];
+  const STATUSES = ["SUCCESS", "MOCK_SUCCESS", "ERROR", "NOT_CONFIGURED", "UNSUPPORTED", "RATE_LIMITED", "TIMEOUT"];
+  if (q("type")) {
+    if (!TYPES.includes(q("type"))) fail(400, "Invalid type");
+    filter["type"] = q("type");
+  }
+  if (q("status")) {
+    if (!STATUSES.includes(q("status"))) fail(400, "Invalid status");
+    filter["status"] = q("status");
+  }
+  if (q("errorCode")) filter["errorCode"] = q("errorCode").slice(0, 64);
+  if (q("error")) {
+    const escaped = q("error").slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter["errorMessage"] = { $regex: escaped, $options: "i" };
+  }
+  const from = q("from") ? new Date(q("from")) : null;
+  const to = q("to") ? new Date(q("to")) : null;
+  if (from && isNaN(from.getTime()) || to && isNaN(to.getTime())) fail(400, "Invalid from/to date");
+  if (from || to) filter["createdAt"] = { ...from ? { $gte: from } : {}, ...to ? { $lte: to } : {} };
+  const pageRaw = Number(req.query["page"] ?? 1);
+  const page = Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+  const limitRaw = Number(req.query["limit"] ?? 50);
+  const limit = Number.isSafeInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 50;
+  const [docs, total] = await Promise.all([
+    apiLogs.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+    apiLogs.countDocuments(filter)
+  ]);
+  return {
+    items: docs.map((d) => ({
+      id: String(d._id),
+      supplierId: String(d.supplierId),
+      supplierCode: d.supplierCode ?? null,
+      type: d.type,
+      status: d.status,
+      isMock: Boolean(d.isMock),
+      httpStatus: d.httpStatus ?? null,
+      durationMs: d.durationMs ?? null,
+      errorCode: d.errorCode ?? null,
+      errorMessage: d.errorMessage ?? null,
+      requestSummary: redactSecrets(d.requestSummary ?? {}),
+      responseSummary: redactSecrets(d.responseSummary ?? {}),
+      actorId: d.actorId ?? null,
+      createdAt: d.createdAt ?? null
+    })),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
+    limit
+  };
+}));
+function parseVariantFields(body2) {
+  const out = {};
+  if (body2["externalVariantId"] !== void 0) {
+    const v = String(body2["externalVariantId"] ?? "").trim();
+    if (v.length > 120) fail(400, "externalVariantId too long");
+    out["externalVariantId"] = v;
+  }
+  if (body2["internalVariantId"] !== void 0) {
+    const v = body2["internalVariantId"];
+    if (v !== null && v !== "" && (typeof v !== "string" || v.trim().length > 120)) fail(400, "Invalid internalVariantId");
+    out["internalVariantId"] = v ? String(v).trim() : null;
+  }
+  return out;
 }
 router6.get("/products/:id/mappings", handle(async (req) => {
   const { mappings } = await repos();
-  return { items: (await mappings.find({ productId: paramId(req) }).limit(100).toArray()).map(core2.mappingView) };
+  return { items: (await mappings.find({ productId: paramId(req) }).limit(100).toArray()).map(mappingViewExt) };
 }));
 router6.get("/supplier-mappings", handle(async (req) => {
   const { mappings } = await repos();
@@ -92731,17 +94644,22 @@ router6.get("/supplier-mappings", handle(async (req) => {
   const supplierId = String(req.query["supplierId"] ?? "");
   const productId = String(req.query["productId"] ?? "");
   const status = String(req.query["status"] ?? "");
+  const availability = String(req.query["availability"] ?? "");
   if (supplierId) {
-    if (!/^[a-f0-9]{24}$/i.test(supplierId)) throw Object.assign(new Error("Invalid supplierId"), { status: 400 });
+    if (!/^[a-f0-9]{24}$/i.test(supplierId)) fail(400, "Invalid supplierId");
     filter["supplierId"] = toId(supplierId);
   }
   if (productId) {
-    if (!/^[a-f0-9]{24}$/i.test(productId)) throw Object.assign(new Error("Invalid productId"), { status: 400 });
+    if (!/^[a-f0-9]{24}$/i.test(productId)) fail(400, "Invalid productId");
     filter["productId"] = toId(productId);
   }
   if (status) {
-    if (!["ACTIVE", "INACTIVE"].includes(status)) throw Object.assign(new Error("Invalid status"), { status: 400 });
+    if (!["ACTIVE", "INACTIVE"].includes(status)) fail(400, "Invalid status");
     filter["status"] = status;
+  }
+  if (availability) {
+    if (!AVAILABILITY.includes(availability)) fail(400, "Invalid availability");
+    filter["availability"] = availability;
   }
   const pageRaw = Number(req.query["page"] ?? 1);
   const page = Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -92750,47 +94668,120 @@ router6.get("/supplier-mappings", handle(async (req) => {
     mappings.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
     mappings.countDocuments(filter)
   ]);
-  return { items: docs.map(core2.mappingView), total, page, pages: Math.max(1, Math.ceil(total / limit)) };
+  return { items: docs.map(mappingViewExt), total, page, pages: Math.max(1, Math.ceil(total / limit)) };
 }));
 router6.get("/supplier-mappings/check-duplicate", handle(async (req) => {
   const supplierId = String(req.query["supplierId"] ?? "");
   const externalProductId = String(req.query["externalProductId"] ?? "").trim();
   const externalSku = String(req.query["externalSku"] ?? "").trim();
+  const externalVariantId = String(req.query["externalVariantId"] ?? "").trim();
   if (!/^[a-f0-9]{24}$/i.test(supplierId) || !externalProductId) {
-    throw Object.assign(new Error("supplierId and externalProductId are required"), { status: 400 });
+    fail(400, "supplierId and externalProductId are required");
   }
   const { mappings } = await repos();
   const existing = await mappings.findOne({ supplierId: toId(supplierId), externalProductId, externalSku });
-  return { duplicate: Boolean(existing), mapping: existing ? core2.mappingView(existing) : null };
+  const exactVariant = existing && (existing.externalVariantId ?? "") === externalVariantId;
+  return {
+    duplicate: Boolean(existing),
+    duplicateReason: !existing ? null : exactVariant ? "EXACT" : "LEGACY_KEY_EXISTS_DIFFERENT_VARIANT",
+    mapping: existing ? mappingViewExt(existing) : null
+  };
 }));
 router6.get("/supplier-mappings/:id", handle(async (req) => {
   const { mappings } = await repos();
   const mapping = await mappings.findOne({ _id: paramId(req) });
   if (!mapping) throw notFound("Mapping");
-  return core2.mappingView(mapping);
+  return mappingViewExt(mapping);
+}));
+router6.get("/supplier-mappings/:id/history", handle(async (req) => {
+  const id = paramId(req);
+  const { mappings } = await repos();
+  const mapping = await mappings.findOne({ _id: id });
+  if (!mapping) throw notFound("Mapping");
+  const audit = await (await getCollection("auditlogs")).find({ targetId: String(id) }).sort({ timestamp: -1 }).limit(50).toArray();
+  return {
+    mappingId: String(id),
+    costHistory: Array.isArray(mapping.costHistory) ? [...mapping.costHistory].reverse() : [],
+    activity: audit.map((a) => ({
+      id: String(a._id),
+      action: a.action,
+      adminId: a.adminId ?? null,
+      details: redactSecrets(a.details ?? {}),
+      timestamp: a.timestamp ?? null
+    }))
+  };
 }));
 router6.post("/supplier-mappings", handle(async (req) => {
-  const created = await core2.createMapping(await repos(), req.body ?? {}, toId);
+  const body2 = { ...req.body ?? {} };
+  const variant = parseVariantFields(body2);
+  const maintenance = body2["availability"] === "MAINTENANCE";
+  if (maintenance) body2["availability"] = "UNKNOWN";
+  const r = await repos();
+  if (variant["internalVariantId"] && typeof body2["productId"] === "string" && typeof body2["supplierId"] === "string" && /^[a-f0-9]{24}$/i.test(body2["productId"]) && /^[a-f0-9]{24}$/i.test(body2["supplierId"])) {
+    const dupVariant = await r.mappings.findOne({
+      productId: toId(body2["productId"]),
+      supplierId: toId(body2["supplierId"]),
+      internalVariantId: variant["internalVariantId"],
+      status: "ACTIVE"
+    });
+    if (dupVariant) fail(409, "This internal variant already has an active mapping for this supplier");
+  }
+  const created = await core2.createMapping(r, body2, toId);
+  const set = { ...variant, syncStatus: "NEVER_SYNCED", updatedAt: /* @__PURE__ */ new Date() };
+  if (maintenance) set["availability"] = "MAINTENANCE";
+  await r.mappings.updateOne({ _id: toId(created.id) }, { $set: set });
   await writeAdminAudit(
     req.tgUser.id,
     "CREATE_SUPPLIER_MAPPING",
     created.id,
     "SupplierMapping",
-    { productId: created.productId, supplierId: created.supplierId, externalProductId: created.externalProductId }
+    {
+      productId: created.productId,
+      supplierId: created.supplierId,
+      externalProductId: created.externalProductId,
+      externalVariantId: variant["externalVariantId"] ?? "",
+      internalVariantId: variant["internalVariantId"] ?? null
+    }
   );
-  return created;
+  return mappingViewExt(await r.mappings.findOne({ _id: toId(created.id) }));
 }));
 router6.patch("/supplier-mappings/:id", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core2.updateMapping(await repos(), id, req.body ?? {});
+  const body2 = { ...req.body ?? {} };
+  const variant = parseVariantFields(body2);
+  const maintenance = body2["availability"] === "MAINTENANCE";
+  if (maintenance) delete body2["availability"];
+  const r = await repos();
+  const current = await r.mappings.findOne({ _id: id });
+  if (!current) throw notFound("Mapping");
+  if (variant["internalVariantId"]) {
+    const dupVariant = await r.mappings.findOne({
+      _id: { $ne: id },
+      productId: current.productId,
+      supplierId: current.supplierId,
+      internalVariantId: variant["internalVariantId"],
+      status: "ACTIVE"
+    });
+    if (dupVariant) fail(409, "This internal variant already has an active mapping for this supplier");
+  }
+  const coreFields = ["supplierProductName", "supplierCost", "supplierCurrency", "availability", "status", "metadata"];
+  if (coreFields.some((k) => body2[k] !== void 0)) {
+    await core2.updateMapping(r, id, body2);
+  } else if (!Object.keys(variant).length && !maintenance) {
+    fail(400, "No fields to update");
+  }
+  const set = { ...variant, updatedAt: /* @__PURE__ */ new Date() };
+  if (maintenance) set["availability"] = "MAINTENANCE";
+  if (Object.keys(set).length > 1) await r.mappings.updateOne({ _id: id }, { $set: set });
   await writeAdminAudit(req.tgUser.id, "UPDATE_SUPPLIER_MAPPING", String(id), "SupplierMapping", { fields: Object.keys(req.body ?? {}) });
-  return updated;
+  return mappingViewExt(await r.mappings.findOne({ _id: id }));
 }));
 router6.post("/supplier-mappings/:id/disable", handle(async (req) => {
   const id = paramId(req);
-  const updated = await core2.updateMapping(await repos(), id, { status: "INACTIVE" });
+  const r = await repos();
+  await core2.updateMapping(r, id, { status: "INACTIVE" });
   await writeAdminAudit(req.tgUser.id, "DISABLE_SUPPLIER_MAPPING", String(id), "SupplierMapping", {});
-  return updated;
+  return mappingViewExt(await r.mappings.findOne({ _id: id }));
 }));
 router6.get("/products/:id/availability", handle(async (req) => {
   const r = await repos();
@@ -92819,7 +94810,7 @@ router6.get("/products/:id/price-preview", handle(async (req) => {
   if (!rule) throw notFound("Pricing rule");
   if (rule.mode === "FIXED") return { price: core2.calculatePrice(rule) };
   const mappingId = String(req.query["mappingId"] ?? "");
-  if (!/^[a-f0-9]{24}$/i.test(mappingId)) throw Object.assign(new Error("mappingId is required"), { status: 400 });
+  if (!/^[a-f0-9]{24}$/i.test(mappingId)) fail(400, "mappingId is required");
   const { mappings } = await repos();
   const m = await mappings.findOne({ _id: toId(mappingId), productId });
   if (!m) throw notFound("Mapping");
@@ -92892,17 +94883,17 @@ async function validateProductRefs(merged, productId) {
     if (catalog.isActive === false) throw bad("Select an active catalog");
     merged.category = catalog.name;
   }
-  const supplier = merged.supplierId ? await suppliers.findOne({ _id: toId2(merged.supplierId) }) : null;
-  if (merged.supplierId && !supplier) throw bad("Supplier not found");
+  const supplier2 = merged.supplierId ? await suppliers.findOne({ _id: toId2(merged.supplierId) }) : null;
+  if (merged.supplierId && !supplier2) throw bad("Supplier not found");
   const mapping = merged.supplierMappingId ? await mappings.findOne({ _id: toId2(merged.supplierMappingId) }) : null;
   if (merged.supplierMappingId && !mapping) throw bad("Supplier mapping not found");
   core3.validateSourceRequirements({
     productSource: merged.productSource ?? "OWN",
-    supplier,
+    supplier: supplier2,
     mapping,
     productId: productId ? String(productId) : null
   });
-  return { supplier, mapping };
+  return { supplier: supplier2, mapping };
 }
 async function assertSkuFree(sku, exceptId) {
   if (!sku) return;
@@ -93033,9 +95024,9 @@ router7.post("/products", handle2(async (req) => {
   if (fields.productSource === "API" && !fields.supplierMappingId) {
     if (!fields.supplierId) throw bad("API product requires a supplier");
     if (!inlineMapping || typeof inlineMapping !== "object") throw bad("API product requires a supplierMapping");
-    const supplier = await suppliers.findOne({ _id: toId2(fields.supplierId) });
-    if (!supplier) throw bad("Supplier not found");
-    core3.validateSourceRequirements({ productSource: "API", supplier, mapping: { status: "ACTIVE", supplierId: supplier._id, productId: "pending" } });
+    const supplier2 = await suppliers.findOne({ _id: toId2(fields.supplierId) });
+    if (!supplier2) throw bad("Supplier not found");
+    core3.validateSourceRequirements({ productSource: "API", supplier: supplier2, mapping: { status: "ACTIVE", supplierId: supplier2._id, productId: "pending" } });
     await validateProductRefs({ ...fields, productSource: "OWN" }, null);
     const doc = toProductDoc(fields);
     const inserted2 = await products.insertOne(doc);
