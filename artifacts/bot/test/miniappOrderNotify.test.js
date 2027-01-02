@@ -16,7 +16,10 @@ const adminOrders = read('artifacts/bot/src/commands/adminOrders.js');
 
 test('#3 Mini App exposes and enforces product maxQuantity', () => {
   assert.match(store, /maxQuantity\?: number \| null/);
-  assert.match(store, /maxQuantity: p\.maxQuantity \?\? null/);
+  // Exposure moved to the shared public allow-list (Phase 4); store delegates.
+  const publicCore = read('lib/product-core/public.js');
+  assert.match(publicCore, /maxQuantity: p\.maxQuantity \?\? null/);
+  assert.match(store, /core\.publicProductView\(p/);
   assert.match(store, /if \(product\.maxQuantity && quantity > product\.maxQuantity\)/);
   assert.match(store, /Maximum quantity for this product is \$\{product\.maxQuantity\}/);
 });

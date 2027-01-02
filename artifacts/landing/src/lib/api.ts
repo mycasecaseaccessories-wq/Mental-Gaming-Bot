@@ -153,6 +153,7 @@ export interface Banner {
   targetType: "shop" | "category" | "product" | "url" | "none";
   targetId: string | null;
   buttonText: string | null;
+  startAt?: string | null;
   endAt: string | null;
   priority: number;
 }
@@ -209,24 +210,45 @@ export interface CheckoutDataEntry {
   value: string;
 }
 
+/** Phase 4 shop classes. `null`/absent = not classified yet (legacy rows). */
+export type ProductClass = "GAME" | "DIGITAL";
+export type Availability = "in_stock" | "out_of_stock" | "coming_soon";
+
 export interface Catalog {
   id: string;
   name: string;
+  description?: string;
+  emoji?: string;
+  icon?: string;
   imageUrl: string | null;
   sortOrder: number;
   parentCategoryId: string | null;
+  productClass?: ProductClass | null;
   checkoutFields: CheckoutField[];
   productCount: number;
+  /** Own count + every descendant's (root catalogs from GET /catalogs). */
+  totalProductCount?: number;
   subCatalogs?: Catalog[];
 }
 
 export interface CatalogDetail {
   id: string;
   name: string;
+  description?: string;
+  emoji?: string;
+  icon?: string;
   imageUrl: string | null;
+  sortOrder?: number;
+  parentCategoryId?: string | null;
+  productClass?: ProductClass | null;
   checkoutFields: CheckoutField[];
+  productCount?: number;
   subCatalogs: Catalog[];
   products: Product[];
+  total?: number;
+  page?: number;
+  limit?: number;
+  hasMore?: boolean;
 }
 
 export interface Product {
@@ -239,8 +261,11 @@ export interface Product {
   effectivePrice: number;
   onSale: boolean;
   flashSaleEnd: string | null;
+  maxQuantity?: number | null;
   inStock: boolean;
   stockCount?: number;
+  // Legacy customer-facing field from the public API. The shop UI does not
+  // render it: where an account came from is not a buying detail.
   accountSource?: string;
   planDuration?: string;
   accountType?: string;
@@ -253,12 +278,133 @@ export interface Product {
   sortOrder: number;
   checkoutFields: CheckoutField[] | null;
   status: "active" | "out_of_stock" | "coming_soon" | "hidden";
+  // ── Phase 4 additive fields (optional so older API responses still type) ──
+  productClass?: ProductClass | null;
+  brand?: string;
+  emoji?: string;
+  sku?: string | null;
+  tags?: string[];
+  galleryImages?: string[];
+  /** Real compare-at price; null unless genuinely above `price`. */
+  originalPrice?: number | null;
+  /** Real discount vs the compare-at price; null when there is none. */
+  discountPct?: number | null;
+  availability?: Availability;
+  isFeatured?: boolean;
+  isPopular?: boolean;
+  isBestSeller?: boolean;
+  isNewArrival?: boolean;
+  isSpecialOffer?: boolean;
+  hasVariants?: boolean;
+  variantCount?: number;
+  priceFrom?: number | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+/**
+ * Display-only variant. The order API takes no variantId yet, so the UI
+ * shows these for reference and must never present one as separately
+ * orderable — checkout always orders the main product.
+ */
+export interface ProductVariant {
+  variantId: string;
+  name: string;
+  sku: string | null;
+  price: number;
+  originalPrice: number | null;
+  stockCount: number;
+  inStock: boolean;
+  status: string;
+  sortOrder: number;
+  imageUrl: string | null;
+  attributes: Record<string, string>;
+}
+
+/** GET /products/:id — product + resolved checkout config + related. */
+export interface ProductDetail extends Product {
+  variants?: ProductVariant[];
+  related?: Product[];
+  catalog?: Catalog | null;
+  parentCatalog?: Catalog | null;
 }
 
 export interface Category { name: string; count: number; }
+export type Facet = Category;
 
-export interface ShopResponse { products: Product[]; categories: Category[]; }
+export interface ProductFacets {
+  brands: Facet[];
+  regions: Facet[];
+  productClasses: Facet[];
+  priceRange: { min: number; max: number } | null;
+}
+
+export interface ShopResponse {
+  products: Product[];
+  categories: Category[];
+  facets?: ProductFacets;
+  total?: number;
+  page?: number;
+  limit?: number;
+  hasMore?: boolean;
+}
 export interface CatalogsResponse { catalogs: Catalog[]; }
+
+/** Flag-backed home sections (GET /sections). Empty = nothing flagged. */
+export type SectionKey =
+  | "flashSale" | "featured" | "popular" | "bestSeller" | "newArrival" | "specialOffer";
+export interface SectionsResponse {
+  sections: Partial<Record<SectionKey, Product[]>>;
+}
+
+export type ProductSort =
+  | "default" | "sortOrder" | "newest" | "price_asc" | "price_desc" | "name";
+
+export interface ProductQuery {
+  search?: string;
+  productClass?: ProductClass;
+  catalogId?: string;
+  subcategoryId?: string;
+  includeChildren?: boolean;
+  category?: string;
+  brand?: string;
+  region?: string;
+  productType?: Product["productType"];
+  minPrice?: number;
+  maxPrice?: number;
+  availability?: Availability | "all";
+  section?: SectionKey;
+  sort?: ProductSort;
+  page?: number;
+  limit?: number;
+}
+
+/** Build a GET /products path from typed params; empty values are dropped. */
+export function productsPath(q: ProductQuery = {}): string {
+  const params = new URLSearchParams();
+  const set = (key: string, value: string | number | undefined) => {
+    if (value === undefined || value === "") return;
+    params.set(key, String(value));
+  };
+  set("search", q.search?.trim());
+  set("productClass", q.productClass);
+  set("catalogId", q.catalogId);
+  set("subcategoryId", q.subcategoryId);
+  if (q.includeChildren) params.set("includeChildren", "1");
+  set("category", q.category);
+  set("brand", q.brand);
+  set("region", q.region);
+  set("productType", q.productType);
+  set("minPrice", q.minPrice);
+  set("maxPrice", q.maxPrice);
+  if (q.availability && q.availability !== "all") set("availability", q.availability);
+  set("section", q.section);
+  if (q.sort && q.sort !== "default") set("sort", q.sort);
+  set("page", q.page);
+  set("limit", q.limit);
+  const qs = params.toString();
+  return qs ? `/products?${qs}` : "/products";
+}
 
 export type OrderStatus = "Pending" | "Processing" | "Success" | "Cancelled" | "Refunded";
 

@@ -1,98 +1,436 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, ChevronRight, Clock3, Search, ShieldCheck, ShoppingBag, Sparkles, WalletCards, Zap } from "lucide-react";
+import {
+  ChevronRight, ClipboardList, Crown, Gamepad2, Plus, Search, Sparkles,
+  Store, Wallet as WalletIcon, X,
+} from "lucide-react";
 import { Layout } from "@/components/Layout";
-import { Skeleton } from "@/components/EmptyState";
-import { api, type Banner, type Product, type ShopResponse } from "@/lib/api";
-import { ks } from "@/lib/format";
+import { Glass } from "@/components/Glass";
+import { EmptyState, Skeleton } from "@/components/EmptyState";
+import {
+  CatalogTile, ErrorRetry, PriceBlock, ProductImage, ProductRow,
+  SECTION_LABELS, SectionHeader, catalogCount, useDebouncedValue,
+} from "@/components/shop";
+import {
+  api, productsPath,
+  type Banner, type Catalog, type Me, type SectionKey,
+  type SectionsResponse, type ShopResponse,
+} from "@/lib/api";
+import { coin, ks } from "@/lib/format";
+import { getTg, haptic } from "@/lib/telegram";
 
-const CATEGORY_ICONS: Record<string, string> = {
-  "Mobile Legends": "⚔️",
-  "PUBG Mobile": "🎯",
-  "Free Fire": "🔥",
-  "Genshin Impact": "✨",
-  Valorant: "💥",
-  Steam: "🎮",
-  Google: "▶️",
-  Apple: "",
-};
-
-function categoryIcon(name: string) {
-  const match = Object.keys(CATEGORY_ICONS).find((key) => name.toLowerCase().includes(key.toLowerCase()));
-  return match ? CATEGORY_ICONS[match] : "🎮";
-}
+const SECTION_ORDER: SectionKey[] = [
+  "flashSale", "featured", "bestSeller", "popular", "newArrival", "specialOffer",
+];
 
 export default function HomePage() {
   const [, navigate] = useLocation();
-  const [search, setSearch] = useState("");
-  const shopQ = useQuery({
-    queryKey: ["shop"],
-    queryFn: () => api.get<ShopResponse>("/products"),
-    staleTime: 60_000,
-  });
+  const [input, setInput] = useState("");
+  const debounced = useDebouncedValue(input.trim(), 350);
+
+  const meQ = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me") });
   const bannersQ = useQuery({
     queryKey: ["banners"],
     queryFn: () => api.get<{ banners: Banner[] }>("/banners"),
     staleTime: 60_000,
   });
+  const sectionsQ = useQuery({
+    queryKey: ["sections"],
+    queryFn: () => api.get<SectionsResponse>("/sections?limit=10"),
+    staleTime: 60_000,
+  });
+  const gameCatalogsQ = useQuery({
+    queryKey: ["catalogs", "GAME"],
+    queryFn: () => api.get<{ catalogs: Catalog[] }>("/catalogs?productClass=GAME"),
+    staleTime: 5 * 60_000,
+  });
+  const digitalCatalogsQ = useQuery({
+    queryKey: ["catalogs", "DIGITAL"],
+    queryFn: () => api.get<{ catalogs: Catalog[] }>("/catalogs?productClass=DIGITAL"),
+    staleTime: 5 * 60_000,
+  });
+  const allCatalogsQ = useQuery({
+    queryKey: ["catalogs", "all"],
+    queryFn: () => api.get<{ catalogs: Catalog[] }>("/catalogs"),
+    staleTime: 5 * 60_000,
+  });
+  // Live search preview (debounced); full results live on /search.
+  const previewQ = useQuery({
+    queryKey: ["search-preview", debounced],
+    queryFn: () =>
+      api.get<ShopResponse>(productsPath({ search: debounced, limit: 6 })),
+    enabled: debounced.length > 1,
+    staleTime: 30_000,
+  });
 
-  const products = shopQ.data?.products ?? [];
-  const categories = shopQ.data?.categories ?? [];
-  const visibleProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) => `${p.name} ${p.category} ${p.region}`.toLowerCase().includes(q));
-  }, [products, search]);
-  const featured = (bannersQ.data?.banners ?? [])[0];
+  const banners = bannersQ.data?.banners ?? [];
+  const sections = sectionsQ.data?.sections ?? {};
+  const visibleSections = SECTION_ORDER.filter((key) => (sections[key]?.length ?? 0) > 0);
+  const gameCount = useMemo(
+    () => (gameCatalogsQ.data?.catalogs ?? []).reduce((s, c) => s + catalogCount(c), 0),
+    [gameCatalogsQ.data]
+  );
+  const digitalCount = useMemo(
+    () => (digitalCatalogsQ.data?.catalogs ?? []).reduce((s, c) => s + catalogCount(c), 0),
+    [digitalCatalogsQ.data]
+  );
+  const rootCatalogs = allCatalogsQ.data?.catalogs ?? [];
+  const unclassified = rootCatalogs.filter((c) => !c.productClass);
+  const preview = previewQ.data?.products ?? [];
+
+  const goSearch = () => {
+    const q = input.trim();
+    navigate(q ? `/search?q=${encodeURIComponent(q)}` : "/search");
+  };
 
   return (
-    <Layout showNav={false}>
-      <div className="mx-auto max-w-6xl space-y-8 pb-14 pt-5 md:pt-9">
-        <section className="grid gap-5 lg:grid-cols-[1.45fr_.8fr]">
-          <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 p-7 shadow-2xl shadow-blue-950/30 md:p-10">
-            <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
-            <div className="relative max-w-xl">
-              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90">
-                <Zap className="h-3.5 w-3.5" /> Fast digital delivery
-              </div>
-              <h1 className="text-3xl font-black tracking-tight text-white md:text-5xl">Top up. Play more. Pay less.</h1>
-              <p className="mt-4 max-w-md text-sm leading-6 text-blue-100 md:text-base">Game credits, gift cards and digital products delivered quickly by Mental Gaming Store.</p>
-              <button onClick={() => navigate("/shop")} className="pressable mt-7 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-blue-700 shadow-lg shadow-blue-950/20">
-                Browse products <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <div className="rounded-[2rem] border border-white/10 bg-white/[.045] p-6">
-            <div className="flex items-center gap-2 text-sm font-bold"><ShieldCheck className="h-5 w-5 text-emerald-400" /> Safe and simple</div>
-            <div className="mt-6 space-y-5 text-sm text-muted-foreground">
-              <Feature icon={<Clock3 />} title="Quick delivery" text="Most products are delivered within minutes." />
-              <Feature icon={<WalletCards />} title="Easy top up" text="Add balance and checkout without friction." />
-              <Feature icon={<ShoppingBag />} title="Order history" text="Track your purchases from one place." />
-            </div>
-          </div>
-        </section>
-
-        {featured && <FeaturedBanner banner={featured} onClick={() => navigate(featured.targetType === "product" && featured.targetId ? `/product/${featured.targetId}` : "/shop")} />}
-
-        <section className="space-y-3">
-          <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-primary">Explore</p><h2 className="mt-1 text-xl font-bold">Shop by category</h2></div><Link href="/shop" className="text-sm text-muted-foreground hover:text-white">View all <ChevronRight className="inline h-4 w-4" /></Link></div>
-          {shopQ.isLoading ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{categories.slice(0, 12).map((cat) => <Link key={cat.name} href={`/shop?category=${encodeURIComponent(cat.name)}`} className="pressable rounded-2xl border border-white/10 bg-white/[.045] p-4 hover:border-primary/50 hover:bg-primary/10"><div className="text-2xl">{categoryIcon(cat.name)}</div><div className="mt-3 truncate text-sm font-semibold">{cat.name}</div><div className="mt-1 text-xs text-muted-foreground">{cat.count} items</div></Link>)}</div>}
-        </section>
-
+    <Layout showNav>
+      <div className="mx-auto max-w-6xl space-y-7 pb-6 pt-4">
+        {/* Branding + wallet */}
         <section className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[.2em] text-primary">Storefront</p><h2 className="mt-1 text-xl font-bold">Popular products</h2></div><div className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-3 py-2 sm:max-w-xs"><Search className="h-4 w-4 text-muted-foreground" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search products…" className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground" /></div></div>
-          {shopQ.isLoading ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"><ProductSkeleton /><ProductSkeleton /><ProductSkeleton /><ProductSkeleton /></div> : visibleProducts.length === 0 ? <div className="rounded-2xl border border-dashed border-white/15 py-14 text-center text-sm text-muted-foreground">No products found. Try another search.</div> : <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">{visibleProducts.slice(0, 12).map((product) => <ProductCard key={product.id} product={product} />)}</div>}
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-primary">
+              Mental Gaming Store
+            </p>
+            <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">
+              {meQ.data?.firstName
+                ? `မင်္ဂလာပါ, ${meQ.data.firstName} 👋`
+                : "Game & digital store"}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Game top-ups, gift cards and digital products — ဂိမ်းနဲ့ ဒစ်ဂျစ်တယ်ပစ္စည်းများ
+            </p>
+          </div>
+
+          {meQ.isLoading ? (
+            <Skeleton className="h-32" />
+          ) : meQ.data ? (
+            <Glass variant="blue" className="p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/70">
+                    <WalletIcon className="h-3.5 w-3.5" /> Wallet balance
+                  </div>
+                  <div className="mt-1 text-3xl font-black" data-testid="home-balance">
+                    {ks(meQ.data.balanceKS)}
+                  </div>
+                  <div className="mt-0.5 text-sm text-white/80">+ {coin(meQ.data.balanceCoin)}</div>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-black/40 px-2.5 py-1 text-xs font-semibold text-primary">
+                  <Crown className="h-3.5 w-3.5" /> {meQ.data.tier} member
+                </span>
+              </div>
+              <div className="mt-4 flex gap-2">
+                <Link
+                  href="/topup"
+                  onClick={() => haptic("selection")}
+                  className="pressable flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
+                >
+                  <Plus className="h-4 w-4" /> Top up
+                </Link>
+                <Link
+                  href="/wallet"
+                  onClick={() => haptic("selection")}
+                  className="pressable glass-strong flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold"
+                >
+                  <WalletIcon className="h-4 w-4" /> Wallet
+                </Link>
+                <Link
+                  href="/orders"
+                  onClick={() => haptic("selection")}
+                  className="pressable glass-strong flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold"
+                >
+                  <ClipboardList className="h-4 w-4" /> Orders
+                </Link>
+              </div>
+            </Glass>
+          ) : (
+            <ErrorRetry
+              title="Couldn't load your wallet"
+              onRetry={() => meQ.refetch()}
+              retrying={meQ.isFetching}
+            />
+          )}
+        </section>
+
+        {/* Search with live preview */}
+        <section className="relative">
+          <Glass className="flex min-h-13 items-center gap-2 px-4 py-1">
+            <Search className="h-5 w-5 shrink-0 text-muted-foreground" />
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") goSearch(); }}
+              placeholder="Search games, gift cards, subscriptions…"
+              className="min-h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              data-testid="input-home-search"
+              enterKeyHint="search"
+            />
+            {input && (
+              <button
+                aria-label="Clear search"
+                onClick={() => setInput("")}
+                className="pressable flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </Glass>
+          {debounced.length > 1 && (
+            <Glass variant="strong" className="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden p-1.5">
+              {previewQ.isLoading ? (
+                <div className="space-y-1 p-1">
+                  <Skeleton className="h-12" />
+                  <Skeleton className="h-12" />
+                </div>
+              ) : previewQ.isError && !previewQ.data ? (
+                <button
+                  onClick={() => previewQ.refetch()}
+                  className="pressable min-h-11 w-full rounded-xl px-3 text-left text-sm text-rose-300"
+                >
+                  Search failed — tap to retry
+                </button>
+              ) : preview.length === 0 ? (
+                <div className="px-3 py-3 text-sm text-muted-foreground">
+                  No products match “{debounced}”.
+                </div>
+              ) : (
+                <>
+                  {preview.map((p) => (
+                    <Link
+                      key={p.id}
+                      href={`/product/${p.id}`}
+                      onClick={() => haptic("selection")}
+                      className="pressable flex min-h-12 items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-white/5"
+                    >
+                      <ProductImage
+                        src={p.imageUrl}
+                        alt={p.name}
+                        emoji={p.emoji}
+                        className="h-10 w-10 shrink-0 rounded-lg text-lg"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{p.name}</span>
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          {p.category}
+                          {p.region ? ` · ${p.region}` : ""}
+                        </span>
+                      </span>
+                      <PriceBlock product={p} />
+                    </Link>
+                  ))}
+                  <button
+                    onClick={goSearch}
+                    className="pressable flex min-h-11 w-full items-center justify-center gap-1 rounded-xl text-sm font-semibold text-primary"
+                  >
+                    See all results <ChevronRight className="h-4 w-4" />
+                  </button>
+                </>
+              )}
+            </Glass>
+          )}
+        </section>
+
+        {/* Admin banners — real data only; nothing renders when none are live */}
+        {banners.length > 0 && (
+          <section aria-label="Announcements">
+            <div className="scrollbar-hide -mx-4 flex snap-x gap-3 overflow-x-auto px-4">
+              {banners.map((banner) => (
+                <BannerCard key={banner.id} banner={banner} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Game / Digital entry cards */}
+        <section className="space-y-3">
+          <SectionHeader eyebrow="Browse" title="Shop by type" />
+          <div className="grid grid-cols-2 gap-3">
+            <ClassCard
+              href="/game"
+              icon={<Gamepad2 className="h-7 w-7" />}
+              title="Game"
+              subtitle="ဂိမ်းပစ္စည်းများ"
+              count={gameCatalogsQ.data && gameCount > 0 ? gameCount : null}
+              loading={gameCatalogsQ.isLoading}
+            />
+            <ClassCard
+              href="/digital"
+              icon={<Sparkles className="h-7 w-7" />}
+              title="Digital"
+              subtitle="ဒစ်ဂျစ်တယ်ပစ္စည်းများ"
+              count={digitalCatalogsQ.data && digitalCount > 0 ? digitalCount : null}
+              loading={digitalCatalogsQ.isLoading}
+            />
+          </div>
+          {unclassified.length > 0 && (
+            <Link
+              href="/shop"
+              onClick={() => haptic("selection")}
+              className="pressable glass flex min-h-12 items-center gap-3 rounded-2xl px-4 text-sm font-medium"
+            >
+              <Store className="h-5 w-5 shrink-0 text-primary" />
+              <span className="flex-1">Browse everything in the full shop</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+          )}
+        </section>
+
+        {/* Flag-backed sections — hidden entirely when nothing is flagged */}
+        {sectionsQ.isLoading ? (
+          <section className="space-y-3" aria-label="Loading sections">
+            <Skeleton className="h-6 w-40" />
+            <div className="flex gap-3 overflow-hidden">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="aspect-[3/4] w-40 shrink-0" />
+              ))}
+            </div>
+          </section>
+        ) : sectionsQ.isError && !sectionsQ.data ? (
+          <ErrorRetry
+            title="Couldn't load featured products"
+            onRetry={() => sectionsQ.refetch()}
+            retrying={sectionsQ.isFetching}
+          />
+        ) : (
+          visibleSections.map((key) => (
+            <section key={key} className="space-y-3">
+              <SectionHeader
+                eyebrow={SECTION_LABELS[key].eyebrow}
+                title={SECTION_LABELS[key].title}
+                actionHref={`/search?section=${key}`}
+              />
+              <ProductRow products={sections[key] ?? []} />
+            </section>
+          ))
+        )}
+
+        {/* Categories */}
+        <section className="space-y-3">
+          <SectionHeader eyebrow="Explore" title="Categories" actionHref="/shop" actionLabel="View all" />
+          {allCatalogsQ.isLoading ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32" />)}
+            </div>
+          ) : allCatalogsQ.isError && !allCatalogsQ.data ? (
+            <ErrorRetry
+              title="Couldn't load categories"
+              onRetry={() => allCatalogsQ.refetch()}
+              retrying={allCatalogsQ.isFetching}
+            />
+          ) : rootCatalogs.length === 0 ? (
+            <EmptyState
+              title="No categories yet"
+              hint="Products will appear here once categories are set up."
+            />
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {rootCatalogs.slice(0, 8).map((cat) => (
+                <CatalogTile
+                  key={cat.id}
+                  catalog={cat}
+                  href={
+                    cat.productClass === "GAME"
+                      ? `/game?catalogId=${cat.id}`
+                      : cat.productClass === "DIGITAL"
+                        ? `/digital?catalogId=${cat.id}`
+                        : `/shop?catalogId=${cat.id}`
+                  }
+                />
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </Layout>
   );
 }
 
-function Feature({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="flex gap-3"><div className="rounded-xl bg-primary/15 p-2 text-primary">{icon}</div><div><div className="font-semibold text-foreground">{title}</div><div className="mt-1 text-xs leading-5">{text}</div></div></div>; }
+function ClassCard({
+  href, icon, title, subtitle, count, loading,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  count: number | null;
+  loading?: boolean;
+}) {
+  return (
+    <Link href={href} onClick={() => haptic("selection")} className="block" data-testid={`class-${title.toLowerCase()}`}>
+      <Glass variant="blue" className="pressable flex h-full flex-col gap-2 p-5">
+        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary text-primary-foreground">
+          {icon}
+        </span>
+        <span className="text-lg font-black tracking-tight">{title}</span>
+        <span className="text-xs text-muted-foreground">{subtitle}</span>
+        <span className="mt-auto flex items-center justify-between pt-1 text-xs font-medium text-primary">
+          {loading ? "Loading…" : count !== null ? `${count} products` : "Browse"}
+          <ChevronRight className="h-4 w-4" />
+        </span>
+      </Glass>
+    </Link>
+  );
+}
 
-function FeaturedBanner({ banner, onClick }: { banner: Banner; onClick: () => void }) { return <button onClick={onClick} className="pressable relative h-44 w-full overflow-hidden rounded-[1.75rem] border border-white/10 text-left md:h-56" style={{ background: banner.imageUrl ? `url(${banner.imageUrl}) center/cover` : "linear-gradient(110deg,#172554,#312e81)" }}><div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/35 to-transparent" /><div className="absolute bottom-6 left-6 max-w-lg md:left-8"><div className="text-xs font-semibold uppercase tracking-[.18em] text-blue-200">Special offer</div><div className="mt-2 text-xl font-bold text-white md:text-2xl">{banner.title}</div>{banner.subtitle && <div className="mt-1 text-sm text-white/75">{banner.subtitle}</div>}</div></button>; }
-
-function ProductCard({ product }: { product: Product }) { return <Link href={`/product/${product.id}`} className="pressable group rounded-2xl border border-white/10 bg-white/[.045] p-3 hover:-translate-y-0.5 hover:border-primary/50"><div className="relative aspect-square overflow-hidden rounded-xl bg-black/25">{product.imageUrl ? <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : <div className="flex h-full items-center justify-center text-4xl">🎮</div>}{product.onSale && <span className="absolute left-2 top-2 rounded-md bg-rose-500 px-2 py-1 text-[10px] font-bold">SALE</span>}</div><div className="mt-3 line-clamp-2 min-h-10 text-sm font-semibold">{product.name}</div><div className="mt-2 flex items-baseline gap-2"><span className="font-bold text-primary">{ks(product.effectivePrice)}</span>{product.onSale && <span className="text-xs text-muted-foreground line-through">{ks(product.price)}</span>}</div><div className="mt-1 text-xs text-muted-foreground">{product.region || "Global"} · {product.inStock ? "Available" : "Out of stock"}</div></Link>; }
-
-function ProductSkeleton() { return <div className="space-y-3"><Skeleton className="aspect-square" /><Skeleton className="h-4" /><Skeleton className="h-4 w-2/3" /></div>; }
+function BannerCard({ banner }: { banner: Banner }) {
+  const [, navigate] = useLocation();
+  const open = () => {
+    haptic("selection");
+    if (banner.targetType === "product" && banner.targetId) {
+      navigate(`/product/${banner.targetId}`);
+    } else if (banner.targetType === "category" && banner.targetId) {
+      navigate(`/shop?catalogId=${encodeURIComponent(banner.targetId)}`);
+    } else if (banner.targetType === "url" && banner.targetId) {
+      // Only follow https links an admin configured; never javascript: etc.
+      try {
+        const url = new URL(banner.targetId);
+        if (url.protocol !== "https:") return;
+        const tg = getTg();
+        if (tg && (url.hostname === "t.me" || url.hostname.endsWith(".t.me"))) {
+          tg.openTelegramLink(url.href);
+        } else {
+          window.open(url.href, "_blank", "noopener,noreferrer");
+        }
+      } catch {
+        /* invalid URL: do nothing */
+      }
+    } else {
+      navigate("/shop");
+    }
+  };
+  return (
+    <button
+      onClick={open}
+      className="pressable relative h-44 w-[86%] shrink-0 snap-start overflow-hidden rounded-[1.75rem] border border-primary/25 text-left sm:w-[60%] md:h-56 lg:w-[48%]"
+      data-testid={`banner-${banner.id}`}
+    >
+      {banner.imageUrl ? (
+        <img
+          src={banner.imageUrl}
+          alt={banner.title}
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : (
+        <span className="absolute inset-0 bg-gradient-to-br from-primary/35 via-[#1A1409] to-black" aria-hidden />
+      )}
+      <span className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent" aria-hidden />
+      <span className="absolute bottom-5 left-5 right-5 block max-w-md">
+        <span className="block text-lg font-bold leading-snug text-white md:text-xl">
+          {banner.title}
+        </span>
+        {banner.subtitle && (
+          <span className="mt-1 line-clamp-2 block text-sm text-white/75">{banner.subtitle}</span>
+        )}
+        {banner.buttonText && (
+          <span className="mt-3 inline-flex min-h-9 items-center rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground">
+            {banner.buttonText}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}

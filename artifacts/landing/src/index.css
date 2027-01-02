@@ -130,3 +130,14 @@
   .scrollbar-hide::-webkit-scrollbar { display: none; }
   .scrollbar-hide { scrollbar-width: none; -ms-overflow-style: none; }
 }
+
+/* Phase 4 shop: filter bottom-sheet entrance + visible keyboard focus. */
+@keyframes sheet-enter {
+  from { transform: translateY(24px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.sheet-enter { animation: sheet-enter 0.22s ease-out; }
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
