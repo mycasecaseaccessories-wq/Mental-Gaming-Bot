@@ -57,3 +57,89 @@ export function resolveOrderVariant(product: any, variantId: unknown, quantity?:
 export function variantReservationUnits(variant: ResolvedOrderVariant | null, quantity: number, usedGiveawayReservation?: boolean): number;
 export function buildVariantStockDecrement(productId: unknown, variantId: string, quantity: number): { filter: any; update: any[] };
 export function buildVariantStockRestore(productId: unknown, variantId: string, units: number): { filter: any; update: any[] };
+// Phase 7 supplier connector core (framework + mock only, ./supplier.js)
+export class SupplierError extends Error {
+  status: number; code: string; classification: string; retryable: boolean; errors?: string[];
+  constructor(message: string, opts?: { status?: number; code?: string; classification?: string; retryable?: boolean; errors?: string[] });
+}
+export const SUPPLIER_CAPABILITIES: string[];
+export const CAPABILITIES: string[];
+export const SUPPLIER_AUTH_TYPES: string[];
+export const SUPPLIER_AVAILABILITY_STATES: string[];
+export const SUPPLIER_CURRENCIES: string[];
+export const SUPPLIER_LOG_TYPES: string[];
+export const SUPPLIER_ERROR_CLASSIFICATIONS: string[];
+export const IDEMPOTENT_OPERATIONS: string[];
+export const NON_IDEMPOTENT_OPERATIONS: string[];
+export const CONNECTOR_METHODS: Record<string, string>;
+export const DEFAULT_TIMEOUT_MS: number;
+export const DEFAULT_STALE_AFTER_MS: number;
+export interface SupplierConfig {
+  code: string; name: string; supplierType: string; status: string;
+  supportedCurrencies: string[]; supportedCapabilities: string[];
+  apiBaseUrl: string | null; authType: string; credentialRef: string | null;
+  timeoutMs: number; maxRetries: number; retryBaseDelayMs: number; retryMaxDelayMs: number;
+}
+export function checkSupplierConfig(config: unknown, opts?: { allowHttpLocalhost?: boolean }): { valid: boolean; errors: string[]; config: SupplierConfig | null };
+export function validateSupplierConfig(config: unknown, opts?: { allowHttpLocalhost?: boolean }): SupplierConfig;
+export function validateApiBaseUrl(value: unknown, opts?: { allowHttpLocalhost?: boolean }): string | null;
+export function isPrivateOrReservedHost(hostname: string): boolean;
+export function validateCredentialRef(value: unknown, authType?: string): string | null;
+export function buildAuthHeaders(authType: string, secret?: string | null, opts?: { apiKeyHeader?: string; username?: string; timestamp?: string | number; body?: unknown }): Record<string, string>;
+export function verifyHmacSignature(secret: string, timestamp: string | number, body: unknown, signature: string): boolean;
+export function maskSecret(value: unknown): string | null;
+export function redactSecrets<T>(value: T, knownSecrets?: string[]): T;
+export function sanitizeMessage(message: unknown, knownSecrets?: string[]): string;
+export function generateCorrelationId(prefix?: string): string;
+export function classifySupplierFailure(err: unknown): { classification: string; retryable: boolean; httpStatus: number | null; code: string | null; message: string };
+export function withTimeout<T>(fn: ((signal: AbortSignal) => Promise<T> | T) | Promise<T>, timeoutMs?: number, opts?: { operation?: string }): Promise<T>;
+export function computeBackoffDelay(attempt: number, opts?: { baseDelayMs?: number; maxDelayMs?: number; random?: () => number }): number;
+export function withRetry<T>(fn: (attempt: number) => Promise<T> | T, opts?: { operation?: string; idempotent?: boolean; maxRetries?: number; baseDelayMs?: number; maxDelayMs?: number; sleep?: (ms: number) => Promise<void>; random?: () => number; onRetry?: (info: any) => void }): Promise<T>;
+export function createCircuitBreaker(opts?: { failureThreshold?: number; resetTimeoutMs?: number; now?: () => number }): { execute<T>(fn: () => Promise<T> | T): Promise<T>; state(): string; snapshot(): Record<string, unknown>; reset(): void };
+export function createRateLimiter(opts?: { capacity?: number; refillPerSecond?: number; now?: () => number }): { tryAcquire(n?: number): { allowed: boolean; remaining: number; retryAfterMs: number }; snapshot(): Record<string, unknown> };
+export function validateConnector(adapter: unknown): { valid: boolean; errors: string[]; capabilities: string[] };
+export function assertCapability(adapter: any, capability: string): true;
+export function callConnector(adapter: any, capability: string, ...args: any[]): Promise<any>;
+export interface SupplierApiLogEntry {
+  supplierId: string | null; supplierCode: string | null; type: string; time: string;
+  durationMs: number | null; httpStatus: number | null; success: boolean;
+  errorCode: string | null; classification: string | null; message: string;
+  correlationId: string; mock: boolean;
+}
+export function buildSupplierApiLogEntry(input?: Record<string, any>): SupplierApiLogEntry;
+export function matchesSupplierLogFilter(entry: SupplierApiLogEntry, filter?: Record<string, any>): boolean;
+export function filterSupplierApiLogs(entries: SupplierApiLogEntry[], filter?: Record<string, any>): SupplierApiLogEntry[];
+export function normalizeAvailability(value: unknown): string;
+export function isStale(lastSyncedAt: unknown, staleAfterMs?: number, now?: Date): boolean;
+export function assessAvailability(input?: { availability?: unknown; lastSyncedAt?: unknown; staleAfterMs?: number; now?: Date }): { availability: string; stale: boolean; inStock: boolean; customerState: string; lastSyncedAt: unknown };
+export function buildBalanceRecord(input?: Record<string, any>): Record<string, any>;
+export function markBalanceStale(record: Record<string, any>, opts?: { now?: Date; staleAfterMs?: number }): Record<string, any>;
+export function summarizeBalances(records?: Array<Record<string, any>>, opts?: { now?: Date; staleAfterMs?: number }): { balances: Array<Record<string, any>>; combined: null; note: string };
+export function normalizeDecimal(value: unknown): string | null;
+export function parseDecimalToUnits(value: unknown): bigint | null;
+export function formatUnits(units: bigint): string;
+export function buildCostChange(input: { previousCost: unknown; currentCost: unknown; currency?: string; previousCurrency?: string; currentCurrency?: string }): { previous: string; current: string; change: string; direction: string; percentChange: string | null; currency: string };
+export function normalizeExternalProduct(raw: unknown, opts?: { supportedCurrencies?: string[] }): { valid: boolean; errors: string[]; flags: string[]; product: Record<string, any> | null };
+export function normalizeExternalVariant(raw: unknown, opts?: { supportedCurrencies?: string[] }): { valid: boolean; errors: string[]; flags: string[]; variant: Record<string, any> | null };
+export function buildSyncPreview(input: { supplierId?: string; externalProducts?: any[]; existingMappings?: any[]; supportedCurrencies?: string[]; now?: Date }): Record<string, any>;
+export function findDuplicateMappings(mappings?: any[]): Array<{ key: string; count: number; ids: string[] }>;
+export function validateMapping(mapping: any, opts?: { supplier?: any; existingMappings?: any[] }): { valid: boolean; usable: boolean; errors: string[]; flags: string[] };
+export function isMappingUsable(mapping: any, supplier?: any): boolean;
+export function buildMappingHistoryEntry(input: Record<string, any>): Record<string, any>;
+export function duplicateGuardKey(input: { supplierId: string; internalOrderId: string; externalProductId: string; externalVariantId?: string | null }): string;
+export function buildSupplierOrderDraft(input: Record<string, any>): Record<string, any>;
+export function checkDuplicateSubmission(draft: Record<string, any>, existing?: Array<Record<string, any>>): { duplicate: boolean; duplicateGuardKey: string; existing: Record<string, any> | null };
+export function assertNoDuplicateSubmission(draft: Record<string, any>, existing?: Array<Record<string, any>>): true;
+export const MOCK_PRODUCTS: Array<Record<string, any>>;
+export class MockSupplierAdapter {
+  constructor(opts?: Record<string, any>);
+  mock: true; label: string; supplierCode: string; capabilities: string[];
+  testAuth(opts?: Record<string, any>): Promise<Record<string, any>>;
+  getBalance(opts?: Record<string, any>): Promise<Record<string, any>>;
+  listProducts(opts?: Record<string, any>): Promise<Record<string, any>>;
+  getAvailability(externalProductId: string, opts?: Record<string, any>): Promise<Record<string, any>>;
+  createOrder(draft: Record<string, any>, opts?: Record<string, any>): Promise<Record<string, any>>;
+  getOrderStatus(supplierOrderId: string, opts?: Record<string, any>): Promise<Record<string, any>>;
+  verifyPlayer(playerId: unknown, opts?: Record<string, any>): Promise<Record<string, any>>;
+}
+export function createMockSupplierAdapter(opts?: Record<string, any>): MockSupplierAdapter;

@@ -98,6 +98,7 @@ const COLLECTIONS = [
   'ScreenshotStore',
   'SupportTicket',
   'Supplier',
+  'SupplierApiLog',
   'SupplierProduct',
   'SystemStatus',
   'Template',
