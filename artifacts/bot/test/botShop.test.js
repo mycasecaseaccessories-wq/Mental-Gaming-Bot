@@ -265,7 +265,8 @@ test('validateVariantSelection: ok / stale / OOS / coming-soon / hidden parent',
   assert.equal(bs.validateVariantSelection(p, bs.variantHash('soon')).reason, 'coming_soon');
   assert.equal(bs.validateVariantSelection(p, bs.variantHash('secret')).reason, 'not_found');
   assert.equal(bs.validateVariantSelection(withVariants({ status: 'hidden' }), bs.variantHash('small')).ok, false);
-  assert.equal(bs.validateVariantSelection(withVariants({ stockCount: 0 }), bs.variantHash('small')).reason, 'out_of_stock');
+  // Phase 6: parent stock 0 does not block a stocked variant (checkout parity).
+  assert.equal(bs.validateVariantSelection(withVariants({ stockCount: 0 }), bs.variantHash('small')).ok, true);
 });
 
 // ── Callbacks ───────────────────────────────────────────────────────────────

@@ -34882,7 +34882,7 @@ var require_pino = __commonJS({
     function pinoBundlerAbsolutePath(p) {
       try {
         const path = __require("path");
-        const outputDir = "/home/hatch/workspace/.github-work/phase5-ui/artifacts/api-server/dist";
+        const outputDir = "/home/hatch/workspace/.github-work/phase6-integration/artifacts/api-server/dist";
         return path.resolve(outputDir, p.replace(/^\.\//, ""));
       } catch (e) {
         const f = new Function("p", "return new URL(p, import.meta.url).pathname");
@@ -82224,9 +82224,15 @@ var require_public = __commonJS({
     function publicAvailability(p) {
       const status = productStatus(p);
       if (status === "coming_soon") return "coming_soon";
-      if (status === "out_of_stock" || status === "hidden" || !(p.stockCount === -1 || p.stockCount > 0)) {
+      if (status === "out_of_stock" || status === "hidden") return "out_of_stock";
+      const variants = (Array.isArray(p.variants) ? p.variants : []).filter((v) => v && v.variantId && v.status !== "hidden");
+      if (variants.length) {
+        const anyIn = variants.some((v) => (v.status ?? "active") === "active" && (v.stockCount === -1 || v.stockCount > 0 || v.stockCount == null));
+        if (anyIn) return "in_stock";
+        if (variants.every((v) => v.status === "coming_soon")) return "coming_soon";
         return "out_of_stock";
       }
+      if (!(p.stockCount === -1 || p.stockCount > 0)) return "out_of_stock";
       return "in_stock";
     }
     function publicCheckoutFields2(fields) {
@@ -82526,7 +82532,7 @@ var require_variant = __commonJS({
       if (variant.status === "coming_soon") {
         throw new VariantError(409, "VARIANT_COMING_SOON", "This variant is coming soon");
       }
-      if (variant.status !== "active" && variant.status !== "out_of_stock") {
+      if (variant.status != null && variant.status !== "" && variant.status !== "active" && variant.status !== "out_of_stock") {
         throw new VariantError(409, "VARIANT_UNAVAILABLE", "This variant is no longer available");
       }
       const price = Number(variant.price);
@@ -82587,7 +82593,7 @@ var require_variant = __commonJS({
           variants: {
             $elemMatch: {
               variantId,
-              status: "active",
+              status: { $nin: ["hidden", "coming_soon", "out_of_stock"] },
               $or: [{ stockCount: -1 }, { stockCount: { $gte: qty } }]
             }
           }

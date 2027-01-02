@@ -73,7 +73,8 @@ test('stock decrement is atomic-shaped: active variant, enough stock, finite-onl
   assert.deepEqual(filter.status, { $nin: ['hidden', 'coming_soon', 'out_of_stock'] });
   assert.deepEqual(filter.variants.$elemMatch, {
     variantId: 'v86',
-    status: 'active',
+    // Phase 6: missing variant status = active, so gate is $nin, not ='active'.
+    status: { $nin: ['hidden', 'coming_soon', 'out_of_stock'] },
     $or: [{ stockCount: -1 }, { stockCount: { $gte: 2 } }],
   });
   const json = JSON.stringify(update);
