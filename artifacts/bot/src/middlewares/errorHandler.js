@@ -16,6 +16,34 @@ const CONTEXT_COOLDOWN_MS = 30_000;    // 30 seconds between per-user error aler
 
 let lastCrashAlertAt = 0;
 const lastUserErrorAt = new Map(); // telegramId → timestamp
+const MAX_TRACKED_USER_ERRORS = 5000;
+let globalHandlersRegistered = false;
+
+/**
+ * Strip credentials that can ride along in error messages/stacks before
+ * they reach logs or the admin crash alert: Outline access keys (ss://),
+ * Outline management URLs (secret in the path), MongoDB URIs with
+ * passwords, and Telegram bot tokens.
+ */
+function redactSecrets(text) {
+  return String(text ?? '')
+    .replace(/ss:\/\/[^\s"'`]+/gi, 'ss://[redacted]')
+    .replace(/mongodb(\+srv)?:\/\/[^\s"'`]+/gi, 'mongodb$1://[redacted]')
+    .replace(/\b\d{6,}:[A-Za-z0-9_-]{30,}\b/g, '[bot-token-redacted]')
+    .replace(/(https?:\/\/[^\s"'`/]+)\/[^\s"'`]+/gi, '$1/[redacted]');
+}
+
+/** Bound lastUserErrorAt: drop entries past the cooldown, then oldest. */
+function pruneUserErrorMap(now = Date.now()) {
+  for (const [userId, at] of lastUserErrorAt) {
+    if (now - at >= CONTEXT_COOLDOWN_MS) lastUserErrorAt.delete(userId);
+  }
+  while (lastUserErrorAt.size > MAX_TRACKED_USER_ERRORS) {
+    const oldest = lastUserErrorAt.keys().next().value;
+    if (oldest === undefined) break;
+    lastUserErrorAt.delete(oldest);
+  }
+}
 
 function fmtMB(bytes) { return (bytes / 1024 / 1024).toFixed(1) + ' MB'; }
 function fmtUptime(sec) {
@@ -42,20 +70,20 @@ function buildCrashReport(err, context = null) {
   const uptime  = fmtUptime(Math.floor(process.uptime()));
 
   // Truncate stack to avoid hitting Telegram message limit
-  const stack = (err.stack || err.message || String(err))
+  const stack = redactSecrets(err.stack || err.message || String(err))
     .split('\n')
     .slice(0, 8)
     .join('\n');
 
   const contextLine = context
-    ? `\n📍 *Context:* ${context.trim().slice(0, 120)}\n`
+    ? `\n📍 *Context:* ${redactSecrets(context.trim()).slice(0, 120)}\n`
     : '';
 
   return (
     `🚨 *Bot Crash Report*\n` +
     `\`━━━━━━━━━━━━━━━━━━━━━━\`\n\n` +
     `⏱ *Time:* ${now} MMT\n` +
-    `💥 *Error:* ${String(err.message || err).slice(0, 200)}\n` +
+    `💥 *Error:* ${redactSecrets(err.message || err).slice(0, 200)}\n` +
     `🔖 *Type:* \`${err.name || 'Error'}\`` +
     `${contextLine}\n` +
     `💾 *Memory:* ${fmtMB(mem.heapUsed)} / ${fmtMB(mem.heapTotal)} heap\n` +
@@ -96,7 +124,7 @@ function errorHandler() {
         console.warn('[ErrorHandler] Telegram user blocked the bot; ignored');
         return;
       }
-      console.error('[ErrorHandler] Update error:', err.message, err.stack);
+      console.error('[ErrorHandler] Update error:', redactSecrets(err.message), redactSecrets(err.stack));
 
       // Reply to user with generic message
       try {
@@ -110,6 +138,7 @@ function errorHandler() {
         const lastAlert = lastUserErrorAt.get(userId) || 0;
         if (Date.now() - lastAlert < CONTEXT_COOLDOWN_MS) return;
         lastUserErrorAt.set(userId, Date.now());
+        pruneUserErrorMap();
       }
 
       // Build context string (command/message text + user info)
@@ -128,8 +157,10 @@ function errorHandler() {
 // ── Process-level crash handlers ──────────────────────────────────────────────
 
 function setupGlobalErrorHandlers(telegram) {
+  if (globalHandlersRegistered) return; // bootstrap retries must not stack listeners
+  globalHandlersRegistered = true;
   async function handleFatal(type, err) {
-    console.error(`[ErrorHandler] 💥 ${type}:`, err);
+    console.error(`[ErrorHandler] 💥 ${type}:`, redactSecrets(err?.stack || err?.message || err));
 
     // Cooldown check — prevent alert storms during crash loops
     const now = Date.now();
@@ -158,4 +189,4 @@ function setupGlobalErrorHandlers(telegram) {
   console.log('[ErrorHandler] ✅ Global crash handlers registered');
 }
 
-module.exports = { errorHandler, setupGlobalErrorHandlers };
+module.exports = { errorHandler, setupGlobalErrorHandlers, redactSecrets, pruneUserErrorMap, _lastUserErrorAt: lastUserErrorAt };

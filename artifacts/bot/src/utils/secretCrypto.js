@@ -3,7 +3,7 @@
  * (currently Outline server management API URLs).
  *
  * Key material: OUTLINE_ENCRYPTION_KEY if set, otherwise SESSION_SECRET
- * (same derivation style as BackupService). The bot and the api-server
+ * (sha256-derived; backups use their own scrypt+GCM format). The bot and the api-server
  * MUST share the same secret or the API cannot decrypt server URLs.
  * Format: enc:v1:<iv b64>:<tag b64>:<ciphertext b64>
  * Plaintext values (legacy / not yet migrated) pass through decryptSecret.

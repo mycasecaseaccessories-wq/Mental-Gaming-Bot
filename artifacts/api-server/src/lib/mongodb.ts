@@ -30,6 +30,24 @@ export async function getDb(): Promise<Db> {
   await _client.connect();
   _db = _client.db(); // uses the DB name from the URI
   logger.info("MongoDB native client connected (API server)");
+  // Store checkout uses session.withTransaction(), which requires a
+  // replica set / sharded cluster. Warn loudly on standalone instead of
+  // failing a customer's checkout; REQUIRE_REPLICA_SET=true makes it fatal.
+  // See docs/MONGODB_TRANSACTIONS.md.
+  try {
+    const hello = await _db.admin().command({ hello: 1 });
+    const supported = Boolean(hello.setName) || hello.msg === "isdbgrid";
+    if (!supported) {
+      const msg =
+        "MongoDB is standalone — multi-document transactions are NOT supported; " +
+        "store checkout (withTransaction) will fail. Use a replica set (Atlas is one by default).";
+      if (process.env["REQUIRE_REPLICA_SET"] === "true") throw new Error(msg);
+      logger.warn(msg);
+    }
+  } catch (err) {
+    if (process.env["REQUIRE_REPLICA_SET"] === "true") throw err;
+    logger.warn({ err }, "Could not verify MongoDB topology (hello failed)");
+  }
   return _db;
 }
 

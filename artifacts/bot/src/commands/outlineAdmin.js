@@ -265,7 +265,7 @@ module.exports = function register(bot) {
     const p = await OutlinePlan.findById(ctx.match[1]);
     if (!p) return ctx.reply('❌ Package မတွေ့ပါ။');
     return ctx.reply(
-      `📦 *${esc(p.name)}*\nဈေး: ${ks(p.priceKs)}/လ\nData: ${p.dataLimitGb ? `${p.dataLimitGb}GB` : 'Unlimited'}${p.deviceLimit ? ` (${p.deviceLimit} device)` : ''}\nအခြေအနေ: ${p.isActive ? '🟢 Active' : '⚪ Disabled'}`,
+      `📦 *${esc(p.name)}*\nဈေး: ${ks(p.priceKs)}/လ\nData: ${p.dataLimitGb ? `${p.dataLimitGb}GB` : 'Unlimited'}${p.deviceLimit ? ` (${p.deviceLimit} device — fair-use label, Outline မကန့်သတ်နိုင်ပါ)` : ''}\nအခြေအနေ: ${p.isActive ? '🟢 Active' : '⚪ Disabled'}`,
       { parse_mode: 'Markdown', ...Markup.inlineKeyboard([
         [Markup.button.callback('✏️ ဈေးပြင်', `oadm_plan_price:${p._id}`),
          Markup.button.callback(p.isActive ? '⏸ ပိတ်' : '▶️ ဖွင့်', `oadm_plan_toggle:${p._id}`)],
@@ -294,7 +294,7 @@ module.exports = function register(bot) {
     await ctx.answerCbQuery();
     setWizard(ctx, 'plan_add');
     return ctx.reply(
-      '➕ *Package အသစ်*\n\nဒီပုံစံ ရိုက်ပါ:\n`နာမည် | ဈေးKs | GB (unlimited ဆို 0) | device (မရှိရင် 0)`\nဥပမာ: `300GB | 12000 | 300 | 0`',
+      '➕ *Package အသစ်*\n\nဒီပုံစံ ရိုက်ပါ:\n`နာမည် | ဈေးKs | GB (unlimited ဆို 0) | device (မရှိရင် 0)`\nဥပမာ: `300GB | 12000 | 300 | 0`\n\n⚠️ Device အရေအတွက်က fair-use label သာဖြစ်ပြီး Outline က အလိုအလျောက် မကန့်သတ်နိုင်ပါ။',
       { parse_mode: 'Markdown' });
   });
 

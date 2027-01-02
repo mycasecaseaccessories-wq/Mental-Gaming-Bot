@@ -410,6 +410,15 @@ async function sweepIncompleteTopups(telegram) {
         continue;
       }
       console.log(`[CronService] 💰 Topup recovery: ${r.txId} credited ${r.amountKS} KS`);
+      // Referral commission parity with manual/webhook approval: a crash
+      // (bot or Mini App API) after the claim may have skipped it.
+      // processTopupCommission is claim-first + txId-idempotent.
+      try {
+        const { processTopupCommission } = require('./ReferralService');
+        await processTopupCommission(r.user._id, r.amountKS, telegram, r.txId);
+      } catch (e) {
+        console.error('[CronService] topup recovery commission:', r.txId, e.message);
+      }
       if (telegram && r.user?.telegramId) {
         await telegram.sendMessage(
           r.user.telegramId,
@@ -421,6 +430,56 @@ async function sweepIncompleteTopups(telegram) {
     return results;
   } catch (err) {
     console.error('[CronService] ❌ Topup recovery sweep:', err.message);
+    return [];
+  }
+}
+
+/**
+ * RefCampaign hook parity sweep: first-topup referral commissions paid via
+ * the Mini App API (which cannot run RefCampaignService) or interrupted by
+ * a bot crash leave refCampaignHookPendingAt on the top-up row. Run the
+ * hook here exactly once — onReferralCompleted is idempotent via the
+ * pending->qualified participant transition, and DoneAt is stamped after.
+ */
+async function sweepRefCampaignHooks(telegram) {
+  try {
+    const pending = await Transaction.find({
+      type: 'Topup', status: 'Completed',
+      refCampaignHookPendingAt: { $ne: null },
+      refCampaignHookDoneAt: null,
+    }).sort({ refCampaignHookPendingAt: 1 }).limit(50);
+    const results = [];
+    for (const tx of pending) {
+      try {
+        const Referral = require('../models/Referral');
+        const User = require('../models/User');
+        const referral = await Referral.findOne({ 'commissionHistory.txId': tx.txId });
+        const entryIndex = referral
+          ? (referral.commissionHistory || []).findIndex((e) => e.txId === tx.txId)
+          : -1;
+        if (referral && entryIndex === 0) {
+          const [referrer, referee] = await Promise.all([
+            User.findById(referral.referrerId),
+            User.findById(referral.refereeId),
+          ]);
+          if (referrer && referee) {
+            const { onReferralCompleted } = require('./RefCampaignService');
+            await onReferralCompleted(referrer, telegram, referee, tx.amount);
+          }
+        }
+        await Transaction.updateOne(
+          { _id: tx._id },
+          { $set: { refCampaignHookDoneAt: new Date() } },
+        );
+        results.push({ txId: tx.txId, done: true });
+      } catch (err) {
+        console.error('[CronService] ref campaign hook sweep item failed:', tx.txId, err.message);
+        results.push({ txId: tx.txId, error: err.message });
+      }
+    }
+    return results;
+  } catch (err) {
+    console.error('[CronService] ❌ Ref campaign hook sweep:', err.message);
     return [];
   }
 }
@@ -807,6 +866,10 @@ function startCronJobs(telegram) {
     cron.schedule('*/5 * * * *', () => sweepIncompleteTopups(telegram), { timezone: 'UTC' })
   );
   sweepIncompleteTopups(telegram).catch((e) => console.error('[Cron] topup recovery startup:', e.message));
+  scheduledJobs.push(
+    cron.schedule('*/5 * * * *', () => sweepRefCampaignHooks(telegram), { timezone: 'UTC' })
+  );
+  sweepRefCampaignHooks(telegram).catch((e) => console.error('[Cron] ref campaign hook startup:', e.message));
 
   // Giveaway expiry/cleanup: persisted timestamps make this restart-safe.
   scheduledJobs.push(
@@ -903,6 +966,7 @@ module.exports = {
   manualGiveawayClaimSweep: sweepOrphanGiveawayClaims,
   manualAnnouncementAutomation: tickAnnouncementAutomation,
   manualTopupRecoverySweep: sweepIncompleteTopups,
+  manualRefCampaignHookSweep: sweepRefCampaignHooks,
   manualReservationExpiry: expirePendingReservations,
   manualAccountClaimCleanup: releaseStaleAccountClaims,
   manualMonthlyReport:   sendMonthlyRevenueReport,

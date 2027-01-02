@@ -18,7 +18,7 @@
 const Referral          = require('../models/Referral');
 const User              = require('../models/User');
 const SystemStatus      = require('../models/SystemStatus');
-const { creditKS, debitKS, creditCoin, debitCoin } = require('./WalletService');
+const { creditKS, debitKS, creditCoin, debitCoin, debitCoinOrDebt } = require('./WalletService');
 const { auditLog }      = require('./logger');
 const { checkReferralFraud, checkTopupFraud } = require('./FraudDetector');
 
@@ -490,10 +490,30 @@ async function processTopupCommission(userId, topupAmount, telegram, topupTxId =
   }
 
   // ── Referral campaign hook (first completion only) ────────────────────────
+  // Durable marker first: if the process dies before/during the hook, the
+  // CronService sweeper re-runs it (onReferralCompleted is idempotent via
+  // the pending->qualified participant transition). The Mini App API sets
+  // the same marker instead of running the hook itself (parity).
   if (updatedReferral.commissionHistory.length === 1) {
+    const Transaction = require('../models/Transaction');
+    // Skip the marker when Mongo is not connected (test doubles / DB down):
+    // a buffered write would stall the hook for the full buffer timeout.
+    const canStamp = !Transaction.db || Transaction.db.readyState === 1;
+    if (canStamp) {
+      await Transaction.updateOne(
+        { txId: effectiveTxId, type: 'Topup' },
+        { $set: { refCampaignHookPendingAt: new Date() } },
+      ).catch((err) => console.warn('[ReferralService] campaign marker failed:', err.message));
+    }
     try {
       const { onReferralCompleted } = require('./RefCampaignService');
       await onReferralCompleted(referrer, telegram, referee, topupAmount);
+      if (canStamp) {
+        await Transaction.updateOne(
+          { txId: effectiveTxId, type: 'Topup' },
+          { $set: { refCampaignHookDoneAt: new Date() } },
+        ).catch(() => {});
+      }
     } catch (err) {
       console.error('[ReferralService] ⚠️ Campaign hook failed:', err.message);
     }
@@ -628,24 +648,28 @@ async function reverseTopupCommission(topupTxId, actorId = 'System', reason = 'S
   };
 
   // Debit commission (referrer) and welcome (referee) independently. If a
-  // balance was already spent, WalletService refuses the debit — that must
-  // not throw forever on every refund retry: record the unrecovered amount
-  // as debt and keep the entry reversed. NOTE: the commissionHistory
-  // subdocument schema (models/Referral.js, strict) has no
-  // reversalDebtCoins field, so the debt is recorded via audit log +
-  // return value using existing fields only; adding the schema field is a
-  // follow-up for the model owner.
+  // balance was already spent, the available part is collected and the
+  // shortfall recorded as debtCoin on the user + reversalDebtCoins on the
+  // history entry; the entry stays reversed so retries never re-debit.
   let commissionDebtCoins = 0;
   let welcomeDebtCoins = 0;
+  // Collect whatever balance is available; only the shortfall becomes
+  // debtCoin on the user (previously: insufficient balance = full amount
+  // as audit-log-only debt, spendable balance left untouched).
   const debitOrDebt = async (userId, amount, txId, note) => {
     if (!(amount > 0)) return 0;
-    try {
-      await debitCoin(userId, amount, { type: 'Debit', txId, note });
-      return 0;
-    } catch (err) {
-      if (/insufficient/i.test(err.message || '')) return amount;
-      throw err;
+    if (typeof debitCoinOrDebt !== 'function') {
+      // Lightweight test doubles only; production WalletService exports it.
+      try {
+        await debitCoin(userId, amount, { type: 'Debit', txId, note });
+        return 0;
+      } catch (err) {
+        if (/insufficient/i.test(err.message || '')) return amount;
+        throw err;
+      }
     }
+    const r = await debitCoinOrDebt(userId, amount, { type: 'Debit', txId, note });
+    return r.debtCoins;
   };
 
   try {
@@ -666,6 +690,12 @@ async function reverseTopupCommission(topupTxId, actorId = 'System', reason = 'S
 
   const debtCoins = commissionDebtCoins + welcomeDebtCoins;
   const recoveredCommissionCoins = commissionCoins - commissionDebtCoins;
+  if (debtCoins > 0 && typeof Referral.updateOne === 'function') {
+    await Referral.updateOne(
+      { _id: referral._id, 'commissionHistory.txId': topupTxId },
+      { $set: { 'commissionHistory.$.reversalDebtCoins': debtCoins } },
+    ).catch((e) => console.error('[ReferralService] reversal debt stamp failed:', e.message));
+  }
 
   // Totals reflect money actually recovered; an unrecovered (debt) portion
   // is still in the referrer's hands, so it stays counted.

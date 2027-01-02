@@ -6,7 +6,7 @@ import { telegramAuth } from "../middlewares/telegramAuth";
 import { adminProductServiceAuth } from "../middlewares/adminProductServiceAuth";
 import adminPortalAssetsRouter from "./adminPortalAssets";
 import { logger } from "../lib/logger";
-import { fetchTelegramFile } from "../lib/telegramApi";
+import { fetchTelegramFile, sendMessage } from "../lib/telegramApi";
 import {
   calcCoinBonus,
   creditCoinIdempotent,
@@ -978,6 +978,10 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
           status: "Completed",
           processedBy: adminTid,
           note: "Approved by admin (Mini App)",
+          // Same crash-recovery stamps as bot approveTopup: if this process
+          // dies after the claim, the bot sweeper finishes the credit
+          // exactly once (shared appliedWalletTxIds guards below).
+          approvalClaimedAt: new Date(),
         },
       },
     );
@@ -988,19 +992,30 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
 
     let updatedUser;
     try {
-      // Atomic increments so simultaneous deposits cannot overwrite each other.
+      // Guard + increment atomically, same guard id as bot
+      // completeTopupCredit, so API/bot/sweeper can never credit twice.
+      const creditGuard = `topup-credit:${sourceTxId}`;
       updatedUser = await users.findOneAndUpdate(
-        { _id: user._id },
-        { $inc: { balanceKS: amountKS, totalDeposited: amountKS } },
+        { _id: user._id, appliedWalletTxIds: { $ne: creditGuard } } as never,
+        {
+          $inc: { balanceKS: amountKS, totalDeposited: amountKS },
+          $addToSet: { appliedWalletTxIds: creditGuard },
+        } as never,
         { returnDocument: "after" },
       );
+      if (!updatedUser) {
+        // Guard already applied (bot/sweeper credited first): use the
+        // current user doc; do not credit again.
+        updatedUser = await users.findOne({ _id: user._id });
+      }
       if (!updatedUser) throw new Error("User not found");
     } catch (creditErr) {
       // Roll the claim back so the top-up can be approved again instead of
-      // being Completed with no money credited.
+      // being Completed with no money credited. (If the guard had applied,
+      // re-approval is still safe: the guard blocks a second credit.)
       await txs.updateOne(
         { _id: tx._id, status: "Completed" },
-        { $set: { status: "Pending", processedBy: null, note: "Awaiting admin approval" } },
+        { $set: { status: "Pending", processedBy: null, note: "Awaiting admin approval", approvalClaimedAt: null } },
       ).catch(() => {});
       throw creditErr;
     }
@@ -1009,7 +1024,7 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     const newTier = calcTier(updatedUser.totalDeposited ?? amountKS);
     await txs.updateOne(
       { _id: tx._id },
-      { $set: { balanceBefore: updatedUser.balanceKS - amountKS, balanceAfter: updatedUser.balanceKS } },
+      { $set: { balanceBefore: updatedUser.balanceKS - amountKS, balanceAfter: updatedUser.balanceKS, creditAppliedAt: new Date() } },
     ).catch((err) => logger.error({ err }, "topup approve balance stamp failed"));
     await users.updateOne({ _id: user._id }, { $set: { membershipTier: newTier } })
       .catch((err) => logger.error({ err }, "topup approve tier update failed"));
@@ -1019,6 +1034,10 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     let bonusCoins = 0;
     try {
       bonusCoins = await calcCoinBonus(amountKS, newTier);
+      // Persist the amount before applying (bot completeTopupCredit), so
+      // sweeper recovery grants the same amount even if the tier changes.
+      await txs.updateOne({ _id: tx._id }, { $set: { bonusCoins } } as never)
+        .catch((err) => logger.error({ err }, "topup bonus stamp failed"));
       if (bonusCoins > 0) {
         await creditCoinIdempotent(
           user._id,
@@ -1037,6 +1056,8 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     let happyHourPct = 0;
     try {
       const hh = await happyHourBonusMC(amountKS);
+      await txs.updateOne({ _id: tx._id }, { $set: { happyHourCoins: hh.bonus } } as never)
+        .catch((err) => logger.error({ err }, "happy hour stamp failed"));
       if (hh.bonus > 0) {
         happyHourCoins = hh.bonus;
         happyHourPct = hh.pct;
@@ -1058,6 +1079,12 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     try {
       const coupon = await grantTopupCoupon(adminTid, user._id, amountKS, sourceTxId);
       topupCoupon = coupon?.code ?? null;
+      if (topupCoupon) {
+        // Stamp so chargeback reversal can deactivate an unused coupon and
+        // sweeper recovery reuses it instead of minting a second.
+        await txs.updateOne({ _id: tx._id }, { $set: { topupCouponCode: topupCoupon } } as never)
+          .catch((err) => logger.error({ err }, "topup coupon stamp failed"));
+      }
     } catch (err) {
       logger.error({ err }, "topup coupon grant error");
     }
@@ -1065,11 +1092,58 @@ router.patch("/admin/topups/:id/approve", telegramAuth, adminAuth, requireManage
     // Referral commission + referee welcome bonus (bot topup.js handler
     // calls processTopupCommission after approveTopup).
     let referralCommissionCoins = 0;
+    let commissionResult: Awaited<ReturnType<typeof processTopupCommission>> = null;
     try {
-      const commission = await processTopupCommission(user._id, amountKS, sourceTxId);
-      referralCommissionCoins = commission?.commissionCoins ?? 0;
+      commissionResult = await processTopupCommission(user._id, amountKS, sourceTxId);
+      referralCommissionCoins = commissionResult?.commissionCoins ?? 0;
+      if (commissionResult?.isFirstTopup) {
+        // RefCampaign hook parity: bot sweeper runs onReferralCompleted.
+        await txs.updateOne(
+          { _id: tx._id },
+          { $set: { refCampaignHookPendingAt: new Date() } } as never
+        ).catch((err) => logger.error({ err }, "ref campaign marker failed"));
+      }
     } catch (err) {
       logger.error({ err }, "referral commission error");
+    }
+
+    await txs.updateOne({ _id: tx._id }, { $set: { completionAppliedAt: new Date() } } as never)
+      .catch((err) => logger.error({ err }, "topup completion stamp failed"));
+
+    // Telegram notifications (bot topup.js parity, best-effort: a failed
+    // send never fails or rolls back a completed credit).
+    try {
+      const fresh = await users.findOne({ _id: user._id });
+      if (user.telegramId) {
+        await sendMessage(
+          user.telegramId,
+          `✅ *Top-up Approved!*\n\n` +
+            `💰 *${amountKS.toLocaleString()} KS* added to your wallet.\n` +
+            (bonusCoins > 0 ? `🎁 Coin Bonus: *+${bonusCoins.toLocaleString()} Mental Coins*\n` : "") +
+            (happyHourCoins > 0 ? `⏰ Happy Hour (+${happyHourPct}%): *+${happyHourCoins.toLocaleString()} MC*\n` : "") +
+            (topupCoupon ? `🎟 Top-up Coupon: \`${topupCoupon}\`\n` : "") +
+            `🔖 Ref: \`${sourceTxId}\`` +
+            (fresh ? `\n💰 KS Balance: *${fresh.balanceKS.toLocaleString()} KS*` : ""),
+          "Markdown"
+        );
+      }
+      if (commissionResult && commissionResult.commissionCoins > 0 && commissionResult.referrerTelegramId) {
+        await sendMessage(
+          commissionResult.referrerTelegramId,
+          `🎉 *Referral Commission Earned!*\n\n` +
+            `💰 Commission (${commissionResult.rate}%): *+${commissionResult.commissionCoins.toLocaleString()} MC*`,
+          "Markdown"
+        );
+      }
+      if (commissionResult?.isFirstTopup && commissionResult.welcomeCoins > 0 && commissionResult.refereeTelegramId) {
+        await sendMessage(
+          commissionResult.refereeTelegramId,
+          `🎁 *Welcome Bonus Unlocked!*\n\n🪙 *+${commissionResult.welcomeCoins} Mental Coins* added!`,
+          "Markdown"
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "topup approve telegram notify failed");
     }
 
     await writeAudit(adminTid, "APPROVE_TOPUP", tx._id.toString(),
@@ -1128,6 +1202,23 @@ router.patch("/admin/topups/:id/reject", telegramAuth, adminAuth, requireManager
 
     await writeAudit(adminTid, "REJECT_TOPUP", tx._id.toString(),
       { reason: reason ?? "Rejected by admin", txId: tx.txId ?? null }, "Transaction");
+    // Telegram notification (bot reject parity, best-effort).
+    try {
+      const users = await getCollection<UserDoc>("users");
+      const rejectedUser = await users.findOne({ _id: tx.userId });
+      if (rejectedUser?.telegramId) {
+        await sendMessage(
+          rejectedUser.telegramId,
+          `❌ *Your top-up request was rejected.*\n\n` +
+            `💰 Amount: *${tx.amount.toLocaleString()} KS*\n` +
+            `📝 Reason: ${reason ?? "Rejected by admin"}\n\n` +
+            `_Please contact /support if you believe this is a mistake._`,
+          "Markdown"
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "topup reject telegram notify failed");
+    }
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "admin topup reject error");

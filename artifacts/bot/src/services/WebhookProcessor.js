@@ -36,7 +36,18 @@ const PROCESSORS = {
 
 // ── Main poll loop ────────────────────────────────────────────────────────────
 
+let webhookCycleInFlight = false;
 async function processPendingEvents(telegram) {
+  if (webhookCycleInFlight) return; // per-event claim exists; avoid pile-up on slow polls
+  webhookCycleInFlight = true;
+  try {
+    return await processPendingEventsInner(telegram);
+  } finally {
+    webhookCycleInFlight = false;
+  }
+}
+
+async function processPendingEventsInner(telegram) {
   // Reclaim events stuck in 'processing' after a crash (>10 min).
   await Promise.resolve().then(() => WebhookEvent.updateMany(
     { status: 'processing', processingStartedAt: { $lt: new Date(Date.now() - 10 * 60_000) } },
@@ -255,7 +266,10 @@ async function processPaymentRefunded(event, telegram) {
         const debtNote = walletReversal && (walletReversal.debtKS > 0 || walletReversal.debtCoin > 0)
           ? `\nUnrecovered balance recorded as debt: ${walletReversal.debtKS.toLocaleString()} KS${walletReversal.debtCoin ? ` / ${walletReversal.debtCoin.toLocaleString()} coins` : ''}.`
           : '';
-        await telegram.sendMessage(user.telegramId, `↩️ Payment refund/chargeback recorded.\n\nReference: ${externalRef}\nWallet credit from this top-up was reversed (${(walletReversal?.debitKS || 0).toLocaleString()} KS${walletReversal?.debitCoin ? ` / ${walletReversal.debitCoin.toLocaleString()} bonus coins` : ''}).${debtNote}\nReferral rewards linked to this top-up were reversed where applicable.`, { parse_mode: 'Markdown' });
+        const couponNote = walletReversal?.topupCouponReversal?.status === 'deactivated'
+          ? `\nThe unused top-up reward coupon from this top-up was deactivated.`
+          : '';
+        await telegram.sendMessage(user.telegramId, `↩️ Payment refund/chargeback recorded.\n\nReference: ${externalRef}\nWallet credit from this top-up was reversed (${(walletReversal?.debitKS || 0).toLocaleString()} KS${walletReversal?.debitCoin ? ` / ${walletReversal.debitCoin.toLocaleString()} bonus coins` : ''}).${debtNote}\nReferral rewards linked to this top-up were reversed where applicable.${couponNote}`, { parse_mode: 'Markdown' });
       }
     } catch (err) { console.warn('[WebhookProcessor] ignored error:', err.message); }
   }
@@ -265,6 +279,7 @@ async function processPaymentRefunded(event, telegram) {
     walletReversalTxId: walletReversal?.reversalTxId || null,
     debtKS: walletReversal?.debtKS || 0,
     debtCoin: walletReversal?.debtCoin || 0,
+    topupCouponReversal: walletReversal?.topupCouponReversal || null,
   };
 }
 
@@ -391,19 +406,27 @@ async function processTopupFailed(event, telegram) {
 
 // ── Watcher starter ───────────────────────────────────────────────────────────
 
+let webhookTimer = null;
 function startWebhookProcessor(telegram) {
+  if (webhookTimer) return webhookTimer;
   // Initial run
   processPendingEvents(telegram).catch((e) =>
     console.error('[WebhookProcessor] Init error:', e.message),
   );
-  setInterval(
+  webhookTimer = setInterval(
     () =>
       processPendingEvents(telegram).catch((e) =>
         console.error('[WebhookProcessor] Poll error:', e.message),
       ),
     POLL_INTERVAL_MS,
   );
+  if (webhookTimer.unref) webhookTimer.unref();
   console.log('[WebhookProcessor] ✅ Webhook event processor started');
+  return webhookTimer;
+}
+function stopWebhookProcessor() {
+  if (webhookTimer) clearInterval(webhookTimer);
+  webhookTimer = null;
 }
 
-module.exports = { startWebhookProcessor, processPendingEvents, processEvent, normalizeSourceTxId, processPaymentRefunded, processPaymentCompleted };
+module.exports = { startWebhookProcessor, stopWebhookProcessor, processPendingEvents, processEvent, normalizeSourceTxId, processPaymentRefunded, processPaymentCompleted };

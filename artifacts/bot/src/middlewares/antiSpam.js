@@ -123,7 +123,7 @@ function antiSpam() {
 }
 
 // Cleanup stale records every 2 minutes
-setInterval(() => {
+const cleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [uid, rec] of requestMap.entries()) {
     if (now - rec.windowStart > 120_000) requestMap.delete(uid);
@@ -132,5 +132,6 @@ setInterval(() => {
     if (now - rec.cachedAt > ADMIN_CACHE_TTL) adminCache.delete(uid);
   }
 }, 120_000);
+if (cleanupTimer.unref) cleanupTimer.unref();
 
 module.exports = { antiSpam };

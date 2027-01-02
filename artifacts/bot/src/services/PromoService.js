@@ -127,7 +127,13 @@ function calcDiscount(promo, orderAmount) {
 }
 
 // ── Apply promo (mark as used) — atomic guards on maxUses & perUserLimit ─────
-async function applyPromo(code, telegramId) {
+// Every rule is re-enforced from the DOCUMENT at consumption time (not the
+// validation snapshot): an admin shortening expiry / lowering maxUses /
+// raising minOrderAmount between validate and consume must take effect.
+// `order` (optional { amount, productId, category }) additionally enforces
+// min-order + product/category scope atomically, mirroring the Mini App
+// store consume filter. Callers that know the order should pass it.
+async function applyPromo(code, telegramId, order = null) {
   const normCode = code.toUpperCase().trim();
   const base = await Promo.findOne({ code: normCode });
   if (!base) throw new Error('Promo not found');
@@ -135,34 +141,66 @@ async function applyPromo(code, telegramId) {
   const user = await User.findByTelegramId(telegramId);
   if (!user) throw new Error('User not found');
 
-  const perUserLimit = base.perUserLimit || 1;
-
-  // Conditional update: only consume if total & per-user limits still hold.
-  const query = {
-    code: normCode,
-    isActive: true,
-    // Re-validate at consumption time (session may be up to 24h old):
-    $or: [{ restrictedToUserId: null }, { restrictedToUserId: user._id }],
-    ...(base.expiryDate ? { expiryDate: { $gt: new Date() } } : {}),
-    ...(base.maxUses ? { currentUses: { $lt: base.maxUses } } : {}),
-    $expr: {
-      $lt: [
-        {
-          $size: {
-            $filter: {
-              input: { $ifNull: ['$usedBy', []] },
-              as: 'u',
-              cond: { $eq: ['$$u.userId', user._id] },
-            },
-          },
-        },
-        perUserLimit,
+  const now = new Date();
+  const and = [
+    { $or: [{ restrictedToUserId: null }, { restrictedToUserId: { $exists: false } }, { restrictedToUserId: user._id }] },
+    { $or: [{ expiryDate: null }, { expiryDate: { $exists: false } }, { expiryDate: { $gt: now } }] },
+  ];
+  if (order && order.amount != null) {
+    and.push({ $expr: { $lte: [{ $ifNull: ['$minOrderAmount', 0] }, order.amount] } });
+  }
+  if (order && (order.productId || order.category)) {
+    and.push({
+      $or: [
+        { scopeType: { $nin: ['category', 'product'] } },
+        ...(order.category
+          ? [{ scopeType: 'category', scopeCategories: { $elemMatch: { $regex: `^${String(order.category).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } }]
+          : []),
+        ...(order.productId ? [{ scopeType: 'product', scopeProducts: order.productId }] : []),
       ],
-    },
-  };
+    });
+  }
 
   const promo = await Promo.findOneAndUpdate(
-    query,
+    {
+      code: normCode,
+      isActive: true,
+      $and: and,
+      $expr: {
+        $and: [
+          // maxUses null/missing = unlimited; maxUses 0 = no uses allowed
+          // (previously `base.maxUses ? ...` treated 0 and a since-lowered
+          // limit as unlimited).
+          {
+            $or: [
+              { $eq: [{ $ifNull: ['$maxUses', null] }, null] },
+              { $lt: [{ $ifNull: ['$currentUses', 0] }, '$maxUses'] },
+            ],
+          },
+          // Per-user limit read from the document itself.
+          {
+            $lt: [
+              {
+                $size: {
+                  $filter: {
+                    input: { $ifNull: ['$usedBy', []] },
+                    as: 'u',
+                    cond: { $eq: ['$$u.userId', user._id] },
+                  },
+                },
+              },
+              {
+                $cond: [
+                  { $gt: [{ $ifNull: ['$perUserLimit', 1] }, 0] },
+                  { $ifNull: ['$perUserLimit', 1] },
+                  1,
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
     { $push: { usedBy: { userId: user._id } }, $inc: { currentUses: 1 } },
     { new: true }
   );
@@ -180,25 +218,43 @@ async function applyPromo(code, telegramId) {
  * Roll back one applyPromo consumption (order failed after the promo was
  * consumed). Removes the user's most recent use and decrements currentUses,
  * never below zero. Best-effort: returns false instead of throwing.
+ * CAS loop on the exact usedBy/currentUses snapshot: a concurrent
+ * apply/release can no longer be overwritten by a stale $set (previously
+ * read-modify-write could resurrect a consumed use or double-decrement).
  */
 async function releasePromo(code, telegramId) {
   try {
     const normCode = String(code).toUpperCase().trim();
     const user = await User.findByTelegramId(telegramId);
     if (!user) return false;
-    const promo = await Promo.findOne({ code: normCode });
-    if (!promo) return false;
-    const uses = promo.usedBy || [];
-    const idx = uses.map((u) => String(u.userId)).lastIndexOf(String(user._id));
-    if (idx === -1) return false;
-    uses.splice(idx, 1);
-    await Promo.updateOne(
-      { _id: promo._id },
-      { $set: { usedBy: uses }, $inc: { currentUses: -1 } },
-    );
-    await Promo.updateOne({ _id: promo._id, currentUses: { $lt: 0 } }, { $set: { currentUses: 0 } });
-    await auditLog(user.telegramId, 'PROMO_RELEASED', promo._id.toString(), 'Promo', { code: promo.code });
-    return true;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const promo = await Promo.findOne({ code: normCode });
+      if (!promo) return false;
+      const uses = promo.usedBy || [];
+      const idx = uses.map((u) => String(u.userId)).lastIndexOf(String(user._id));
+      if (idx === -1) return false;
+      const nextUses = uses.filter((_, i) => i !== idx);
+      if (typeof Promo.findOneAndUpdate !== 'function') {
+        // Lightweight test doubles only; production uses the CAS below.
+        await Promo.updateOne({ _id: promo._id }, { $set: { usedBy: nextUses }, $inc: { currentUses: -1 } });
+        await auditLog(user.telegramId, 'PROMO_RELEASED', promo._id.toString(), 'Promo', { code: promo.code });
+        return true;
+      }
+      const updated = await Promo.findOneAndUpdate(
+        { _id: promo._id, usedBy: uses, currentUses: promo.currentUses },
+        { $set: { usedBy: nextUses }, $inc: { currentUses: -1 } },
+        { new: true },
+      );
+      if (updated) {
+        if (updated.currentUses < 0) {
+          await Promo.updateOne({ _id: promo._id, currentUses: { $lt: 0 } }, { $set: { currentUses: 0 } });
+        }
+        await auditLog(user.telegramId, 'PROMO_RELEASED', promo._id.toString(), 'Promo', { code: promo.code });
+        return true;
+      }
+      // Snapshot changed under us — re-read and retry.
+    }
+    return false;
   } catch (e) {
     console.error('[PromoService] releasePromo failed:', e.message);
     return false;

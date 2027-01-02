@@ -134,4 +134,4 @@ async function sendOneNow(telegram, postId) {
   return post;
 }
 
-module.exports = { runDuePosts, sendOneNow, nowInMMT, isWithinWindow, buildText };
+module.exports = { runDuePosts, sendOneNow, nowInMMT, isWithinWindow, buildText, claimPost };

@@ -285,7 +285,13 @@ async function channelJoinUrl(ctx, chatId) {
       url = await ctx.telegram.exportChatInviteLink(chatId);
     } catch (err) { console.warn('[accountGiveaway] ignored error:', err.message); }
   }
-  if (url) joinUrlCache.set(key, { url, exp: Date.now() + 10 * 60 * 1000 });
+  if (url) {
+    const now = Date.now();
+    for (const [k, v] of joinUrlCache) if (v.exp <= now) joinUrlCache.delete(k);
+    joinUrlCache.delete(key);
+    joinUrlCache.set(key, { url, exp: now + 10 * 60 * 1000 });
+    while (joinUrlCache.size > 500) joinUrlCache.delete(joinUrlCache.keys().next().value);
+  }
   return url;
 }
 

@@ -1,12 +1,16 @@
 const mongoose = require('mongoose');
 const { config } = require('../config/settings');
+const { checkTransactionSupport } = require('./utils/mongoTopology');
 
 let isConnected = false;
+let shuttingDown = false;
+let reconnectTimer = null;
 
 const MAX_RETRIES  = 5;
 const RETRY_DELAY  = 5000;
 
 async function connectDB(attempt = 1) {
+  if (shuttingDown) return; // a pending reconnect must not resurrect during shutdown
   if (isConnected) {
     console.log('[DB] Already connected to MongoDB');
     return;
@@ -20,6 +24,11 @@ async function connectDB(attempt = 1) {
 
     isConnected = true;
     console.log('[DB] ✅ Connected to MongoDB successfully');
+
+    // Transactions (checkout etc.) need a replica set; warn/fail early
+    // instead of failing on a customer's checkout. REQUIRE_REPLICA_SET=true
+    // makes this fatal. See docs/MONGODB_TRANSACTIONS.md.
+    await checkTransactionSupport(mongoose);
 
     // Reconcile indexes that changed shape over time. AccountGiveaway's
     // productId unique index became partial (to allow shop-product giveaways
@@ -52,10 +61,19 @@ async function connectDB(attempt = 1) {
       console.error('[DB] User index sync warning:', e.message);
     }
 
+    // BotSession TTL index must exist or idle sessions accumulate forever
+    // (createIndexes is a no-op when the index is already present).
+    try {
+      const BotSession = require('./models/BotSession');
+      await BotSession.createIndexes();
+    } catch (e) {
+      console.error('[DB] BotSession index warning:', e.message);
+    }
+
     mongoose.connection.on('disconnected', () => {
       console.warn('[DB] MongoDB disconnected — retrying in 5s...');
       isConnected = false;
-      setTimeout(() => connectDB(1), RETRY_DELAY);
+      if (!shuttingDown) reconnectTimer = setTimeout(() => connectDB(1), RETRY_DELAY);
     });
 
     mongoose.connection.on('error', (err) => {
@@ -79,7 +97,9 @@ async function connectDB(attempt = 1) {
 }
 
 async function disconnectDB() {
-  if (!isConnected) return;
+  shuttingDown = true;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  if (!isConnected && mongoose.connection.readyState === 0) return;
   await mongoose.disconnect();
   isConnected = false;
   console.log('[DB] Disconnected from MongoDB');

@@ -108,6 +108,20 @@ const transactionSchema = new mongoose.Schema(
     walletReversedAt: { type: Date, default: null },
     reversalDebtKS: { type: Number, default: 0 },
     reversalDebtCoin: { type: Number, default: 0 },
+    // Cumulative KS reversed against this top-up + the guard ids claimed.
+    // Partial refunds claim here first (atomic $inc + $addToSet) so the
+    // total reversed can never exceed the credited amount, even when two
+    // distinct partial-refund webhooks race. Legacy rows reversed before
+    // these fields existed read as 0 — backfill from walletReversalTxId
+    // before relying on the cap for pre-existing partial reversals.
+    reversedAmountKS: { type: Number, default: 0 },
+    walletReversalGuardIds: { type: [String], default: [] },
+    // RefCampaign hook parity: set when a first-topup referral commission
+    // is paid (bot or Mini App API), cleared by stamping DoneAt once the
+    // bot's campaign hook has run. The API cannot run the bot's
+    // RefCampaignService, so it leaves this marker for the bot sweeper.
+    refCampaignHookPendingAt: { type: Date, default: null, index: true },
+    refCampaignHookDoneAt: { type: Date, default: null },
     timestamp: {
       type: Date,
       default: Date.now,

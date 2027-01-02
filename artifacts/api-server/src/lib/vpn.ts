@@ -122,6 +122,17 @@ function normFingerprint(fp: string): string {
   return String(fp || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
 }
 
+/**
+ * Strip credentials from Outline error text before it reaches logs:
+ * management URLs carry the secret in the path, access keys are ss://.
+ */
+export function redactVpnError(value: unknown): string {
+  const text = value instanceof Error ? value.message : String(value ?? "");
+  return text
+    .replace(/ss:\/\/[^\s"'`]+/gi, "ss://[redacted]")
+    .replace(/(https?:\/\/[^\s"'`/]+)\/[^\s"'`]+/gi, "$1/[redacted]");
+}
+
 /** Minimal Outline Management API client with cert-fingerprint pinning. */
 export function outlineRequest<T = unknown>(
   server: ServerDoc,
@@ -163,7 +174,7 @@ export function outlineRequest<T = unknown>(
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
           if ((res.statusCode || 500) >= 400) {
-            reject(new Error(`Outline API ${res.statusCode}: ${text.slice(0, 200)}`));
+            reject(new Error(redactVpnError(`Outline API ${res.statusCode}: ${text.slice(0, 200)}`)));
             return;
           }
           try { resolve(text ? (JSON.parse(text) as T) : ({} as T)); }
@@ -172,7 +183,7 @@ export function outlineRequest<T = unknown>(
       }
     );
     req.on("timeout", () => req.destroy(new Error("Outline API timeout")));
-    req.on("error", reject);
+    req.on("error", (err) => reject(new Error(redactVpnError(err))));
     if (payload) req.write(payload);
     req.end();
   });

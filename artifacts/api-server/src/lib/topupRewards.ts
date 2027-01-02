@@ -10,9 +10,11 @@
  *   - referral commission (Coin) + referee welcome bonus, with tier rates,
  *     budget reservation, rapid-topup fraud flag and claim-first idempotency
  *
- * Deliberately NOT mirrored here (bot-only side effects, no money impact):
- * Telegram notifications and the RefCampaignService campaign hook. See the
- * audit-fix report / PR notes.
+ * Telegram notifications are sent by the admin approve/reject routes
+ * (lib/telegramApi.sendMessage). The RefCampaignService campaign hook
+ * cannot run here: on a first-topup commission the route stamps
+ * refCampaignHookPendingAt on the top-up row and the bot's CronService
+ * sweeper runs the hook exactly once (parity, delayed <=5 min).
  */
 import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
@@ -42,6 +44,7 @@ interface UserDoc {
   balanceCoin: number;
   membershipTier?: string;
   joinDate?: Date;
+  appliedWalletTxIds?: string[];
 }
 
 interface SystemStatusDoc {
@@ -122,12 +125,20 @@ export async function creditCoinIdempotent(
     }
     return;
   }
+  // Guard + increment in ONE single-document update (bot
+  // WalletService.applyGuardedUserDelta pattern): a crash after the
+  // increment but before the ledger insert is detected on retry via the
+  // guard, so the coins can never be credited twice. Previously the
+  // increment relied on ledger-insert compensation, which a crash skips.
+  const guardId = `coin-credit:${txId}`;
   const credited = await users.findOneAndUpdate(
-    { _id: userId },
-    { $inc: { balanceCoin: amount } },
+    { _id: userId, appliedWalletTxIds: { $ne: guardId } } as never,
+    { $inc: { balanceCoin: amount }, $addToSet: { appliedWalletTxIds: guardId } },
     { returnDocument: "after" }
   );
-  if (!credited) throw new Error("User not found");
+  const applied = !!credited;
+  const user = credited ?? (await users.findOne({ _id: userId }));
+  if (!user) throw new Error("User not found");
   try {
     const now = new Date();
     await txs.insertOne({
@@ -136,8 +147,11 @@ export async function creditCoinIdempotent(
       type: "Bonus",
       wallet: "Coin",
       amount,
-      balanceBefore: credited.balanceCoin - amount,
-      balanceAfter: credited.balanceCoin,
+      // On a guard-recovery retry the exact pre-credit balance is unknown
+      // (other movements may have intervened); balanceAfter is the current
+      // balance, matching bot completeTopupCredit's recovery stamp.
+      balanceBefore: user.balanceCoin - amount,
+      balanceAfter: user.balanceCoin,
       txId,
       status: "Completed",
       note,
@@ -145,12 +159,25 @@ export async function creditCoinIdempotent(
       createdAt: now,
     });
   } catch (err) {
-    // Compensate unless the ledger entry already exists (duplicate txId =
-    // a concurrent credit won; our increment must still be reversed).
-    await users
-      .updateOne({ _id: userId }, { $inc: { balanceCoin: -amount } })
-      .catch((e) => logger.error({ err: e }, "coin credit compensation failed"));
-    if ((err as { code?: number })?.code === 11000) return;
+    if ((err as { code?: number })?.code === 11000) {
+      // Ledger already exists (bot credited first / concurrent winner).
+      // If OUR guard+increment landed, it is a duplicate credit: reverse
+      // the increment and drop our guard. If we did not apply, the prior
+      // credit is the legitimate one — nothing to do.
+      if (applied) {
+        await users
+          .updateOne(
+            { _id: userId },
+            { $inc: { balanceCoin: -amount }, $pull: { appliedWalletTxIds: guardId } } as never
+          )
+          .catch((e) => logger.error({ err: e }, "coin credit compensation failed"));
+      }
+      return;
+    }
+    // Ledger write failed for another reason: keep guard+increment (money
+    // moved exactly once); a retry re-enters, sees the guard, and ensures
+    // the ledger entry. Never compensate here — that would lose the credit
+    // while the guard blocks re-crediting.
     throw err;
   }
 }
@@ -252,6 +279,24 @@ export async function grantTopupCoupon(
     Date.now() + (st.topupCouponExpiryDays || 7) * 24 * 60 * 60 * 1000
   );
   const promos = await getCollection("promos");
+  // Idempotent per top-up: reuse a coupon already minted for this top-up
+  // (same description key the bot uses) instead of minting a second one on
+  // recovery/retry.
+  const description = `Top-up reward — ${amountKS.toLocaleString()} KS (${topupTxId})`;
+  const already = await promos.findOne({
+    description,
+    restrictedToUserId: userId,
+    source: "topup",
+  } as never);
+  if (already) {
+    const doc = already as unknown as TopupCouponResult & { expiryDate: Date };
+    return {
+      code: doc.code,
+      discountType: doc.discountType,
+      value: doc.value,
+      expiryDate: new Date(doc.expiryDate),
+    };
+  }
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateCouponCode("TU");
     try {
@@ -274,7 +319,7 @@ export async function grantTopupCoupon(
         source: "topup",
         isActive: true,
         createdBy: adminId,
-        description: `Top-up reward — ${amountKS.toLocaleString()} KS (${topupTxId})`,
+        description,
         createdAt: now,
         updatedAt: now,
       } as never);
@@ -432,6 +477,8 @@ export interface ReferralCommissionResult {
   rate: number;
   isFirstTopup: boolean;
   welcomeCoins: number;
+  referrerTelegramId: number;
+  refereeTelegramId: number;
 }
 
 /**
@@ -660,5 +707,9 @@ export async function processTopupCommission(
     "Referral"
   );
 
-  return { commissionCoins, rate, isFirstTopup, welcomeCoins };
+  return {
+    commissionCoins, rate, isFirstTopup, welcomeCoins,
+    referrerTelegramId: referrer.telegramId,
+    refereeTelegramId: referee.telegramId,
+  };
 }

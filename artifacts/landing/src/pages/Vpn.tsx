@@ -176,6 +176,13 @@ export default function VpnPage() {
                 </button>
               ))}
             </div>
+            {hub.plans.some((p) => p.deviceLimit) && (
+              <div className="mt-2 text-xs text-muted-foreground">
+                📱 Device အရေအတွက်ပါတဲ့ package တွေက fair-use လမ်းညွှန်ချက်ပါ —
+                Outline က device အရေအတွက်ကို အလိုအလျောက် မကန့်သတ်နိုင်ပါ။
+                Key မျှသုံးရင် data/speed မျှသုံးရပါမယ်။
+              </div>
+            )}
           </div>
 
           {/* My keys */}

@@ -212,6 +212,57 @@ async function debitCoin(userId, amount, { type = 'Debit', note = '', txId = nul
   return user;
 }
 
+/**
+ * Debit coins, collecting whatever balance is available and recording any
+ * shortfall as debtCoin (floor at 0) instead of refusing the whole debit.
+ * Used by referral commission/welcome reversal: previously an insufficient
+ * balance recorded the FULL amount as audit-log-only debt and left the
+ * spendable balance untouched. Atomic CAS on the exact balance + guard +
+ * per-txId split audit in one update; idempotent on txId retry.
+ * Returns { user, debitCoins, debtCoins, applied }.
+ */
+async function debitCoinOrDebt(userId, amount, { type = 'Debit', note = '', txId } = {}) {
+  assertPositiveAmount(amount, 'Coin debit');
+  if (!txId) throw new Error('debitCoinOrDebt requires a deterministic txId');
+  const guardId = `debit-or-debt:${txId}`;
+  let split = null;
+  let user = null;
+  let applied = false;
+  for (let attempt = 0; attempt < 5 && !split; attempt += 1) {
+    const before = await User.findById(userId);
+    if (!before) throw new Error('User not found');
+    if ((before.appliedWalletTxIds || []).includes(guardId)) {
+      const audit = before.walletDebitAudit && before.walletDebitAudit[txId];
+      split = audit
+        ? { debitCoins: audit.debitCoins || 0, debtCoins: audit.debtCoins || 0 }
+        : { debitCoins: 0, debtCoins: 0 };
+      user = before;
+      break;
+    }
+    const debitCoins = Math.min(Math.max(before.balanceCoin || 0, 0), amount);
+    const candidate = { debitCoins, debtCoins: amount - debitCoins };
+    const updated = await User.findOneAndUpdate(
+      { _id: userId, balanceCoin: before.balanceCoin, appliedWalletTxIds: { $ne: guardId } },
+      {
+        $inc: { balanceCoin: -candidate.debitCoins, debtCoin: candidate.debtCoins },
+        $addToSet: { appliedWalletTxIds: guardId },
+        $set: { [`walletDebitAudit.${txId}`]: candidate },
+      },
+      { new: true },
+    );
+    if (updated) { split = candidate; user = updated; applied = true; }
+  }
+  if (!split) throw new Error('Coin debit-or-debt conflicted repeatedly; will retry');
+  await ensureLedgerEntry({
+    userId, type, wallet: 'Coin', amount: -split.debitCoins,
+    balanceBefore: user.balanceCoin + split.debitCoins,
+    balanceAfter: user.balanceCoin,
+    txId, status: 'Completed',
+    note: `${note}${split.debtCoins ? `; ${split.debtCoins} coins unrecovered recorded as debt` : ''}`,
+  });
+  return { user, ...split, applied };
+}
+
 async function calcCoinBonus(amountKS, tier = 'Silver') {
   const rates = await getCoinBonusRates();
   const rate = rates[tier] || rates.Silver;
@@ -501,9 +552,15 @@ function computeWalletReversal({ balanceKS = 0, balanceCoin = 0, totalDeposited 
  * with deterministic txIds; idempotent on webhook retry — the guard and
  * the debit/debt split are written atomically on the user document.
  * `amountKS` defaults to the full top-up; a smaller value reverses a
- * partial refund once (bonus reversed proportionally).
+ * partial refund once (bonus reversed proportionally; cumulative partials
+ * are capped at the credited total). NOTE: two distinct partial refunds
+ * of the SAME amount share one guard (amount-keyed) and the webhook
+ * unique index (source+eventType+externalRef) dedupes them upstream —
+ * distinct partials need a distinct provider refund reference.
+ * Future-credit debt offset is an
+ * owner decision — see models/User.js debtKS/debtCoin.
  */
-async function reverseTopupWallet(sourceTxId, { amountKS: requestedAmount = null, reason = 'Payment refunded' } = {}) {
+async function reverseTopupWallet(sourceTxId, { amountKS: requestedAmount = null, reason = 'Payment refunded', _depth = 0, _completesReversal = false } = {}) {
   const tx = await Transaction.findOne({
     $or: [{ txId: sourceTxId }, { txId: `${sourceTxId}_approved` }],
     type: 'Topup',
@@ -530,6 +587,39 @@ async function reverseTopupWallet(sourceTxId, { amountKS: requestedAmount = null
   const reversalTxId = partial ? `${sourceTxId}_chargeback_${amountKS}` : `${sourceTxId}_chargeback`;
   const bonusReversalTxId = `${reversalTxId}_bonus`;
 
+  // Cumulative cap: distinct partial refunds (different amounts = different
+  // guards) must never reverse more than was credited in total. Claim the
+  // amount on the top-up row first (atomic $inc + $addToSet); a claim that
+  // overshoots is rolled back and capped to the remaining amount. A retry
+  // of an already-claimed guard proceeds (crash between claim and debit).
+  await Transaction.updateOne(
+    { _id: tx._id, reversedAmountKS: { $in: [null] } },
+    { $set: { reversedAmountKS: 0 } },
+  ).catch(() => {});
+  const claim = await Transaction.findOneAndUpdate(
+    { _id: tx._id, walletReversalGuardIds: { $ne: guardId } },
+    { $inc: { reversedAmountKS: amountKS }, $addToSet: { walletReversalGuardIds: guardId } },
+    { new: true },
+  );
+  if (claim && (claim.reversedAmountKS || 0) > fullAmount) {
+    const rolled = await Transaction.findOneAndUpdate(
+      { _id: tx._id },
+      { $inc: { reversedAmountKS: -amountKS }, $pull: { walletReversalGuardIds: guardId } },
+      { new: true },
+    );
+    const remaining = fullAmount - ((rolled && rolled.reversedAmountKS) || 0);
+    if (remaining > 0 && _depth < 3) {
+      return reverseTopupWallet(sourceTxId, { amountKS: remaining, reason, _depth: _depth + 1, _completesReversal: true });
+    }
+    return {
+      user: await User.findById(tx.userId), sourceTxId, amountKS: 0, bonusCoins: 0,
+      partial: true, applied: false, capped: true,
+      reversalTxId, bonusReversalTxId: null,
+      debitKS: 0, debtKS: 0, debitCoin: 0, debtCoin: 0, totalDepositedDebit: 0,
+      topupCouponReversal: null,
+    };
+  }
+
   // Atomic conditional debit: only applies against the exact balances the
   // split was computed from; on a concurrent balance change, recompute.
   let split = null;
@@ -541,9 +631,22 @@ async function reverseTopupWallet(sourceTxId, { amountKS: requestedAmount = null
     if ((before.appliedWalletTxIds || []).includes(guardId)) {
       // Already reversed (retry after crash): recover the recorded split.
       const audit = before.walletReversalAudit;
-      split = audit && audit.guardId === guardId
-        ? audit
-        : { debitKS: 0, debtKS: 0, debitCoin: 0, debtCoin: 0, totalDepositedDebit: 0 };
+      if (audit && audit.guardId === guardId) {
+        split = audit;
+      } else {
+        // Audit slot overwritten by a newer reversal: recover this split
+        // from its ledger entries + the top-up row's debt stamp.
+        const ksLedger = await Transaction.findOne({ txId: reversalTxId });
+        const coinLedger = await Transaction.findOne({ txId: bonusReversalTxId });
+        const stamped = tx.walletReversalTxId === reversalTxId;
+        split = {
+          debitKS: ksLedger ? Math.abs(ksLedger.amount || 0) : 0,
+          debtKS: stamped ? (tx.reversalDebtKS || 0) : 0,
+          debitCoin: coinLedger ? Math.abs(coinLedger.amount || 0) : 0,
+          debtCoin: stamped ? (tx.reversalDebtCoin || 0) : 0,
+          totalDepositedDebit: 0,
+        };
+      }
       user = before;
       break;
     }
@@ -601,21 +704,66 @@ async function reverseTopupWallet(sourceTxId, { amountKS: requestedAmount = null
     });
   }
 
-  await Transaction.updateOne(
-    { _id: tx._id },
-    {
-      $set: {
-        walletReversalTxId: reversalTxId,
-        walletReversedAt: tx.walletReversedAt || new Date(),
-        reversalDebtKS: split.debtKS,
-        reversalDebtCoin: split.debtCoin,
+  // Stamp the reversal on the top-up row, but never overwrite a previous
+  // stamp for THIS reversal with a recovered/zero split on retry (the
+  // single-slot walletReversalAudit may belong to a newer reversal).
+  if (applied || tx.walletReversalTxId !== reversalTxId) {
+    await Transaction.updateOne(
+      { _id: tx._id },
+      {
+        $set: {
+          walletReversalTxId: reversalTxId,
+          walletReversedAt: tx.walletReversedAt || new Date(),
+          reversalDebtKS: split.debtKS,
+          reversalDebtCoin: split.debtCoin,
+        },
       },
-    },
-  );
+    );
+  }
+
+  // Top-up reward coupon: on a FULL reversal, deactivate the coupon minted
+  // for this top-up if it is still unused (atomic currentUses:0 guard, so
+  // a coupon being redeemed concurrently is never yanked mid-order). A
+  // used coupon's discount is already spent — reversing that value, and
+  // any partial-refund coupon handling, is an owner decision; report it.
+  // Coupons granted before topupCouponCode was stamped (legacy Mini App
+  // approvals) are not found here and need manual admin deactivation.
+  let topupCouponReversal = null;
+  if (tx.topupCouponCode) {
+    if (partial && !_completesReversal) {
+      topupCouponReversal = { code: tx.topupCouponCode, status: 'partial_not_revoked' };
+    } else {
+      try {
+        const Promo = require('../models/Promo');
+        const deactivated = await Promo.findOneAndUpdate(
+          {
+            code: tx.topupCouponCode, source: 'topup',
+            restrictedToUserId: tx.userId, currentUses: 0, isActive: true,
+          },
+          { $set: { isActive: false } },
+          { new: true },
+        );
+        if (deactivated) {
+          topupCouponReversal = { code: tx.topupCouponCode, status: 'deactivated' };
+        } else {
+          const existing = await Promo.findOne({ code: tx.topupCouponCode });
+          topupCouponReversal = {
+            code: tx.topupCouponCode,
+            status: !existing ? 'not_found'
+              : (existing.currentUses || 0) > 0 ? 'used_not_reversed' : 'already_inactive',
+          };
+        }
+      } catch (e) {
+        console.error('[WalletService] topup coupon reversal error:', e.message);
+        topupCouponReversal = { code: tx.topupCouponCode, status: 'error' };
+      }
+    }
+  }
 
   return {
     user, sourceTxId, amountKS, bonusCoins, partial, applied,
     reversalTxId, bonusReversalTxId: coinEntry ? bonusReversalTxId : null,
+    topupCouponReversal,
     ...split,
   };
 }
@@ -661,6 +809,7 @@ module.exports = {
   debitKS,
   creditCoin,
   debitCoin,
+  debitCoinOrDebt,
   calcCoinBonus,
   getCoinBonusRates,
   _invalidateRateCache,

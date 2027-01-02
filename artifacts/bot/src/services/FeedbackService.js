@@ -61,7 +61,10 @@ async function sendFeedbackRequest(telegram, order) {
 
 // ── Main watcher ──────────────────────────────────────────────────────────────
 
+let feedbackCycleInFlight = false;
 async function checkAndSendFeedback(telegram) {
+  if (feedbackCycleInFlight) return; // overlapping ticks must not double-send
+  feedbackCycleInFlight = true;
   try {
     const now          = new Date();
     const cutoffStart  = new Date(now.getTime() - 48 * 3600_000);
@@ -83,14 +86,22 @@ async function checkAndSendFeedback(telegram) {
       const existing = await Review.findOne({ orderId: order._id });
       if (existing) continue;
 
-      // Create placeholder (marks request as sent)
-      await Review.create({
-        userId:                order.userId._id,
-        telegramId:            order.userId.telegramId,
-        orderId:               order._id,
-        productName:           order.productId?.name || 'Unknown',
-        feedbackRequestSentAt: new Date(),
-      });
+      // Create placeholder (marks request as sent). Review.orderId is
+      // unique, so a concurrent watcher/restart race loses with E11000 —
+      // that order was already claimed; skip it instead of aborting the
+      // whole cycle (and never send a second prompt).
+      try {
+        await Review.create({
+          userId:                order.userId._id,
+          telegramId:            order.userId.telegramId,
+          orderId:               order._id,
+          productName:           order.productId?.name || 'Unknown',
+          feedbackRequestSentAt: new Date(),
+        });
+      } catch (err) {
+        if (err?.code === 11000) continue;
+        throw err;
+      }
 
       await sendFeedbackRequest(telegram, order);
       sent++;
@@ -99,6 +110,8 @@ async function checkAndSendFeedback(telegram) {
     if (sent > 0) console.log(`[FeedbackService] 📩 Sent ${sent} feedback request(s)`);
   } catch (err) {
     console.error('[FeedbackService] Watcher error:', err.message);
+  } finally {
+    feedbackCycleInFlight = false;
   }
 }
 
@@ -198,15 +211,24 @@ async function getStats() {
 
 // ── Watcher starter ───────────────────────────────────────────────────────────
 
+let feedbackTimer = null;
 function startFeedbackWatcher(telegram) {
+  if (feedbackTimer) return feedbackTimer;
   // Run immediately, then every hour
   checkAndSendFeedback(telegram);
-  setInterval(() => checkAndSendFeedback(telegram), WATCHER_INTERVAL_MS);
+  feedbackTimer = setInterval(() => checkAndSendFeedback(telegram), WATCHER_INTERVAL_MS);
+  if (feedbackTimer.unref) feedbackTimer.unref();
   console.log('[FeedbackService] ✅ Feedback watcher started');
+  return feedbackTimer;
+}
+function stopFeedbackWatcher() {
+  if (feedbackTimer) clearInterval(feedbackTimer);
+  feedbackTimer = null;
 }
 
 module.exports = {
   startFeedbackWatcher,
+  stopFeedbackWatcher,
   checkAndSendFeedback,
   submitRating,
   submitComment,

@@ -299,7 +299,7 @@ async function changeRegion(user, keyId, targetServerId) {
   await newKey.save();
   const { apiUrl, certSha256 } = serverApi(key.serverId);
   const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
-    .catch((err) => ({ ok: false, error: err.message }));
+    .catch((err) => ({ ok: false, error: OutlineService.redactOutlineError(err) }));
   // If the old server key could not be deleted it is still usable —
   // keep it deletePending so cron retries instead of leaving two live keys.
   applyDeleteResult(key, del, 'revoked');
@@ -313,7 +313,7 @@ async function revokeKey(key) {
   if (server) {
     const { apiUrl, certSha256 } = serverApi(server);
     del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
-      .catch((err) => ({ ok: false, error: err.message }));
+      .catch((err) => ({ ok: false, error: OutlineService.redactOutlineError(err) }));
   }
   applyDeleteResult(key, del, 'revoked');
   await key.save();
@@ -332,7 +332,7 @@ async function syncAllServers() {
   for (const server of servers) {
     const { apiUrl, certSha256 } = serverApi(server);
     const usageRes = await OutlineService.getUsage(apiUrl, certSha256)
-      .catch((err) => ({ ok: false, usage: {}, error: err.message }));
+      .catch((err) => ({ ok: false, usage: {}, error: OutlineService.redactOutlineError(err) }));
     server.isOnline = usageRes.ok;
     server.lastCheckedAt = new Date();
     const activeCount = await OutlineKey.countDocuments({ serverId: server._id, status: 'active' });
@@ -349,7 +349,7 @@ async function syncAllServers() {
       if (status === 'expired' || status === 'data_exhausted') {
         attemptedDeletes.add(String(key._id));
         const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
-          .catch((err) => ({ ok: false, error: err.message }));
+          .catch((err) => ({ ok: false, error: OutlineService.redactOutlineError(err) }));
         applyDeleteResult(key, del, status);
         notifications.push({ telegramId: key.telegramId, kind: status, key });
       } else {
@@ -385,7 +385,7 @@ async function syncAllServers() {
     } else {
       const { apiUrl, certSha256 } = serverApi(server);
       const del = await OutlineService.deleteKey(apiUrl, key.keyId, certSha256)
-        .catch((err) => ({ ok: false, error: err.message }));
+        .catch((err) => ({ ok: false, error: OutlineService.redactOutlineError(err) }));
       applyDeleteResult(key, del, terminal);
     }
     await key.save().catch(() => {});
