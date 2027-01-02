@@ -88877,7 +88877,7 @@ async function sendPhoto(opts) {
   if (!largest) throw new Error("Telegram returned no photo sizes");
   return { fileId: largest.file_id, messageId: json.result.message_id };
 }
-async function sendMessage(chatId, text, parseMode = "Markdown") {
+async function sendMessage(chatId, text, parseMode = "Markdown", inlineKeyboard) {
   const url = `${BOT_API}/bot${botToken()}/sendMessage`;
   const res = await fetch(url, {
     method: "POST",
@@ -88887,7 +88887,8 @@ async function sendMessage(chatId, text, parseMode = "Markdown") {
       chat_id: chatId,
       text,
       parse_mode: parseMode,
-      disable_web_page_preview: true
+      disable_web_page_preview: true,
+      ...inlineKeyboard ? { reply_markup: { inline_keyboard: inlineKeyboard } } : {}
     })
   });
   const json = await res.json();
@@ -89097,6 +89098,7 @@ function publicProduct(p) {
     effectivePrice: effective,
     onSale,
     flashSaleEnd: onSale ? p.flashSaleEnd : null,
+    maxQuantity: p.maxQuantity ?? null,
     inStock: status !== "out_of_stock" && status !== "coming_soon" && status !== "hidden" && (p.stockCount === -1 || p.stockCount > 0),
     stockCount: p.stockCount,
     imageUrl: safePublicImageUrl(p.imageUrl),
@@ -89497,6 +89499,9 @@ router3.post("/orders", async (req, res) => {
   if (product.status === "out_of_stock") {
     return res.status(409).json({ error: "Out of stock" });
   }
+  if (product.maxQuantity && quantity > product.maxQuantity) {
+    return res.status(400).json({ error: `Maximum quantity for this product is ${product.maxQuantity}` });
+  }
   if (!Number.isFinite(product.finalPrice) || product.finalPrice < 0) {
     return res.status(409).json({ error: "Product price unavailable" });
   }
@@ -89801,6 +89806,34 @@ router3.post("/orders", async (req, res) => {
   }
   if (!placed) throw new Error("Order placement did not complete");
   const { payableAmount, promoDiscount, promoCodeApplied, balanceAfter } = placed;
+  const adminId = process.env["ADMIN_ID"];
+  if (adminId) {
+    const esc2 = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const id = orderId.toString();
+    const text = [
+      "\u{1F514} <b>New Order (Mini App)</b>",
+      `\u{1F194} Order: <code>${id.slice(-8).toUpperCase()}</code>`,
+      `\u{1F464} Customer ID: <code>${esc2(u.telegramId)}</code>`,
+      `\u{1F4E6} Product: <b>${esc2(product.name)}</b> \xD7 ${quantity}`,
+      ...checkoutData.map((d) => `\u{1F4CB} ${esc2(d.label)}: <code>${esc2(d.value)}</code>`),
+      `\u2728 Charged: ${Number(payableAmount).toLocaleString("en-US")} KS`
+    ].join("\n");
+    try {
+      await sendMessage(adminId, text.slice(0, 4e3), "HTML", [
+        [{ text: "\u2705 Complete Order", callback_data: `admin_complete:${id}` }],
+        [{ text: "\u274C Cancel & Refund", callback_data: `admin_cancel_refund:${id}` }],
+        [
+          { text: "\u{1F4AC} Message User", callback_data: `admin_msg_user:${id}` },
+          { text: "\u26A0\uFE0F Warn User", callback_data: `admin_warn_user:${id}` }
+        ],
+        [{ text: "\u{1F441} View Details", callback_data: `admin_order_view:${id}` }]
+      ]);
+    } catch (err) {
+      logger.warn({ err, orderId: id }, "new order admin notification failed");
+    }
+  } else {
+    logger.warn("ADMIN_ID not set; new order admin notification skipped");
+  }
   void getClient();
   return res.json({
     orderId: orderId.toString(),
