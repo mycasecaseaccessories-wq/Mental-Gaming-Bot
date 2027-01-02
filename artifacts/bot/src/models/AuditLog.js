@@ -24,7 +24,7 @@ const auditLogSchema = new mongoose.Schema(
         'User', 'Product', 'Order', 'Currency', 'System', 'Catalog',
           'Transaction', 'CheckIn', 'Promo', 'RewardItem', 'RedeemCode',
         'Template', 'ChannelAutoPost', 'AccountProduct', 'Campaign', 'Referral', 'CustomerFeedback', 'Game', 'GameConfig',
-        'Admin', 'OutlineServer', 'OutlineKey', 'OutlinePlan', 'OutlineFreeConfig', 'Banner', 'WebhookEvent', 'FraudFlag', 'SupportTicket',
+        'Admin', 'Supplier', 'SupplierMapping', 'PricingRule', 'OutlineServer', 'OutlineKey', 'OutlinePlan', 'OutlineFreeConfig', 'Banner', 'WebhookEvent', 'FraudFlag', 'SupportTicket',
       ],
       default: 'System',
     },

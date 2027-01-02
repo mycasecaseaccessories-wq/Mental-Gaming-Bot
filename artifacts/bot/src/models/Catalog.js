@@ -20,6 +20,9 @@ const catalogSchema = new mongoose.Schema(
     description:   { type: String, default: '' },
     imageUrl:      { type: String, default: null },
     parentCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'Catalog', default: null },
+    // Phase 3 additive: GAME / DIGITAL class (null = unclassified) and icon.
+    productClass: { type: String, enum: ['GAME', 'DIGITAL', null], default: null },
+    icon:         { type: String, default: '', trim: true, maxlength: 64 },
     sortOrder:     { type: Number, default: 0 },
     isActive:      { type: Boolean, default: true },
     checkoutFields: { type: [checkoutFieldSchema], default: [] },

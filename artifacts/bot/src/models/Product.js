@@ -1,5 +1,27 @@
 const mongoose = require('mongoose');
 
+
+// Phase 3: embedded variants. Independent price/stock/status; a variant never
+// overwrites the parent product's price or stock. variantId is stable.
+const productVariantSchema = new mongoose.Schema(
+  {
+    variantId: { type: String, required: true, trim: true, maxlength: 64 },
+    name:      { type: String, required: true, trim: true, maxlength: 160 },
+    sku:       { type: String, default: null, trim: true, maxlength: 64 },
+    price:     { type: Number, required: true, min: 0 },
+    originalPrice: { type: Number, default: null, min: 0 },
+    // Admin-only: never exposed in public product responses.
+    costPrice: { type: Number, default: null, min: 0 },
+    stockCount: { type: Number, default: -1, comment: '-1 = unlimited' },
+    status:    { type: String, enum: ['active', 'out_of_stock', 'coming_soon', 'hidden'], default: 'active' },
+    sortOrder: { type: Number, default: 0 },
+    supplierMappingId: { type: mongoose.Schema.Types.ObjectId, ref: 'SupplierProduct', default: null },
+    imageUrl:  { type: String, default: null },
+    attributes: { type: Map, of: String, default: {} },
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     name:     { type: String, required: true, trim: true },
@@ -89,6 +111,29 @@ const productSchema = new mongoose.Schema(
     },
     sortOrder: { type: Number, default: 0 },
 
+
+    // ── Phase 3 admin product management (all additive/optional) ───────────
+    sku:           { type: String, default: null, trim: true, maxlength: 64 },
+    tags:          { type: [String], default: [] },
+    galleryImages: { type: [String], default: [] },
+    brand:         { type: String, default: '', trim: true, maxlength: 80 },
+    supplierId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', default: null, index: true },
+    supplierMappingId: { type: mongoose.Schema.Types.ObjectId, ref: 'SupplierProduct', default: null },
+    isFeatured:    { type: Boolean, default: false },
+    isPopular:     { type: Boolean, default: false },
+    isBestSeller:  { type: Boolean, default: false },
+    isNewArrival:  { type: Boolean, default: false },
+    isSpecialOffer:{ type: Boolean, default: false },
+    originalPrice: { type: Number, default: null, min: 0 },
+    // Admin-only cost. Never in publicProduct / customer responses.
+    costPrice:     { type: Number, default: null, min: 0 },
+    // Availability separation: internal stockCount vs supplier-side stock.
+    // availabilitySource records which side admins manage from; checkout
+    // behaviour is unchanged in this phase.
+    supplierStockCount: { type: Number, default: null, comment: '-1 = unlimited, null = unknown' },
+    availabilitySource: { type: String, enum: ['AUTO', 'INTERNAL', 'SUPPLIER'], default: 'AUTO' },
+    variants:      { type: [productVariantSchema], default: [] },
+
     // ── Checkout field overrides (null = use catalog defaults) ────────────────
     checkoutFieldsOverride: {
       type: [{
@@ -139,6 +184,8 @@ productSchema.index({ baseCurrency: 1, pricingMode: 1 });
 productSchema.index({ flashSaleEnd: 1 });
 productSchema.index({ isActive: 1, status: 1, category: 1, name: 1 });
 productSchema.index({ isActive: 1, status: 1, finalPrice: 1 });
+// Partial: legacy products with missing/null sku must not collide.
+productSchema.index({ sku: 1 }, { unique: true, partialFilterExpression: { sku: { $type: 'string' } } });
 
 productSchema.methods.isInStock = function () {
   return this.stockCount === -1 || this.stockCount > 0;

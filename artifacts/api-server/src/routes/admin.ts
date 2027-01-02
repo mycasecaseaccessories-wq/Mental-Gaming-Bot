@@ -1,5 +1,6 @@
 import { Router } from "express";
 import suppliersRouter from "./suppliers";
+import adminProductsRouter from "./adminProducts";
 import { PRODUCT_SOURCES, PRODUCT_CLASSES, resolveProductSource } from "../../../../lib/product-core/index.js";
 import type { Request, Response, NextFunction } from "express";
 import { ObjectId } from "mongodb";
@@ -896,6 +897,9 @@ router.use("/admin/supply", telegramAuth, adminAuth, (req, res, next) => {
   if (!isManagerRole(adminRoleOf(req))) { res.status(403).json({ error: "Forbidden: manager role required" }); return; }
   next();
 }, suppliersRouter);
+
+// Phase 3 admin product management: MANAGER+ only (cost/supplier data).
+router.use("/admin/product-management", telegramAuth, adminAuth, requireManager, adminProductsRouter);
 
 // Existing Telegram admin access remains unchanged.
 router.get("/admin/products", telegramAuth, adminAuth, listAdminProducts);
